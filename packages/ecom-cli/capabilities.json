@@ -1478,9 +1478,10 @@
           "type": "string"
         },
         "--pages": {
-          "type": "integer",
+          "type": "string",
           "minimum": 1,
-          "maximum": 40
+          "maximum": 40,
+          "valueType": "integer"
         },
         "--all": {
           "type": "boolean"
@@ -1499,14 +1500,16 @@
         "qianniuProductsRawProtocol": 1,
         "nativeReadProtocol": 1
       },
-      "sideEffects": "read",
+      "sideEffects": "local-write",
       "browserEffects": "Reads the shop page in a browser-owned background context without creating tabs",
-      "authorization": "Read the official My Products page in the selected Taobao or Tmall container.",
+      "authorization": "Read the official My Products page in the selected Taobao or Tmall container. Recover expired login in the same container if necessary.",
       "output": {
         "pagination": "Page size, platform total, returned pages and completeness.",
         "pages[].response": "The captured HTTPS endpoint, HTTP status and entire platform JSON envelope. The JSON string at body.data.result is decoded. Browser credential values are redacted.",
         "pages[].items": "Existing convenience view of the rendered product table. Read response for every platform field, including unprojected fields and nested values."
-      }
+      },
+      "operationEffect": "read",
+      "externalSideEffects": "may-submit-login"
     },
     "pinduoduo product-overview": {
       "description": "Read the eight displayed 商品概况 metrics and matching trend for an exact Shanghai date or inclusive range.",
@@ -1540,7 +1543,7 @@
         "nativeReadProtocol": 1,
         "optionalOcrResizing": "ImageMagick magick"
       },
-      "sideEffects": "read",
+      "sideEffects": "local-write",
       "browserEffects": "Hidden task page per read. On AUTH_REQUIRED, bring forward the selected container for one desktop login and retry once after backend confirmation.",
       "authorization": "Read merchant metrics and recover expired sign-in with saved credentials and required login terms.",
       "output": {
@@ -1550,7 +1553,8 @@
         "businessStatus": "success or partial",
         "loginRecovered": "True after desktop sign-in and a native retry."
       },
-      "externalSideEffects": "may-submit-login"
+      "externalSideEffects": "may-submit-login",
+      "operationEffect": "read"
     },
     "data routes": {
       "description": "List signed read definitions shipped by the CLI.",
@@ -2289,10 +2293,11 @@
           "description": "Override the first eligible owned product selected in the pinned store."
         },
         "--days": {
-          "type": "integer",
+          "type": "string",
           "min": 1,
           "max": 90,
-          "default": 30
+          "default": 30,
+          "valueType": "integer"
         },
         "--start-date": {
           "type": "string",
@@ -2311,14 +2316,15 @@
           "format": "YYYY-MM-DD"
         },
         "--audience-days": {
-          "type": "integer",
+          "type": "string",
           "enum": [
             7,
             15,
             30,
             90
           ],
-          "default": 30
+          "default": 30,
+          "valueType": "integer"
         },
         "--audience-type": {
           "type": "string",
@@ -2451,9 +2457,10 @@
           "description": "Exact customer service Wangwang name in the site's account picker. Defaults to all accounts."
         },
         "--pages": {
-          "type": "integer",
+          "type": "string",
           "minimum": 1,
-          "description": "Maximum consultation pages, 10 rows per page. Defaults to all pages. Every selected chat is read to completion."
+          "description": "Maximum consultation pages, 10 rows per page. Defaults to all pages. Every selected chat is read to completion.",
+          "valueType": "integer"
         },
         "--profile": {
           "type": "string"
@@ -2906,7 +2913,7 @@
           "type": "boolean"
         }
       },
-      "sideEffects": "read",
+      "sideEffects": "none",
       "output": {
         "state": "logged_in, login_required, verification_required, access_restricted, or unknown",
         "evidence": "Observed storefront signal"
@@ -2914,7 +2921,9 @@
       "compatibility": "Requires xhsResearchProtocol 1",
       "requires": {
         "nativeReadProtocol": 1
-      }
+      },
+      "operationEffect": "read",
+      "authorization": "Read the selected account session state."
     },
     "xhs search": {
       "options": {
@@ -2931,21 +2940,24 @@
           "semantics": "Optional new .xlsx file for the returned notes and search summary"
         },
         "--pages": {
-          "type": "integer",
+          "type": "string",
           "default": 1,
-          "minimum": 1
+          "minimum": 1,
+          "valueType": "integer"
         },
         "--start-page": {
-          "type": "integer",
+          "type": "string",
           "default": 1,
-          "minimum": 1
+          "minimum": 1,
+          "valueType": "integer"
         },
         "--page-size": {
-          "type": "integer",
+          "type": "string",
           "default": 20,
           "enum": [
             20
-          ]
+          ],
+          "valueType": "integer"
         },
         "--sort": {
           "type": "string",
@@ -3335,10 +3347,11 @@
           "required": true
         },
         "--idle-seconds": {
-          "type": "integer",
+          "type": "string",
           "minimum": 60,
           "maximum": 86400,
-          "required": true
+          "required": true,
+          "valueType": "integer"
         }
       },
       "sideEffects": "local-write",
@@ -3417,10 +3430,11 @@
           "required": true
         },
         "--max-background": {
-          "type": "integer",
+          "type": "string",
           "minimum": 1,
           "maximum": 4,
-          "required": true
+          "required": true,
+          "valueType": "integer"
         }
       },
       "sideEffects": "local-write",
@@ -3467,7 +3481,7 @@
           "type": "boolean"
         }
       },
-      "sideEffects": "read",
+      "sideEffects": "none",
       "sideEffectDetails": "Reads a hidden page using the selected container. Writes a new private file only with --output.",
       "output": {
         "noteId": "24-character note ID",
@@ -3493,7 +3507,9 @@
       "compatibility": "Requires Ecom with xhsResearchProtocol 1. xhsNoteReadProtocol 1 supplies a DOM fallback with --comments none.",
       "requires": {
         "nativeReadProtocol": 1
-      }
+      },
+      "operationEffect": "read",
+      "authorization": "Read the requested note and visible discussion in the selected account."
     },
     "xhs note preflight": {
       "options": {
@@ -4368,7 +4384,8 @@
       "sideEffects": "Local runtime access class. local-write includes browser control.",
       "operationEffect": "Specific action performed by a browser command.",
       "externalSideEffects": "Possible platform effects. Evaluate together with authorization before invoking a command."
-    }
+    },
+    "optionTypes": "type describes argv syntax. valueType describes the parsed value. Numeric limits and defaults apply to the parsed integer."
   },
   "maintenanceContract": {
     "schemaVersion": 1,

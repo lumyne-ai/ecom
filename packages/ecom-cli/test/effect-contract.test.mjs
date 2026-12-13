@@ -5,10 +5,13 @@ import {readFileSync} from 'node:fs';
 const {commandContracts: contracts} = JSON.parse(readFileSync(new URL('../capabilities.json',import.meta.url)));
 
 test('discovery v1 classifies local access without hiding external actions', () => {
-  const allowed = new Set(['none','read','local-write','package-and-skill-update']);
+  const allowed = new Set(['none','local-write','package-and-skill-update']);
   for (const [name,contract] of Object.entries(contracts)) {
     assert.ok(allowed.has(contract.sideEffects),name);
-    if (contract.operationEffect) {
+    for (const option of Object.values(contract.options)) {
+      assert.ok(['string','boolean'].includes(option.type),name);
+    }
+    if (contract.operationEffect && contract.operationEffect !== 'read') {
       assert.equal(contract.sideEffects,'local-write',name);
       assert.ok(contract.authorization,name);
     }
@@ -24,4 +27,15 @@ test('discovery v1 classifies local access without hiding external actions', () 
   assert.equal(contracts['shops open'].externalSideEffects,'navigation');
   assert.equal(contracts['tabs discard'].operationEffect,'page-discard');
   assert.equal(contracts['memory auto set'].operationEffect,'browser-settings');
+});
+
+test('numeric argv and login recovery retain their semantic contracts', () => {
+  const pages = contracts['taobao qianniu-products'].options['--pages'];
+  assert.equal(pages.valueType,'integer');
+  assert.deepEqual([pages.minimum,pages.maximum],[1,40]);
+  for (const name of ['pinduoduo product-overview','taobao qianniu-products']) {
+    assert.equal(contracts[name].operationEffect,'read');
+    assert.equal(contracts[name].externalSideEffects,'may-submit-login');
+  }
+  assert.equal(contracts['xhs auth status'].sideEffects,'none');
 });
