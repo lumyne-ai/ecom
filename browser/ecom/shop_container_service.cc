@@ -1657,6 +1657,7 @@ class ShopService final : public base::SupportsUserData::Data,
     TaskReply script_reply;
     TaskControl control = TaskControl::kAgent;
     bool busy = false;
+    bool account_clicked = false;
     bool login_dispatched = false;
     bool archived = false;
     bool downloads_truncated = false;
@@ -2371,6 +2372,12 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("LOGIN_ALREADY_DISPATCHED"));
       return;
     }
+    const bool focus = request.FindBool("focusAccount").value_or(false);
+    const bool submit = request.FindBool("submit").value_or(false);
+    if (focus && (submit || task.account_clicked)) {
+      std::move(reply).Run(TaskError("LOGIN_FOCUS_UNAVAILABLE"));
+      return;
+    }
     auto* frame = TaskMainFrame(task);
     if (!frame || task.page->IsLoading()) {
       std::move(reply).Run(TaskError("TASK_PAGE_NOT_READY"));
@@ -2389,8 +2396,7 @@ class ShopService final : public base::SupportsUserData::Data,
     task.page->RequestAXTreeSnapshot(
         base::BindOnce(&ShopService::BuyerLoginSnapshot, weak_.GetWeakPtr(),
                        id, frame->GetWeakDocumentPtr(), landing,
-                       request.FindBool("submit").value_or(false),
-                       std::move(reply)),
+                       focus, submit, std::move(reply)),
         ui::kAXModeWebContentsOnly, 1500, base::Seconds(2),
         content::WebContents::AXTreeSnapshotPolicy::kSameOriginDirectDescendants);
   }
@@ -2398,6 +2404,7 @@ class ShopService final : public base::SupportsUserData::Data,
   void BuyerLoginSnapshot(std::string id,
                           content::WeakDocumentPtr document,
                           GURL landing,
+                          bool focus,
                           bool submit,
                           TaskReply reply,
                           ui::AXTreeUpdate& update) {
@@ -2426,6 +2433,7 @@ class ShopService final : public base::SupportsUserData::Data,
     int passwords = 0;
     int buttons = 0;
     bool filled = true;
+    ui::AXNodeID account = 0;
     ui::AXNodeID button = 0;
     for (const auto& node : update.nodes) {
       if (node.IsInvisibleOrIgnored()) {
@@ -2446,6 +2454,7 @@ class ShopService final : public base::SupportsUserData::Data,
           ++passwords;
         } else {
           ++accounts;
+          account = node.id;
         }
         filled &= !node.GetStringAttribute(
                           ax::mojom::StringAttribute::kValue).empty();
@@ -2460,19 +2469,20 @@ class ShopService final : public base::SupportsUserData::Data,
       finish("form-unavailable");
       return;
     }
-    if (!filled || !submit) {
+    if (filled ? !submit : !focus) {
       finish(filled ? "ready" : "prefill-required");
       return;
     }
+    const auto target = focus ? account : button;
     ui::AXTree tree;
     auto* view = task.page->GetRenderWidgetHostView();
-    if (!view || !tree.Unserialize(update) || !tree.GetFromId(button) ||
+    if (!view || !tree.Unserialize(update) || !tree.GetFromId(target) ||
         !tree.root()) {
       finish("layout-unavailable");
       return;
     }
     bool offscreen = false;
-    auto rect = tree.GetTreeBounds(tree.GetFromId(button), &offscreen);
+    auto rect = tree.GetTreeBounds(tree.GetFromId(target), &offscreen);
     const auto size = view->GetViewBounds().size();
     const auto root = tree.GetTreeBounds(tree.root());
     if (offscreen || rect.IsEmpty() || size.IsEmpty() || root.IsEmpty()) {
@@ -2485,7 +2495,11 @@ class ShopService final : public base::SupportsUserData::Data,
       finish("layout-unavailable");
       return;
     }
-    task.login_dispatched = true;
+    if (focus) {
+      task.account_clicked = true;
+    } else {
+      task.login_dispatched = true;
+    }
     using Event = blink::WebMouseEvent;
     for (auto type : {Event::Type::kMouseDown, Event::Type::kMouseUp}) {
       const int flags = type == Event::Type::kMouseDown
@@ -2495,7 +2509,7 @@ class ShopService final : public base::SupportsUserData::Data,
           type, point, point, Event::Button::kLeft, 1, flags,
           base::TimeTicks::Now()));
     }
-    finish("dispatched");
+    finish(focus ? "account-clicked" : "dispatched");
   }
 
   void ReadTaobaoTaskPage(const std::string& id,
