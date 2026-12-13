@@ -10,7 +10,7 @@ export function validateWindowsRelease(value) {
 }
 export function windowsPackage(config) {
   validateWindowsRelease(config);
-  return { name: config.packageName, version: config.version, description: 'Ecom native Windows x64 application payload', license: 'MPL-2.0', os: ['win32'], cpu: ['x64'], files: ['artifact.json', 'LICENSE'], publishConfig: { access: 'public' }, repository: { type: 'git', url: 'git+https://github.com/petercjl/ecom.git' } };
+  return { name: config.packageName, version: config.version, description: 'Ecom native Windows x64 application payload', license: 'MPL-2.0', os: ['win32'], cpu: ['x64'], files: ['artifact.json', 'LICENSE'], publishConfig: { access: 'public' }, repository: { type: 'git', url: 'git+https://github.com/lumyne-ai/ecom.git' } };
 }
 export function readWindowsConfig(root) { return validateWindowsRelease(JSON.parse(fs.readFileSync(new URL('windows-release-config.json', root.endsWith('/') ? root : root + '/'), 'utf8'))); }
 

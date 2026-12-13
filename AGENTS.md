@@ -10,6 +10,10 @@
 
 ## 独立源码与版本
 
+- [lumyne-ai/ecom](https://github.com/lumyne-ai/ecom) 是 Ecom 唯一的 GitHub 源码仓库，当前公开可见。所有开发机和构建工作树均以该仓库的 `main` 为集成基线。新克隆使用 `git@github.com:lumyne-ai/ecom.git` 或对应 HTTPS 地址。
+- 开发、构建和发布前核对 `origin` 的拉取与推送地址。已有克隆通过 `git remote set-url origin git@github.com:lumyne-ai/ecom.git` 直接连接组织仓库，同时检查独立配置的推送地址。保留本地分支、工作树、账号配置和构建缓存。
+- 代码推送、分支、PR 和源码标签统一在组织仓库管理。发布前核对提交已同步至组织仓库的 `main`，并校验 npm 包的仓库链接指向 `lumyne-ai/ecom`。GitHub 组织名与 npm 的 `@lumyne` scope 分别管理。
+
 - main 以 Ecom 自己的初始提交建立，后续历史记录 Ecom 自身开发。源码、许可证与第三方声明纳入本仓库管理。
 - Brave 的初始版本、提交和来源保存在 `ecom/source-baseline.json`，用于溯源及构建复现。项目不建立 Brave upstream 分支、上游 remote、定时同步或自动合并流程。
 - 浏览器版本、功能、安全修复及依赖调整由 Ecom 自行决策、验证与发布。依赖初始化只获取固定 Chromium 与工具链，不更新 Brave 源码基线。
@@ -195,7 +199,7 @@ macOS 正式交付使用本机现有 Developer ID Application 和 Apple 公证�
 
 写入任何明确目标前先检查存在性与元数据；已有文件先读取、保留可恢复备份后合并，保留原有规则与内容。敏感文件需检查权限。写后核对路径、权限、大小、内容及备份（如有）。不得把账号数据、Cookie、密钥、私有配置或个人路径打入发布包。
 
-需求与方案正文只描述最终确认要求，面向首次接手的开发者。历史证据与变更记录独立保留。只在用户授权范围内实施、安装或发布；当前已授权开发 Ecom、创建 GitHub 项目，并在验证后同步到 main 分支。GitHub 仓库先采用私有可见性；npm 发布仍需按发布规则单独确认。
+需求与方案正文只描述最终确认要求，面向首次接手的开发者。历史证据与变更记录独立保留。只在用户授权范围内实施、安装或发布；当前已授权开发 Ecom、创建 GitHub 项目，并在验证后同步到 main 分支。npm 发布按发布规则单独授权。
 
 ## 待核实与后续入口
 

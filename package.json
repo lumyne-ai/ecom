@@ -53,14 +53,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/petercjl/ecom.git"
+    "url": "https://github.com/lumyne-ai/ecom.git"
   },
   "author": {
     "name": "Brave Software <support@brave.com>"
   },
   "license": "MPL-2.0",
   "bugs": {
-    "url": "https://github.com/petercjl/ecom/issues"
+    "url": "https://github.com/lumyne-ai/ecom/issues"
   },
   "devEngines": {
     "runtime": {
@@ -74,7 +74,7 @@
       "onFail": "error"
     }
   },
-  "homepage": "https://github.com/petercjl/ecom",
+  "homepage": "https://github.com/lumyne-ai/ecom",
   "config": {
     "projects": {
       "chrome": {

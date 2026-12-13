@@ -56,5 +56,5 @@ export function artifactManifest(config, sourceRevision, archiveSha256, archiveB
 }
 export function payloadPackage(config) {
   validateRelease(config);
-  return { name: config.packageName, version: config.version, description: 'Ecom native macOS arm64 application payload', license: 'MPL-2.0', os: ['darwin'], cpu: ['arm64'], files: ['Ecom.tar.xz', 'artifact.json', 'LICENSE'], publishConfig: { access: 'public' }, repository: { type: 'git', url: 'git+https://github.com/petercjl/ecom.git' } };
+  return { name: config.packageName, version: config.version, description: 'Ecom native macOS arm64 application payload', license: 'MPL-2.0', os: ['darwin'], cpu: ['arm64'], files: ['Ecom.tar.xz', 'artifact.json', 'LICENSE'], publishConfig: { access: 'public' }, repository: { type: 'git', url: 'git+https://github.com/lumyne-ai/ecom.git' } };
 }

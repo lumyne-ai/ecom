@@ -29,7 +29,7 @@ assert.match(baseline.source.commit, /^[a-f0-9]{40}$/);
 assert.equal(pkg.config.projects.chrome.tag, baseline.dependencies.chromium);
 assert.equal(pkg.config.projects.chrome.custom_deps['src/third_party/swift-toolchain'], null);
 assert.equal(pkg.config.projects.depot_tools.revision, baseline.dependencies.depotTools);
-assert.equal(pkg.repository.url, 'https://github.com/petercjl/ecom.git');
+assert.equal(pkg.repository.url, 'https://github.com/lumyne-ai/ecom.git');
 assert.equal(pkg.scripts.sync, undefined);
 for (const flag of ['enable_ai_chat', 'enable_brave_news', 'enable_brave_wallet', 'enable_brave_rewards', 'enable_brave_ads', 'enable_web_discovery', 'enable_web_discovery_native', 'enable_updater', 'enable_sparkle', 'enable_update_notifications']) assert.equal(pkg.config.gn.args[flag], false);
 for (const name of ['components/brave_vpn', 'browser/brave_vpn', 'browser/ui/brave_vpn', 'browser/ui/webui/brave_vpn', 'browser/ui/views/toolbar/brave_vpn_button.cc']) {
@@ -46,7 +46,7 @@ assert.match(read('LICENSE'), /Mozilla Public License Version 2.0/);
 assert.ok(!fs.existsSync(path.join(root, 'src/main.cjs')));
 const remotes = git(root, ['remote']).split('\n').filter(Boolean);
 assert.deepEqual(remotes, ['origin']);
-assert.match(git(root, ['remote', 'get-url', 'origin']), /github\.com[:/]petercjl\/ecom(?:\.git)?$/);
+assert.match(git(root, ['remote', 'get-url', 'origin']), /github\.com[:/]lumyne-ai\/ecom(?:\.git)?$/);
 assert.ok(!read('AGENTS.md').includes('Electron'));
 if (baseline.verification.nativeBuild) assert.ok(fs.statSync(path.join(root, baseline.verification.nativeBuildEvidence)).isFile());
 console.log(JSON.stringify({ ok: true, project: 'Ecom', sourceRelease: baseline.source.release, sourceCommit: baseline.source.commit, chromium: baseline.dependencies.chromium, nativeBuildVerified: baseline.verification.nativeBuild, nativeBuildPlatforms: baseline.verification.nativeBuildPlatforms, nativeBuildExecutedByThisCheck: false, browserCLIImplemented: true, browserCLIStage: 'macos-native-shop-dev', browserCLIFullCoverage: false }));
