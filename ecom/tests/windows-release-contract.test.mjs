@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import {validateWindowsRelease,windowsPackage,validateWindowsParts,windowsPackBudget} from '../windows-release-contract.mjs';
 import {validateWindowsPublication,windowsRegistryStatus} from '../verify-windows-payload.mjs';
 const config=JSON.parse(fs.readFileSync(new URL('../windows-release-config.json',import.meta.url)));
-const record={...config,sourceRevision:'a'.repeat(40),tarballSha256:'b'.repeat(64),evidencePath:'docs/ecom/release-evidence/windows-test.md',nativeSmokeTest:false,localUpdateRecoveryVerified:false,updaterSelfTest:true,payloadVerified:true,corruptedPartRejected:true,devValidation:{verified:true,sourceRevision:'a'.repeat(40),evidencePath:'docs/ecom/release-evidence/dev.md'},updateRoundTripVerified:false,rollbackRoundTripVerified:false};
+const authenticode={publisher:'Suzhou Guance Consulting Co., Ltd.',thumbprint:'A'.repeat(40)};
+const record={...config,authenticode,sourceRevision:'a'.repeat(40),tarballSha256:'b'.repeat(64),evidencePath:'docs/ecom/release-evidence/windows-test.md',nativeSmokeTest:false,localUpdateRecoveryVerified:false,updaterSelfTest:true,payloadVerified:true,corruptedPartRejected:true,devValidation:{verified:true,sourceRevision:'a'.repeat(40),evidencePath:'docs/ecom/release-evidence/dev.md'},updateRoundTripVerified:false,rollbackRoundTripVerified:false};
 test('Windows migration accepts only the legacy and Lumyne release identities',()=>{
   for(const packageName of ['@petercjl/ecom-windows-x64','@lumyne/ecom-windows-x64'])assert.equal(validateWindowsRelease({...config,packageName}).packageName,packageName);
   assert.throws(()=>validateWindowsRelease({...config,packageName:'@other/ecom-windows-x64'}));
@@ -21,6 +22,23 @@ test('direct Windows latest requires Dev and package checks without a next round
   assert.throws(()=>validateWindowsPublication({...record,devValidation:undefined},config,'latest'));
   assert.throws(()=>validateWindowsPublication({...record,devValidation:{...record.devValidation,verified:false}},config,'latest'));
 });
+test('Windows publication requires Certum evidence after the last unsigned release',()=>{
+  const validate=(version,proof,tag)=>{
+    const candidate={...record,version,authenticode:proof};
+    return validateWindowsPublication(candidate,{...config,version},tag);
+  };
+  assert.equal(validate('0.1.29',undefined,'latest').version,'0.1.29');
+  for(const version of ['0.1.30','0.1.32','0.2.0','1.0.0']){
+    for(const tag of ['latest','next']){
+      assert.equal(validate(version,authenticode,tag).authenticode,authenticode);
+      for(const proof of [undefined,{...authenticode,publisher:'Other'},
+          {...authenticode,thumbprint:'X'.repeat(40)},{...authenticode,thumbprint:'A'.repeat(39)}]){
+        assert.throws(()=>validate(version,proof,tag),/Authenticode verification evidence/);
+      }
+    }
+  }
+});
+
 test('unpublished Windows versions can be created directly under latest',async()=>{
   const absent=async()=>new Response('',{status:404});
   assert.equal(await windowsRegistryStatus(config.version,'latest',absent),null);
