@@ -1,3 +1,4 @@
+import {ensureReadSession} from '../../login/native-session.mjs';
 import {requireNativeRead} from '../native-product.mjs';
 import path from 'node:path';
 import {callMailbox, discover, instanceOf, resolveContainer} from '../../browser/session.mjs';
@@ -167,6 +168,7 @@ async function readEcomOffer(offer, options, deps) {
   const selected = options.container ? resolveContainer(shops, options.container) : candidates[0];
   if (!is1688Container(selected))
     throw fail('1688_CONTAINER_REQUIRED', 'Select an Ecom 1688 account with a www.1688.com homepage');
+  await ensureReadSession(connection,selected,'1688');
   const receipt = await call(connection, {
     method:'1688.offer.get', containerId:selected.id, url:offer.url.href,
   }, 30000);

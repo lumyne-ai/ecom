@@ -102,8 +102,7 @@ try {
   const {result} = await cdp('Target.closeTarget', {targetId:panel.targetId});
   assert.equal(result.success, true);
 }
-const toolbar = await execute('agent-desktop',
-  ['find', '--app', 'Ecom Dev', '--role', 'button', '--name', 'Agent', '--limit', '0']);
-const buttons = JSON.parse(toolbar.stdout).data.matches;
-assert.ok(buttons.some(button => /Agent 任务（0 项待接管）|Agent tasks \(0 waiting for takeover\)/.test(button.name)));
+const toolbar = await execute('/usr/bin/swift', [path.join(root,'ecom/task-toolbar-mac.swift'),
+  String(discoverDev().endpoint.pid),'0','check']);
+assert.equal(toolbar.stdout.trim(),'matched');
 console.log('Completed and failed tasks survived a Dev restart. CLI and panel retained their summaries, and the toolbar count stayed at zero.');

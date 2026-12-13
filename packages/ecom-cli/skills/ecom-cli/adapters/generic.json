@@ -11,7 +11,7 @@
       "discovery": "Current host resolves exact Skill directory and Node.js runtime; probe CLI version and capabilities",
       "normalization": "Preserve the complete structured result, including container metadata, instance and operation identity, HTTP status, platform JSON and errors; attach process exit status separately",
       "permissions": "Local execution; explicit selected-target maintenance authorization",
-      "limitations": "Native mailbox commands require a compatible macOS or Windows Ecom build. Desktop login requires the packaged macOS or Windows desktop runtime and an interactive session. Explicit desktop instance selection requires a live native mailbox. Host discovery evidence is separate.",
+      "limitations": "Native mailbox commands require a compatible macOS or Windows Ecom build. Native recovery requires a running instance with session login protocol 1. Host discovery evidence is separate.",
       "capability_id": "command.execute",
       "features": [
         "local-node-runtime",

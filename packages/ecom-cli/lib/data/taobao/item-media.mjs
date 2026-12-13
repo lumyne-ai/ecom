@@ -1,3 +1,4 @@
+import {ensureReadSession} from '../../login/native-session.mjs';
 import path from 'node:path';
 import {setTimeout as pause} from 'node:timers/promises';
 import {callMailbox, discover, readMailbox, resolveContainer} from '../../browser/session.mjs';
@@ -224,6 +225,7 @@ export async function collectItemMedia(options) {
       throw fail('URL_CONTAINER_CONFLICT','The product URL rule selects another container; inspect routing test before choosing the account',{executed:false});
   }
   const itemId = options['item-id'];
+  await ensureReadSession(connection,container,'taobao');
   const startedAt = new Date().toISOString();
   const collected = await collectAttempts(connection,container,itemId,url,options.url);
   const cleanup='closed';

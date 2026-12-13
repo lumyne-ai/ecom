@@ -1,3 +1,4 @@
+import {ensureReadSession} from '../../login/native-session.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
 import {callMailbox, discover, instanceOf, readMailbox, resolveContainer} from '../../browser/session.mjs';
@@ -235,6 +236,7 @@ export async function buyerPageCommand(command, options) {
   if (connection.endpoint.taobaoTaskPageProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'This command requires Ecom native Taobao task page protocol 1');
   const container = resolveContainer((await readMailbox(connection)).containers, options.container);
+  await ensureReadSession(connection,container,'taobao');
   const base = {ok:true, schemaVersion:1, instance:instanceOf(connection), container};
   if (command === 'item open') return {...base, ...await itemOpen(connection, container, intent)};
   if (command === 'shop open') return {...base, ...await shopOpen(connection, container, intent)};

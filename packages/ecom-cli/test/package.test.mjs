@@ -97,15 +97,8 @@ test('actual npm packed install, update repair, isolation, local-edits and docto
     `],{cwd:path.join(b,'.runtime'),encoding:'utf8'});
     assert.equal(workbookCheck.status,0,workbookCheck.stderr);
     const doctor=invoke(survivor,['doctor','--json']);assert.ok(doctor.node);assert.equal(doctor.debuggingRequired,false);
-    if(['darwin','win32'].includes(process.platform)&&['arm64','x64'].includes(process.arch)) {
-      assert.deepEqual(doctor.desktop,{available:true,version:pkg.dependencies['agent-desktop']});
-      const binary='agent-desktop-'+process.platform+'-'+process.arch+(process.platform==='win32'?'.exe':'');
-      const version=spawnSync(path.join(b,'.runtime/node_modules/agent-desktop/bin',binary),['version'],{
-        encoding:'utf8',timeout:5000,windowsHide:true,
-      });
-      assert.equal(version.status,0,version.stderr);
-      assert.match(version.stdout,new RegExp(pkg.dependencies['agent-desktop'].replaceAll('.','\\.')));
-    }
+    assert.equal(doctor.loginTransport,'native-session');
+    assert.equal(fs.existsSync(path.join(b,'.runtime/node_modules/agent-desktop')),false);
     // Ensure no symlink or shared hardlink survived bootstrap removal.
     const visit=dir=>{for(const name of fs.readdirSync(dir)){const f=path.join(dir,name),st=fs.lstatSync(f);assert.equal(st.isSymbolicLink(),false);if(st.isDirectory())visit(f);else assert.equal(st.nlink,1);}};visit(b);
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}

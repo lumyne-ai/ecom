@@ -110,7 +110,7 @@ On browsers with `shopTaskDialogsProtocol=1`, read `dialogs` in `task status` or
 
 | Directory | Responsibility |
 | --- | --- |
-| `lib/login/` | Shared Ecom desktop sign-in flow and desktop runtime, with separate Qianniu and Pinduoduo handlers. |
+| `lib/login/` | Persistent account verification, isolated native sign-in and manual handoff. |
 | `lib/data/taobao/` | Taobao shop, marketing and product reads, with the existing `sycm` command and its plan contract. |
 | `lib/data/xiaohongshu/` | Xiaohongshu search and response validation. |
 | `lib/data/douyin/` | Douyin public work URL and embedded player mapping for media reads. |
@@ -120,15 +120,11 @@ On browsers with `shopTaskDialogsProtocol=1`, read `dialogs` in `task status` or
 
 Register new platform reads under an explicit platform or service command group. For example, Taobao daily trade is `sycm run --operation shop.trade-daily`; another platform's daily sales read needs its own command group, endpoint and response contract. Resolve operations within the selected group using their exact IDs. A display label such as “daily sales” is for presentation. Preserve existing IDs, declared services and native registry bytes when moving code.
 
-### 打开店铺并按需登录
+### 检查店铺登录状态并按需恢复
 
-> 用 Ecom CLI 打开「店铺名称」容器，看到登录表单时点击一次登录。
+> 用 Ecom CLI 检查「店铺名称」的登录状态，需要时恢复登录。
 
-The command is `shops open-login --container NAME --json`. It defaults to formal Ecom and starts it when needed. On macOS and Windows, pass `--profile` or `--instance` to pin a compatible running instance such as Ecom Dev. A Windows browser selected explicitly must expose the Ecom native mailbox. The command matches the exact name in the selected instance's current Account manager table. It requires an interactive desktop session on macOS or Windows. The npm dependency supplies the desktop executable and the managed Skill keeps its own platform copy.
-
-For a 1688 account, Ecom fills the saved credentials on the 1688 sign-in form hosted by Taobao. The CLI waits for autofill and clicks Login in the selected account. Use `loginClick` to check delivery and an authenticated 1688 page or business read to confirm the session.
-
-`backend-page` confirms the observed merchant page. `verification-required` means the user needs to finish verification in the open tab. `login-pending` and `unconfirmed` describe outcomes awaiting positive evidence. A failed click and a tab crash return distinct JSON errors. Inspect the current tab before retrying an uncertain click.
+使用运行中的 Ecom，通过 `session ensure --container ID --instance INSTANCE --json` 核验指定容器。兼容入口为 `shops open-login`。只核验时使用 `containers verify`。自动恢复需要浏览器提供 `sessionLoginProtocol=1`。浏览器仅对已适配的表单使用已保存的凭证，卖家还需匹配绑定身份。登录成功后自动关窗。遇到验证或未适配的表单时，在「Agent 任务」中接管对应窗口。用户明确授权本次淘宝买家协议时可传 `--accept-buyer-agreement`。
 
 ## 业务能力迁移（开发中）
 

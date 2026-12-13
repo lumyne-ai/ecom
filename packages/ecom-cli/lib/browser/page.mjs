@@ -1,3 +1,4 @@
+import {ensureReadSession} from '../login/native-session.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,6 +38,7 @@ export async function pageCommand(command, options) {
   const {containers} = await readMailbox(connection);
   const {id} = resolveContainer(containers, options.container);
   if (search) {
+    await ensureReadSession(connection,{id},'taobao');
     const result = await callMailbox(connection, {
       method: 'taobao.search',
       containerId: id,

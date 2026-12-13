@@ -118,7 +118,7 @@ task wait --instance INSTANCE --task-id TASK --params-json '{"step":"Wait for pr
 | `page-changed` | Reconcile the current task and page before waiting again. |
 | `interrupted` or `login-required` | Follow the control state and step 3. |
 
-`TASK_WAIT_SELECTOR_INVALID` requires a corrected selector based on the current page. For authorized login with saved credentials, use [Desktop login](../desktop-login.md) in the same instance and container, then verify the merchant session and reconcile the original task. Credentials and security challenges stay in Ecom. If the user must finish a login or the task is already under human control, resume webpage actions only after the user returns control.
+`TASK_WAIT_SELECTOR_INVALID` requires a corrected selector based on the current page. For authorized login with saved credentials, use [Native login](../desktop-login.md) in the same instance and container, then verify the merchant session and reconcile the original task. Credentials and security challenges stay in Ecom. If the user must finish a login or the task is already under human control, resume webpage actions only after the user returns control.
 
 ### Handle a webpage dialog in the task
 

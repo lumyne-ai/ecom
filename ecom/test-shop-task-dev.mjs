@@ -553,17 +553,9 @@ async function verifyProductQueries(task, origin) {
 }
 
 async function verifyTaskToolbar(origin) {
-  const desktop = async (...args) => {
-    const {stdout} = await execute('agent-desktop', args);
-    const response = JSON.parse(stdout);
-    assert.ok(response.ok);
-    return response.data;
-  };
-  const app = 'Ecom Dev';
-  const windows = await desktop('list-windows', '--app', app);
-  const [window] = windows.filter(window => window.visible && !window.minimized)
-    .sort((a, b) => b.bounds.height - a.bounds.height);
-  assert.ok(window, 'Ecom Dev must have a visible window');
+  const checkButton = async (count, action='check') => (await execute('/usr/bin/swift',
+    [fileURLToPath(new URL('./task-toolbar-mac.swift',import.meta.url)),
+      String(connection.endpoint.pid), String(count), action])).stdout.trim() === 'matched';
   const front = async () => (await execute('/usr/bin/lsappinfo', ['front'])).stdout.trim();
   const selected = async () => {
     const snapshot = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
@@ -572,11 +564,7 @@ async function verifyTaskToolbar(origin) {
   const targets = async () => (await browserCall('Target.getTargets', {})).result.targetInfos
     .filter(target => /^(chrome|ecom):\/\/shops\/tasks\.html$/.test(target.url));
   const toolbar = count => eventually(async () => {
-    for (const label of [`Agent 任务（${count} 项待接管）`, `Agent tasks (${count} waiting for takeover)`]) {
-      const {match} = await desktop('find', '--app', app, '--window-id', window.id,
-        '--role', 'button', '--name', label, '--exact', '--first');
-      if (match) return match;
-    }
+    if (await checkButton(count)) return true;
     throw Object.assign(new Error('Waiting for toolbar count: ' + count), {code:'TOOLBAR_LOADING'});
   }, ['TOOLBAR_LOADING']);
 
@@ -585,10 +573,12 @@ async function verifyTaskToolbar(origin) {
   const baseline = (await run('task', 'list')).tasks.filter(task => task.panelState === 'waiting').length;
   const panelIds = async () => (await targets()).map(target => target.targetId).sort();
   const originalPanels = await panelIds();
-  if (window.is_focused) await execute('/usr/bin/open', ['-a', 'Finder']);
+  const serial = text => text.match(/ASN:0x[\da-f]+-0x[\da-f]+/i)?.[0];
+  const devSerial = serial((await execute('/usr/bin/lsappinfo', ['find', 'pid='+connection.endpoint.pid])).stdout);
+  assert.ok(devSerial);
   const originalFront = await front();
-  assert.ok((await desktop('list-windows', '--app', app)).every(window => !window.is_focused),
-    'Ecom Dev must be in the background during the focus check');
+  assert.ok(serial(originalFront));
+  assert.notEqual(serial(originalFront), devSerial, 'Keep Dev in the background for toolbar acceptance');
   const originalSelection = await selected();
   assert.ok(originalSelection.includes(first.tabId) && originalSelection.includes(second.tabId));
   await toolbar(baseline);
@@ -703,7 +693,7 @@ async function verifyTaskToolbar(origin) {
   }
   console.log(`Toolbar pending: ${baseline} → ${baseline + 1} → ${pending}; macOS front app and selected tabs stayed unchanged.`);
 
-  await desktop('click', (await toolbar(pending)).ref_id);
+  assert.ok(await checkButton(pending,'press'));
   panel = await eventually(async () => {
     for (const target of await targets()) {
       const {result} = await call(target, 'Runtime.evaluate', {
@@ -993,10 +983,6 @@ async function verifyTaskDownloads() {
   async function selectedTabs() {
     const {tabs} = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
     return tabs.filter(tab => tab.selected).map(tab => tab.tabId).sort();
-  }
-  const {stdout: windowState} = await execute('agent-desktop', ['list-windows', '--app', 'Ecom Dev']);
-  if (JSON.parse(windowState).data.some(window => window.is_focused)) {
-    await execute('/usr/bin/open', ['-a', 'Finder']);
   }
   await sampleFocus();
   assert.ok(!foreground.has(devSerial), 'Ecom Dev must be in the background');
@@ -1378,25 +1364,26 @@ async function verifyIsolatedWindow() {
   assert.deepEqual([...observed], [initial]);
   console.log('Agent windows', id, 'isolated from', baseline.length, 'existing tabs. Parallel fill/click, deferred handoff, resume and foreground checks passed.');
   if (revealAgentWindow) {
-    const desktop = async (...args) => JSON.parse((await execute('agent-desktop',
-      [...args, '--app', 'Ecom Dev'])).stdout).data;
-    const windows = () => desktop('list-windows');
-    const before = new Set((await windows()).filter(w => w.visible).map(w => w.id));
+    const windowInfo = async () => (await browserCall('Browser.getWindowForTarget',
+      {targetId:pair[1].targetId})).result;
+    const visibleAgentWindows = async () => Number((await execute('/usr/bin/swift',
+      [fileURLToPath(new URL('./task-toolbar-mac.swift',import.meta.url)),
+        String(connection.endpoint.pid),'0','visible-agents'])).stdout.trim());
+    const visibleBefore = await visibleAgentWindows();
+    const before = await windowInfo();
     const shown = await run('task', 'show', '--task-id', pair[1].taskId);
     assert.equal(shown.tabActivated, true);
-    const target = await eventually(async () => {
-      const match = (await windows()).find(w => !before.has(w.id) && w.visible &&
-        /Ecom Agent|Ecom task fixture/.test(w.title));
-      if (!match) throw Object.assign(new Error('Waiting for task window'), {code:'NOT_VISIBLE'});
-      return match;
+    const target = await windowInfo();
+    assert.equal(target.windowId, before.windowId);
+    assert.notEqual(target.bounds.windowState, 'minimized');
+    await eventually(async () => {
+      if ((await visibleAgentWindows()) !== visibleBefore + 1)
+        throw Object.assign(new Error('Waiting for Ecom Agent window'), {code:'NOT_VISIBLE'});
     }, ['NOT_VISIBLE']);
-    assert.equal(target.title, 'Ecom Agent');
-    await desktop('minimize', '--window-id', String(target.id)).catch(error => {
-      if (!error.stdout || JSON.parse(error.stdout).error?.disposition?.delivery !== 'delivered_unverified')
-        throw error;
-    });
+    await browserCall('Browser.setWindowBounds', {windowId:target.windowId,bounds:{windowState:'minimized'}});
     const minimized = async () => {
-      if (!(await windows()).some(w => w.id === target.id && w.minimized))
+      const current = await windowInfo();
+      if (current.windowId !== target.windowId || current.bounds.windowState !== 'minimized')
         throw Object.assign(new Error('Expected minimized Ecom Agent window'), {code:'MINIMIZING'});
     };
     await eventually(minimized, ['MINIMIZING']);

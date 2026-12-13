@@ -23,8 +23,7 @@ import {productOverview,productPeriod} from './data/pinduoduo/product-overview.m
 import {qianniuProducts,qianniuProductsOptions} from './data/taobao/qianniu-products.mjs';
 import {alimamaRegisteredReportQuery} from './data/taobao/alimama-report.mjs';
 import {alimamaKeywordTrendOptions,readAlimamaKeywordTrend} from './data/taobao/alimama-keyword-trend.mjs';
-import {openDesktopShop} from './login/open-shop.mjs';
-import {desktopDependency} from './login/desktop-runtime.mjs';
+import {ensureSession} from './login/native-session.mjs';
 import {inventory,operationSchema,runRead,openOperation,planMutation,showPlan,authorizePlan,nativeRegistryHash} from './data/taobao/sycm.mjs';
 import {readItemLoss,validateItemLossOptions} from './data/taobao/item-loss.mjs';
 import {readSycmShopOverview,validateSycmShopOverviewOptions} from './data/taobao/sycm-shop-overview.mjs';
@@ -44,7 +43,7 @@ export function parse(argv) {
     if(word==='--version'&&argv.length===1){positions.push('version');continue;}
     const key=word.slice(2);
     if(Object.hasOwn(options,key)) throw fail('INVALID_ARGUMENT','Duplicate option '+word);
-    if(['json','help','yes','foreground','fixture','recover-login','all','defer','download-media'].includes(key))options[key]=true;
+    if(['accept-xhs-merchant-terms','accept-buyer-agreement','json','help','yes','foreground','fixture','recover-login','all','defer','download-media'].includes(key))options[key]=true;
     else if(['from-package','rule-json','rule-id','rule-ids-json','transform','expected-revision','agent','target','profile','instance','name','version','id','container','window-id','url','method','operation','params-json','report','plan','confirm','service','keyword','period','via','manifest','account-id','account-nick','preparation','digest','fixture-port','tab','expected-page-version','operation-id','enabled','idle-seconds','keep-awake','lazy-startup','max-background','output','cdp-method','cdp-target','item-id','item-ids','date','start-date','end-date','date-type','device','dataset','filters-json','report-id','out','xlsx-out','from-receipt','pages','start-page','page-size','sort','note-type','published-within','scope','distance','comments','title','seller-code','shop-name','shop-id','task-id','snapshot-id','ref','frame','dialog-id','decision','anchor-id','days','comparison-start-date','comparison-end-date','audience-days','audience-type'].includes(key)&&argv[i+1]&&!argv[i+1].startsWith('--')) options[key]=argv[++i];
     else throw fail('INVALID_ARGUMENT','Unknown option or missing value: '+word);
   }
@@ -82,7 +81,7 @@ export function parse(argv) {
   if(command==='shops open'&&(!options.container||!['home','qianniu'].includes(options.service??'home'))) {
     throw fail('INVALID_ARGUMENT','Specify --container and optionally --service home|qianniu');
   }
-  if(command==='shops open-login'&&!options.container?.trim())throw fail('INVALID_ARGUMENT','Specify --container with the exact account name shown in Account manager');
+  if(['session ensure','shops open-login'].includes(command)&&!options.container?.trim())throw fail('INVALID_ARGUMENT','Specify --container with the exact account name shown in Account manager');
   if(command==='shops login-status'&&(!options.container||options.service!=='qianniu')) {
     throw fail('INVALID_ARGUMENT','Specify --container and --service qianniu');
   }
@@ -110,7 +109,7 @@ export function parse(argv) {
 export async function main(argv) {
   const {command,options,requested}=parse(argv);
   if(command.startsWith('routing ')){const update=await checkUpdate({automatic:true});if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');return routingCommand(command.slice(8),options);}
-  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note get|preflight|open|upload|fill|verify|status|prepare|submit | item media|open | shop search|open | cdp endpoint|tabs|snapshot|call | task open|list|status|frames|dialog-respond|show|select|snapshot|click|fill|query|wait|handoff|resume|finish|fail|close | page read | media download | session request | data routes|schema|read | dmp competitor-report | erp wangdiantong-orders | pinduoduo product-overview | alimama keyword-trend | sycm operations|schema|run|open|capabilities|item-loss|shop-overview|chat-records|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
+  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note get|preflight|open|upload|fill|verify|status|prepare|submit | item media|open | shop search|open | cdp endpoint|tabs|snapshot|call | task open|list|status|frames|dialog-respond|show|select|snapshot|click|fill|query|wait|handoff|resume|finish|fail|close | page read | media download | session request|ensure | data routes|schema|read | dmp competitor-report | erp wangdiantong-orders | pinduoduo product-overview | alimama keyword-trend | sycm operations|schema|run|open|capabilities|item-loss|shop-overview|chat-records|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
   if(command==='item media')return collectItemMedia(options);
   if(command==='1688 media')return collectOfferMedia(options);
   if(buyerPageCommands.includes(command))return buyerPageCommand(command,options);
@@ -142,10 +141,10 @@ export async function main(argv) {
   }
   if(command==='shops open'&&options.service!=='qianniu')return openContainerHome(options);
   if(command==='containers verify')return verifyContainer(options);
-  if(command==='shops open-login') {
+  if(['session ensure','shops open-login'].includes(command)) {
     const update=await checkUpdate({automatic:true});
     if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');
-    return openDesktopShop(options);
+    return ensureSession(options);
   }
   if(command==='shops open'||command==='shops login-status')return qianniuLoginStep(command.slice(6),options);
   if(command==='sycm capabilities')return inventory();
@@ -179,11 +178,8 @@ export async function main(argv) {
     return authorizePlan(options);
   }
   if(command==='doctor') {
-    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,nativeReadProtocol:found.endpoint.nativeReadProtocol??0,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,signedDataReadProtocol:found.endpoint.signedDataReadProtocol??0,sycmRoiReportProtocol:found.endpoint.sycmRoiReportProtocol??0,sycmItemOverallReportProtocol:found.endpoint.sycmItemOverallReportProtocol??0,sycmItemTableReportProtocol:found.endpoint.sycmItemTableReportProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,qianniuProductsProtocol:found.endpoint.qianniuProductsProtocol??0,qianniuProductsRawProtocol:found.endpoint.qianniuProductsRawProtocol??0,taobaoSearchProtocol:found.endpoint.taobaoSearchProtocol??0,taobaoTaskPageProtocol:found.endpoint.taobaoTaskPageProtocol??0,xhsPageSearchProtocol:found.endpoint.xhsPageSearchProtocol??0,xhsNoteReadProtocol:found.endpoint.xhsNoteReadProtocol??0,xhsResearchProtocol:found.endpoint.xhsResearchProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
-    let desktop;
-    try { const dependency=desktopDependency();desktop=dependency?{available:true,version:dependency.version}:{available:false,code:'PLATFORM_UNSUPPORTED'}; }
-    catch(e) { desktop={available:false,code:e.code??'DESKTOP_DEPENDENCY_UNAVAILABLE'}; }
-    return {ok:!error,package:pkg.name,version:pkg.version,node:process.version,platform:process.platform,transport:'private-local-mailbox',debuggingRequired:false,instance,...(error?{error}:{}),desktop,skillSource:source().path};
+    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,sessionLoginProtocol:found.endpoint.sessionLoginProtocol??0,nativeReadProtocol:found.endpoint.nativeReadProtocol??0,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,signedDataReadProtocol:found.endpoint.signedDataReadProtocol??0,sycmRoiReportProtocol:found.endpoint.sycmRoiReportProtocol??0,sycmItemOverallReportProtocol:found.endpoint.sycmItemOverallReportProtocol??0,sycmItemTableReportProtocol:found.endpoint.sycmItemTableReportProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,qianniuProductsProtocol:found.endpoint.qianniuProductsProtocol??0,qianniuProductsRawProtocol:found.endpoint.qianniuProductsRawProtocol??0,taobaoSearchProtocol:found.endpoint.taobaoSearchProtocol??0,taobaoTaskPageProtocol:found.endpoint.taobaoTaskPageProtocol??0,xhsPageSearchProtocol:found.endpoint.xhsPageSearchProtocol??0,xhsNoteReadProtocol:found.endpoint.xhsNoteReadProtocol??0,xhsResearchProtocol:found.endpoint.xhsResearchProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
+    return {ok:!error,package:pkg.name,version:pkg.version,node:process.version,platform:process.platform,transport:'private-local-mailbox',debuggingRequired:false,instance,...(error?{error}:{}),loginTransport:'native-session',skillSource:source().path};
   }
   if(['containers list','containers inspect','session request'].includes(command)) {
     const update=await checkUpdate({automatic:true});

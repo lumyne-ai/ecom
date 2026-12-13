@@ -6,7 +6,7 @@ import {setTimeout as pause} from 'node:timers/promises';
 import {fail,exists,privatePath,writeNew} from '../../common.mjs';
 import {discover,instanceOf,requestInConnection,registeredReadInConnection,openBusinessPageInConnection,callMailbox,readMailbox,resolveContainer,inspectInConnection} from '../../browser/session.mjs';
 import {alimamaReportOperation,alimamaReportPageQueries,alimamaRegisteredReportQuery,readAlimamaReport} from './alimama-report.mjs';
-import {openDesktopShop} from '../../login/open-shop.mjs';
+import {ensureSession} from '../../login/native-session.mjs';
 import {listOperations,operationRegistry,getService,validateOperationParams} from '../../sycm-vendor/operation-registry.mjs';
 import {businessCapabilities,mutationCapabilities} from '../../sycm-vendor/business-capabilities.mjs';
 import {audienceBehaviors,audienceDays,audienceDimensions,audienceOptions,audienceRequest,dmpFailure,dmpReads,dmpTerminalError} from './dmp-reads.mjs';
@@ -196,7 +196,7 @@ export function businessResponse(value) {
     const failed=(envelope.code!==undefined&&envelope.code!==null&&![0,200,'0','200','SUCCESS'].includes(envelope.code))||envelope.success===false||envelope.info?.ok===false||envelope.hasError===true;
     if(failed) {
       const text=String(envelope.message??envelope.msg??envelope.info?.message??'');
-      const code=/login|登录|会话|session/i.test(text)?'AUTH_REQUIRED':/验证|风控|captcha|risk/i.test(text)?'RISK_VERIFICATION_REQUIRED':/权限|授权|permission|forbidden/i.test(text)?'PERMISSION_REQUIRED':'BUSINESS_REQUEST_FAILED';
+      const code=/验证|风控|captcha|risk/i.test(text)?'RISK_VERIFICATION_REQUIRED':/权限|授权|permission|forbidden/i.test(text)?'PERMISSION_REQUIRED':/login|登录|会话|session/i.test(text)?'AUTH_REQUIRED':'BUSINESS_REQUEST_FAILED';
       throw fail(code,'Platform rejected the registered read; resolve login, verification or permissions in the selected container',{executed:true});
     }
   }
@@ -248,10 +248,10 @@ async function classifySycmReadFailure(error, connection, inspect) {
     operationId:error.operationId,executed:false,httpStatus:error.httpStatus,
     diagnostics:{...error.diagnostics,authenticationState:'signed-out',authenticationCheckedAt:login.checkedAt},
     recovery:{command:'shops open-login',containerId:container.id,options:{'--container':container.name,'--instance':instance.id,'--json':true},
-      action:'For authorized login recovery, run the desktop sign-in once and retry the original read after authentication. Leave platform verification to the user in the same container.'},
+      action:'For authorized login recovery, run the native sign-in once and retry the original read after authentication. Leave platform verification to the user in the same container.'},
   });
 }
-async function readWithSycmSignIn(options, connection, read, {inspect=inspectInConnection,signIn=openDesktopShop}) {
+async function readWithSycmSignIn(options, connection, read, {inspect=inspectInConnection,signIn=ensureSession}) {
   const {container,instance}=await inspect(connection,options.container);
   const readOptions={...options,container:container.id};
   if(container.platform!=='taobao')return read(readOptions);
@@ -263,17 +263,17 @@ async function readWithSycmSignIn(options, connection, read, {inspect=inspectInC
       if(!authRequired&&!(failedSycmInitialization(error)&&error.diagnostics.netError===-2))throw error;
     }
   }
-  const login=await signIn({container:container.name,instance:instance.id});
-  if(login.instance?.id!==instance.id||login.container?.name!==container.name) {
-    throw fail('PROTOCOL_MISMATCH','Desktop login receipt differs from the pinned account.',{operationId:login.operationId,executed:'unknown'});
+  const login=await signIn({container:container.name,instance:instance.id},{connection,expectedId:container.id,expectedSeller:true});
+  if(login.instance?.id!==instance.id||login.container?.id!==container.id||login.container?.name!==container.name) {
+    throw fail('PROTOCOL_MISMATCH','Native login receipt differs from the pinned account.',{operationId:login.operationId,executed:'unknown'});
   }
-  const loginRecovery={operationId:login.operationId,status:login.status,loginClick:login.loginClick};
+  const loginRecovery={taskId:login.taskId,operationId:login.operationId,status:login.status,loginClick:login.loginClick};
   if(login.status!=='backend-page') {
     const verification=login.status==='verification-required';
     throw fail(verification?'RISK_VERIFICATION_REQUIRED':'AUTH_REQUIRED',
       verification?'Complete platform verification in the selected Ecom container.':'Sign-in is still unconfirmed in the selected Ecom container.',{
         operationId:login.operationId,executed:false,diagnostics:{login:loginRecovery},
-        recovery:{containerId:container.id,instanceId:instance.id,action:'Inspect the original browser tab, then retry the original read after sign-in.'},
+        recovery:{taskId:login.taskId,containerId:container.id,instanceId:instance.id,action:'Inspect the original browser tab, then retry the original read after sign-in.'},
       });
   }
   try { return {...await read(readOptions),loginRecovery}; }
@@ -362,7 +362,7 @@ export async function runRead(options,deps={}) {
     if(relatedAll)result=await readAllRelatedWords({result,params:effective},readPage,deps);
     return {...result,queryPeriod};
   };
-  return options['recover-login']?readWithSycmSignIn(options,connection,read,deps):read(options);
+  return (options['recover-login'] || (connection.endpoint.sessionLoginProtocol===1 && ['sycm','sycm-trade'].includes(op.service)))?readWithSycmSignIn(options,connection,read,deps):read(options);
 }
 async function readAllDmpDimensions(options,audience,connection,read,deps) {
   const listed=await (deps.list??readMailbox)(connection);

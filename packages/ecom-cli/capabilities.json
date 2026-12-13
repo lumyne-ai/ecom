@@ -51,7 +51,8 @@
         "status": "completed or partial capture",
         "output": "One JSON file. Report fields include mainImages, galleryImages, mainVideos, price, skus, attributes, certificates, packaging and descriptionImages",
         "coverage": "Per-category count and captured, absent, partial or unavailable status"
-      }
+      },
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "item open": {
       "description": "Open or reuse a readable Taobao or Tmall product tab in the selected buyer container",
@@ -90,7 +91,8 @@
       },
       "operationEffect": "browser-operation",
       "externalSideEffects": "navigation",
-      "authorization": "Open or reuse a readable Taobao or Tmall product tab in the selected buyer container"
+      "authorization": "Open or reuse a readable Taobao or Tmall product tab in the selected buyer container",
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "shop search": {
       "description": "Find exact Taobao shop names using the buyer search page in one selected container",
@@ -123,7 +125,8 @@
       },
       "operationEffect": "browser-operation",
       "externalSideEffects": "navigation",
-      "authorization": "Find exact Taobao shop names using the buyer search page in one selected container"
+      "authorization": "Find exact Taobao shop names using the buyer search page in one selected container",
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "shop open": {
       "description": "Open or reuse an exact Taobao or Tmall shop tab after confirming its product shelf is ready",
@@ -159,7 +162,8 @@
       },
       "operationEffect": "browser-operation",
       "externalSideEffects": "navigation",
-      "authorization": "Open or reuse an exact Taobao or Tmall shop tab after confirming its product shelf is ready"
+      "authorization": "Open or reuse an exact Taobao or Tmall shop tab after confirming its product shelf is ready",
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "item media": {
       "description": "Collect ordered product media and any observed SKU prices. With an item ID alone, try the short URL first. If coverage is incomplete, search Taobao with the product title, open the first product card, and retry the requested item using mi_id from the landing page.",
@@ -202,7 +206,8 @@
         "coverage": "Counts and coverage for main images, videos, description images, and SKU images",
         "output": "New private JSON report. Each detail.skus entry includes price (displayed price text) and priceLabel (its platform title or null) when a displayed price is observed, and paidPrice (price text titled 到手价) when observed. Unobserved prices are omitted.",
         "operationId": "Native operation ID of selected attempt"
-      }
+      },
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "cdp endpoint": {
       "options": {
@@ -1035,15 +1040,11 @@
       "externalSideEffects": "navigation"
     },
     "shops open-login": {
-      "description": "Open the exact Ecom account, confirm a recognized login agreement when necessary, and submit the password form via agent-desktop.",
+      "description": "Verify the selected persistent account and recover supported sessions in an isolated task.",
       "options": {
         "--container": {
           "type": "string",
           "required": true
-        },
-        "--window-id": {
-          "type": "string",
-          "description": "Pin a window inside the selected Ecom instance."
         },
         "--profile": {
           "type": "string",
@@ -1055,94 +1056,29 @@
         },
         "--json": {
           "type": "boolean"
+        },
+        "--accept-buyer-agreement": {
+          "type": "boolean",
+          "description": "Explicit consent for this Taobao buyer login agreement only"
+        },
+        "--accept-xhs-merchant-terms": {
+          "type": "boolean",
+          "description": "Explicit one-time consent to the Xiaohongshu merchant user agreement and privacy policy."
         }
       },
       "sideEffects": "local-write",
       "externalSideEffects": "may-submit-login",
-      "authorization": "Authorize login for the exact account including required login terms and, for Wangdiantong, the separate Huice privacy and service agreement dialog.",
+      "authorization": "Authorized account sign-in. Agreement consent is separate.",
       "requires": {
-        "defaultChannel": "stable",
-        "explicitInstancePlatforms": [
-          "darwin",
-          "win32"
-        ],
-        "transport": "desktop",
-        "platforms": [
-          "darwin",
-          "win32"
-        ],
-        "architectures": [
-          "arm64",
-          "x64"
-        ],
-        "pinduoduoPrefillPlatforms": [
-          "darwin"
-        ],
-        "alibaba1688Login": {
-          "origin": "https://login.taobao.com",
-          "redirectOrigin": "https://login.1688.com",
-          "redirectPath": "/member/jump.htm",
-          "maxAttempts": 3,
-          "retryWhen": "confirmed-non-delivery"
-        },
-        "qianniuLoginClick": {
-          "initialDelayMs": 500,
-          "retryDelayMs": 300,
-          "maxAttempts": 3,
-          "retryCondition": "Confirmed non-delivery and a current login button in the original container"
-        },
-        "qianniuFocusRetry": {
-          "maxAttempts": 3,
-          "backoffMs": [
-            300,
-            600
-          ]
-        },
-        "dependency": "agent-desktop@1.3.1",
-        "accountFormPrefillPlatforms": [
-          "darwin"
-        ]
+        "transport": "private-local-mailbox",
+        "sessionLoginProtocol": 1
       },
       "output": {
-        "status": [
-          "backend-page",
-          "verification-required",
-          "login-pending",
-          "unconfirmed",
-          "product-selection"
-        ],
-        "loginClick": [
-          "not-attempted",
-          "not-delivered",
-          "delivered",
-          "unknown"
-        ],
-        "backendEvidence": "Recognized Taobao, Pinduoduo or Douyin merchant destination and document title. Huice product-selection is a separate handoff.",
-        "focusAttempts": "Number of attempts to bring the pinned login window forward.",
-        "errors": [
-          "CONTAINER_NOT_FOUND",
-          "CONTAINER_AMBIGUOUS",
-          "CONTAINER_OPEN_UNAVAILABLE",
-          "CONTAINER_OPEN_AMBIGUOUS",
-          "CONTAINER_OPEN_UNCONFIRMED",
-          "LOGIN_BUTTON_AMBIGUOUS",
-          "LOGIN_MODE_AMBIGUOUS",
-          "LOGIN_MODE_SWITCH_FAILED",
-          "LOGIN_MODE_UNCONFIRMED",
-          "LOGIN_CREDENTIALS_MISSING",
-          "LOGIN_PREFILL_UNVERIFIABLE",
-          "LOGIN_FOCUS_FAILED",
-          "LOGIN_CLICK_FAILED",
-          "TAB_CRASHED",
-          "LOGIN_AGREEMENT_UNCONFIRMED"
-        ],
-        "agreementClick": [
-          "not-attempted",
-          "already-checked",
-          "delivered",
-          "not-delivered",
-          "unknown"
-        ]
+        "status": "backend-page after verification, otherwise login-pending, merchant-terms-required, verification-required or manual-login-required",
+        "taskId": "Recovery task when opened",
+        "reused": "Existing verified session",
+        "transport": "native-session",
+        "reason": "Form probe status for a pending task"
       }
     },
     "shops login-status": {
@@ -1509,7 +1445,8 @@
         "pages[].items": "Existing convenience view of the rendered product table. Read response for every platform field, including unprojected fields and nested values."
       },
       "operationEffect": "read",
-      "externalSideEffects": "may-submit-login"
+      "externalSideEffects": "may-submit-login",
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "pinduoduo product-overview": {
       "description": "Read the eight displayed 商品概况 metrics and matching trend for an exact Shanghai date or inclusive range.",
@@ -1544,17 +1481,18 @@
         "optionalOcrResizing": "ImageMagick magick"
       },
       "sideEffects": "local-write",
-      "browserEffects": "Hidden task page per read. On AUTH_REQUIRED, bring forward the selected container for one desktop login and retry once after backend confirmation.",
-      "authorization": "Read merchant metrics and recover expired sign-in with saved credentials and required login terms.",
+      "browserEffects": "Hidden read task. On AUTH_REQUIRED verify the account and recover in an isolated window before at most one read retry.",
+      "authorization": "Read merchant metrics and recover an expired session with saved credentials when supported.",
       "output": {
         "responses": "Full matching trend and overview responses, with sensitive fields redacted",
         "summary": "Rendered values and units. A platform placeholder -- remains --. An unread card is null.",
         "trend": "Hourly or daily rows",
         "businessStatus": "success or partial",
-        "loginRecovered": "True after desktop sign-in and a native retry."
+        "loginRecovered": "True after native sign-in and a native retry."
       },
       "externalSideEffects": "may-submit-login",
-      "operationEffect": "read"
+      "operationEffect": "read",
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "data routes": {
       "description": "List signed read definitions shipped by the CLI.",
@@ -2552,7 +2490,7 @@
         },
         "--recover-login": {
           "type": "boolean",
-          "description": "Authorize the existing Ecom desktop sign-in flow if the first Sycm read needs it."
+          "description": "Authorize the existing Ecom native sign-in flow if the first Sycm read needs it."
         },
         "--json": {
           "type": "boolean"
@@ -2711,11 +2649,11 @@
         },
         "--recover-login": {
           "type": "boolean",
-          "description": "Authorize a pre-read session check and at most one desktop sign-in for a Shengyicanmou read in the pinned Taobao container."
+          "description": "Authorize a pre-read session check and at most one native sign-in for a Shengyicanmou read in the pinned Taobao container."
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Registered business read. Explicit --recover-login permits desktop navigation and one login-button click when needed. Credentials stay in Ecom.",
+      "authorization": "Authorized business read. Compatible browsers automatically recover a signed-out Shengyicanmou account once. The --recover-login option retains explicit recovery intent.",
       "output": {
         "operation": "registered ID",
         "service": "sycm, sycm-trade, alimama, dmp or coupon",
@@ -2725,7 +2663,7 @@
         "businessStatus": "success after business-envelope checks",
         "data": "Native-redacted source response, or date groups and row count for Alimama daily report detail",
         "registryHash": "compiled browser/CLI catalog identity",
-        "loginRecovery": "Optional desktop operation ID, status and click disposition when recovery ran"
+        "loginRecovery": "Optional native operation ID, status and click disposition when recovery ran"
       },
       "limits": {
         "paramsBytes": 24576,
@@ -2760,7 +2698,8 @@
         "entryCookieCount": "count only; does not prove authentication",
         "failureClass": "safe fixed classification",
         "publicScripts": "optional sanitized public CDN scripts; credentials excluded"
-      }
+      },
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "sycm mutation plan": {
       "options": {
@@ -3737,7 +3676,8 @@
         "search.routingCardCount": "Count of cards using the automatic jump selector",
         "containerId": "Selected container",
         "closeRequested": "Temporary tab close request status"
-      }
+      },
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "page read": {
       "options": {
@@ -4316,6 +4256,48 @@
       },
       "sideEffects": "local-write",
       "authorization": "User-authorized package scope migration for this selected Agent only"
+    },
+    "session ensure": {
+      "description": "Verify the selected persistent account and recover supported sessions in an isolated task.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string",
+          "description": "Select a compatible running Ecom instance by its profile directory."
+        },
+        "--instance": {
+          "type": "string",
+          "description": "Select a compatible running Ecom instance by its instance ID."
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--accept-buyer-agreement": {
+          "type": "boolean",
+          "description": "Explicit consent for this Taobao buyer login agreement only"
+        },
+        "--accept-xhs-merchant-terms": {
+          "type": "boolean",
+          "description": "Explicit one-time consent to the Xiaohongshu merchant user agreement and privacy policy."
+        }
+      },
+      "sideEffects": "local-write",
+      "externalSideEffects": "may-submit-login",
+      "authorization": "Authorized account sign-in. Agreement consent is separate.",
+      "requires": {
+        "transport": "private-local-mailbox",
+        "sessionLoginProtocol": 1
+      },
+      "output": {
+        "status": "backend-page after verification, otherwise login-pending, merchant-terms-required, verification-required or manual-login-required",
+        "taskId": "Recovery task when opened",
+        "reused": "Existing verified session",
+        "transport": "native-session",
+        "reason": "Form probe status for a pending task"
+      }
     }
   },
   "transport": {
@@ -4488,8 +4470,8 @@
   },
   "compatibility": {
     "agents": "Any Agent with terminal, Node.js and Skill discovery capabilities; generic adapter",
-    "macos": "Native container list, account inspection and authorized session GET verified on macOS arm64 Ecom Dev. Formal Ecom desktop navigation with an existing merchant session verified on macOS arm64. Host discovery is checked separately.",
-    "windows": "Native mailbox transport requires a compatible Windows x64 Ecom build. Formal desktop login and native mailbox access are separate capabilities. Native Xiaohongshu note operations remain macOS-only.",
+    "macos": "Taobao buyer and bound seller native sign-in verified on macOS arm64 Dev.",
+    "windows": "Requires a compatible Windows build. Native sign-in has not been validated on Windows.",
     "historicalUpdater": "Actual published 0.1.1, 0.1.2, 0.1.3 and 0.2.0 updater entries verified with real npm, preserved prior versions, isolated targets and failure recovery"
   },
   "errors": [
@@ -4515,7 +4497,10 @@
     "SHOP_VERIFICATION_FAILED",
     "BUSY",
     "REQUEST_FAILED",
-    "NON_JSON_RESPONSE"
+    "NON_JSON_RESPONSE",
+    "SESSION_LOGIN_IN_PROGRESS",
+    "IDENTITY_REQUIRED",
+    "IDENTITY_UNCONFIRMED"
   ],
   "businessIntegration": {
     "sourcePackage": "@petercjl/sycmcli",

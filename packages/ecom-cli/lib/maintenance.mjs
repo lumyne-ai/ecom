@@ -4,13 +4,11 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {root,pkg,fail,exists,tree,writeNew} from './common.mjs';
-import {desktopDependency} from './login/desktop-runtime.mjs';
 const receiptName='.ecom-receipt.json';
 const legacyPackage='@petercjl/ecom-cli';
 const ownsReceipt=(receipt,target,agent)=>receipt?.target===target&&receipt?.agent===agent;
 const isPredecessor=receipt=>pkg.name==='@lumyne/ecom-cli'&&receipt?.package===legacyPackage;
 const runtimeNames=['package.json','capabilities.json','bin','lib','scripts','skills','README.md','INSTALL.md','UPDATE.md','LICENSE'];
-const desktopModule='node_modules/agent-desktop';
 function workbookModules(base) {
   const modules = new Map([[base,'']]);
   const files = new Map();
@@ -53,7 +51,7 @@ function workbookModules(base) {
   return files;
 }
 
-function runtimeFiles(base, dependency, workbook) {
+function runtimeFiles(base, workbook) {
   const files={};
   for(const name of runtimeNames) {
     const item=path.join(base,name);
@@ -61,9 +59,6 @@ function runtimeFiles(base, dependency, workbook) {
     if(info.isDirectory())Object.assign(files,tree(item,name+'/'));
     else if(info.isFile()&&info.nlink===1)files[name]=crypto.createHash('sha256').update(fs.readFileSync(item)).digest('hex');
     else throw fail('UNSAFE_PATH','Shared links and special files are not supported');
-  }
-  if(dependency) for(const file of dependency.files) {
-    files[desktopModule+'/'+file]=crypto.createHash('sha256').update(fs.readFileSync(path.join(dependency.directory,file))).digest('hex');
   }
   for (const [name,{hash}] of workbook) files[name.split(path.sep).join('/')] = hash;
   return files;
@@ -104,13 +99,11 @@ export function status(options,base=root) {
   const files=installed?tree(target):{}, old=recognized?receipt.files:{}, edited=recognized && JSON.stringify(files)!==JSON.stringify(old);
   const identity=source(base), canonical=tree(identity.path);
   const canonicalCurrent=managed && Object.entries(canonical).every(([name,hash])=>files[name]===hash) && Object.keys(files).filter(n=>!n.startsWith('.runtime/')).length===Object.keys(canonical).length;
-  let dependency,dependencyError;
-  try { dependency=desktopDependency(base); }
-  catch(e) { if(e.code!=='DESKTOP_DEPENDENCY_UNAVAILABLE')throw e;dependencyError=e.code; }
+  let dependencyError;
   let workbook = new Map();
   try { workbook=workbookModules(base); }
   catch(e) { if(e.code!=='WORKBOOK_DEPENDENCY_UNAVAILABLE')throw e;dependencyError ??= e.code; }
-  const canonicalRuntime=runtimeFiles(base,dependency,workbook);
+  const canonicalRuntime=runtimeFiles(base,workbook);
   const runtimeCurrent=managed&&!dependencyError&&Object.entries(canonicalRuntime).every(([name,hash])=>files['.runtime/'+name]===hash)&&Object.keys(files).filter(n=>n.startsWith('.runtime/')).length===Object.keys(canonicalRuntime).length;
   let runtimeVersion;try{runtimeVersion=JSON.parse(fs.readFileSync(path.join(target,'.runtime/package.json'),'utf8')).version;}catch{}
   const current=!!(managed&&!edited&&canonicalCurrent&&runtimeCurrent&&runtimeVersion===identity.version&&receipt.version===identity.version);
@@ -125,7 +118,6 @@ export function installSkill(options,base=root) {
   if(before.current&&!before.recovery.required) return {...before,changed:false};
   if(before.installed&&!before.managed&&!(migrating&&before.migration.available)) throw fail('UNMANAGED_TARGET','Existing Skill is user-owned; choose a fresh destination');
   if(before.edited) throw fail('LOCAL_EDITS','Managed Skill has local edits; preserve and reconcile them before update');
-  const dependency=desktopDependency(base);
   const workbook=workbookModules(base);
   const parent=path.dirname(target);fs.mkdirSync(parent,{recursive:true});
   const recovery=recoveryDirectory(target);
@@ -140,11 +132,6 @@ export function installSkill(options,base=root) {
     const runtime=path.join(staging,'.runtime');fs.mkdirSync(runtime);
     for(const name of runtimeNames) {
       fs.cpSync(path.join(base,name),path.join(runtime,name),{recursive:true,errorOnExist:true,force:false});
-    }
-    if(dependency) for(const file of dependency.files) {
-      const destination=path.join(runtime,desktopModule,file);
-      fs.mkdirSync(path.dirname(destination),{recursive:true});
-      fs.copyFileSync(path.join(dependency.directory,file),destination,fs.constants.COPYFILE_EXCL);
     }
     for (const [name,{source}] of workbook) {
       const destination=path.join(runtime,name);

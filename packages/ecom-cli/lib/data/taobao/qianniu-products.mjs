@@ -2,7 +2,7 @@ import {requireNativeRead} from '../native-product.mjs';
 import {readMemoryInConnection} from '../../browser/memory.mjs';
 import {callMailbox,discover,inspectInConnection,instanceOf} from '../../browser/session.mjs';
 import {fail} from '../../common.mjs';
-import {openDesktopShop} from '../../login/open-shop.mjs';
+import {ensureSession} from '../../login/native-session.mjs';
 
 const page='https://myseller.taobao.com/home.htm/SellManage/on_sale';
 const pageSize=20;
@@ -88,12 +88,12 @@ export async function qianniuProducts(options) {
   if(container.platform!=='taobao')
     throw fail('CONTAINER_PLATFORM_MISMATCH','Use a Taobao or Tmall shop container');
   const recoverLogin=async()=>{
-    const login=await openDesktopShop({instance:connection.endpoint.instanceId,container:container.name});
+    const login=await ensureSession({instance:connection.endpoint.instanceId,container:container.id},{connection,expectedId:container.id,expectedSeller:true});
     if(login.status!=='backend-page')
-      throw fail('AUTH_REQUIRED','Complete Qianniu sign-in in the selected container');
+      throw fail('AUTH_REQUIRED','Complete Qianniu sign-in in the selected container',{recovery:{taskId:login.taskId,containerId:container.id}});
   };
   let recovered=false;
-  if(container.login?.service==='qianniu'&&container.login.authenticationState==='signed-out'){
+  if(['sycm','qianniu'].includes(container.login?.service)&&container.login.authenticationState==='signed-out'){
     await recoverLogin();
     recovered=true;
   }
@@ -108,7 +108,7 @@ export async function qianniuProducts(options) {
   try {
     result=await read();
   } catch(error) {
-    if(recovered||error.code!=='QIANNIU_LOGIN_REQUIRED')throw error;
+    if(recovered||error.executed==='unknown'||error.code!=='QIANNIU_LOGIN_REQUIRED')throw error;
     await recoverLogin();
     recovered=true;
     result=await read();

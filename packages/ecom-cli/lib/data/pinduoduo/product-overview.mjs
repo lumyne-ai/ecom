@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {openDesktopShop} from '../../login/open-shop.mjs';
+import {ensureSession} from '../../login/native-session.mjs';
 import {fail} from '../../common.mjs';
 import {discover,inspectInConnection,instanceOf} from '../../browser/session.mjs';
 import {requireNativeRead,readProduct} from '../native-product.mjs';
@@ -89,20 +89,20 @@ export function projectOverview(period,data,recognize=ocrNumber) {
     trendComplete,unread,responses:{chart,overview}};
 }
 
-export async function readWithLogin(connection,container,period,read=readProduct,signIn=openDesktopShop) {
+export async function readWithLogin(connection,container,period,read=readProduct,signIn=ensureSession) {
   const request = () => read(connection,container,{method:'pinduoduo.overview',...period});
   try {
     const result = await request();
     if (result.productRead.errorCode !== 'AUTH_REQUIRED') return {...result,loginRecovered:false};
   } catch (error) {
-    if (error.code !== 'AUTH_REQUIRED') throw error;
+    if (error.executed === 'unknown' || error.code !== 'AUTH_REQUIRED') throw error;
   }
   const instance = connection.endpoint.instanceId;
-  const login = await signIn({instance,container:container.name},{expectedHost:'mms.pinduoduo.com',expectedId:container.id});
+  const login = await signIn({instance,container:container.name},{connection,expectedHost:'mms.pinduoduo.com',expectedId:container.id});
   if (login.instance?.id !== instance || login.container?.name !== container.name ||
       login.status !== 'backend-page' || login.host !== 'mms.pinduoduo.com') {
     throw fail('AUTH_REQUIRED','Complete Pinduoduo login in the original container.',
-      {diagnostics:{status:login.status,loginClick:login.loginClick,agreementClick:login.agreementClick}});
+      {recovery:{taskId:login.taskId,containerId:container.id},diagnostics:{status:login.status,loginClick:login.loginClick,agreementClick:login.agreementClick}});
   }
   return {...await request(),loginRecovered:true};
 }
