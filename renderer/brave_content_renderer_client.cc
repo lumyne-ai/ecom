@@ -295,6 +295,9 @@ void BraveContentRendererClient::RunScriptsAtDocumentStart(
   }
 #endif  // BUILDFLAG(ENABLE_PLAYLIST)
 
+  if (auto* injector = script_injector::ScriptInjectorRenderFrameObserver::Get(render_frame)) {
+    injector->RunScriptsAtDocumentStart();
+  }
   ChromeContentRendererClient::RunScriptsAtDocumentStart(render_frame);
 }
 

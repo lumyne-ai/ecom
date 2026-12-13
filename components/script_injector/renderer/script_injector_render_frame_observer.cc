@@ -18,7 +18,9 @@ namespace script_injector {
 
 ScriptInjectorRenderFrameObserver::ScriptInjectorRenderFrameObserver(
     content::RenderFrame* render_frame)
-    : content::RenderFrameObserver(render_frame), weak_ptr_factory_(this) {
+    : content::RenderFrameObserver(render_frame),
+      content::RenderFrameObserverTracker<ScriptInjectorRenderFrameObserver>(render_frame),
+      weak_ptr_factory_(this) {
   render_frame->GetAssociatedInterfaceRegistry()
       ->AddInterface<script_injector::mojom::ScriptInjector>(
           base::BindRepeating(
@@ -32,7 +34,7 @@ void ScriptInjectorRenderFrameObserver::PrepareDocument(
     next_document_ = script;
 }
 
-void ScriptInjectorRenderFrameObserver::DidCreateDocumentElement() {
+void ScriptInjectorRenderFrameObserver::RunScriptsAtDocumentStart() {
   if (next_document_.empty())
     return;
   auto script = std::exchange(next_document_, std::u16string());

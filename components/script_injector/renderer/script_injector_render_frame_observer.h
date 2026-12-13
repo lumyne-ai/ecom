@@ -13,6 +13,7 @@
 #include "brave/components/script_injector/common/mojom/script_injector.mojom.h"
 #include "content/public/renderer/render_frame.h"
 #include "content/public/renderer/render_frame_observer.h"
+#include "content/public/renderer/render_frame_observer_tracker.h"
 #include "mojo/public/cpp/bindings/associated_receiver.h"
 #include "mojo/public/cpp/bindings/associated_receiver_set.h"
 
@@ -22,6 +23,7 @@ namespace script_injector {
 // the browser process, and sending the result back to the browser process.
 class COMPONENT_EXPORT(SCRIPT_INJECTOR_RENDERER)
     ScriptInjectorRenderFrameObserver : public content::RenderFrameObserver,
+                                        public content::RenderFrameObserverTracker<ScriptInjectorRenderFrameObserver>,
                                         public mojom::ScriptInjector {
  public:
   ScriptInjectorRenderFrameObserver();
@@ -31,6 +33,8 @@ class COMPONENT_EXPORT(SCRIPT_INJECTOR_RENDERER)
   ScriptInjectorRenderFrameObserver& operator=(
       const ScriptInjectorRenderFrameObserver&) = delete;
   ~ScriptInjectorRenderFrameObserver() override;
+
+  void RunScriptsAtDocumentStart();
 
   // Implement the RequestAsyncExecuteScript method.
   void RequestAsyncExecuteScript(
@@ -44,7 +48,6 @@ class COMPONENT_EXPORT(SCRIPT_INJECTOR_RENDERER)
   // RenderFrameObserver implementation:
   void OnDestruct() override;
   void PrepareDocument(const std::u16string& script) override;
-  void DidCreateDocumentElement() override;
   std::u16string next_document_;
 
   // Determines whether the caller should be sent a result back.

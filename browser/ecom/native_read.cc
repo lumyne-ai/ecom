@@ -27,7 +27,7 @@ constexpr char16_t kObserve[] = uR"JS((() => {
     'item.taobao.com': /^https:\/\/[\w.-]+\.(taobao|tmall)\.com\/h5\/mtop\.taobao\.detail\.getdesc\/7\.0\/$/
   };
   const rule = rules[host === 'detail.tmall.com' ? 'item.taobao.com' : host];
-  if (!rule) return;
+  if (!rule || window.__ecomReadBatch) return;
   const queue = [], requests = new WeakMap();
   let overflow = false, pending = 0, bytes = 0;
   Object.defineProperty(window,'__ecomReadBatch',{value:()=>{
@@ -110,7 +110,8 @@ void NativeRead::Read(std::string expression, base::OnceCallback<void(base::Valu
     std::move(done).Run(base::Value());
     return;
   }
-  const auto script = "(async()=>{const value=await (" + expression +
+  const auto script = base::UTF16ToUTF8(kObserve) +
+      ";(async()=>{const value=await (" + expression +
       ");return {value,batch:window.__ecomReadBatch?.()}})()";
   injector_->RequestAsyncExecuteScript(
       0, base::UTF8ToUTF16(script), blink::mojom::UserActivationOption::kDoNotActivate,
