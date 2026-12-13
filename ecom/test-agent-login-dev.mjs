@@ -18,7 +18,7 @@ const visibility = tabs => tabs.map(({tabId, windowId, selected}) => [tabId, win
 async function start(containerId, url, taskId) {
   const before = await inventory();
   const original = front();
-  const task = await call('task.open', {containerId, url, taskId});
+  const task = await call('task.open', {containerId, url, taskId, sessionLogin:true});
   const after = await inventory();
   const tab = after.find(entry => entry.tabId === task.tabId);
   assert.equal(tab.containerId, containerId);
@@ -111,7 +111,7 @@ async function fixture() {
         }
         await assert.rejects(call('task.dev-buyer-login', {...target, tabId:-1, submit:true}));
         const dispatch = () => call('task.dev-buyer-login', {...target, submit:true});
-        const agree = () => call('task.dev-buyer-login', {...target, acceptBuyerAgreement:true});
+        const agree = () => call(method, {...target, acceptBuyerAgreement:true});
         await assert.rejects(agree());
         const result = await dispatch();
         assert.equal(result.loginProbe, mode === 'filled' ? 'dispatched' : expected);
@@ -179,7 +179,7 @@ async function buyer(containerId, taskId, allowAgreement) {
   const target = await start(containerId, 'https://login.taobao.com/member/login.jhtml', taskId);
   let state;
   try {
-    state = await attemptLogin(target, verify, allowAgreement);
+    state = await attemptLogin(target, verify, allowAgreement, 'task.session-login');
   } catch (error) {
     if (!['LOGIN_PAGE_CHANGED', 'LOGIN_TARGET_UNAVAILABLE'].includes(error.code) ||
         error.executed !== false) throw error;
@@ -212,7 +212,7 @@ async function attemptLogin(target, verify, allowAgreement, method = 'task.dev-b
       if (allowAgreement) {
         await delay(1500);
         try {
-          const receipt = await call('task.dev-buyer-login', {...target, acceptBuyerAgreement:true});
+          const receipt = await call(method, {...target, acceptBuyerAgreement:true});
           console.log('Agreement:', receipt.loginProbe, 'same foreground app:', front() === original);
           if (receipt.loginProbe === 'verification-required') return receipt.loginProbe;
         } catch (error) {
@@ -248,7 +248,7 @@ async function seller(containerId, taskId) {
     const page = await status();
     console.log('Initial:', page.status);
     state = page.status === 'login-page'
-      ? await attemptLogin(target, verify, false, 'task.dev-seller-login')
+      ? await attemptLogin(target, verify, false, 'task.session-login')
       : (await verify()).authenticationState;
     console.log('Seller result:', state);
   } finally {

@@ -1534,7 +1534,8 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(std::move(receipt));
       return;
     }
-    if ((method == "task.dev-buyer-login" || method == "task.dev-seller-login") &&
+    if ((method == "task.session-login" || method == "task.dev-buyer-login" ||
+         method == "task.dev-seller-login") &&
         !from_panel) {
       ProbeTaskLogin(id, task, request, std::move(reply));
       return;
@@ -1660,6 +1661,7 @@ class ShopService final : public base::SupportsUserData::Data,
     TaskControl control = TaskControl::kAgent;
     bool busy = false;
     bool account_clicked = false;
+    bool session_login = false;
     bool login_dispatched = false;
     bool agreement_dispatched = false;
     content::WeakDocumentPtr login_document;
@@ -2307,12 +2309,22 @@ class ShopService final : public base::SupportsUserData::Data,
     if (!container) {
       return TaskError("CONTAINER_NOT_FOUND");
     }
+    const bool login = request.FindBool("sessionLogin").value_or(false);
     if (const auto existing = tasks_.find(id); existing != tasks_.end()) {
       auto& task = existing->second;
-      return task.container_id == container_id && task.initial_url == url &&
+      return task.session_login == login && task.container_id == container_id &&
+                     task.initial_url == url &&
                      (TaskTabMatches(task) || IsTerminal(task.control))
                  ? TaskReceipt(id, task)
                  : TaskError("TASK_ID_CONFLICT");
+    }
+    // Serialize recovery across CLI processes, including a pending handoff.
+    if (login && std::ranges::any_of(tasks_, [&](const auto& item) {
+          const auto& other = item.second;
+          return other.session_login && other.container_id == container_id &&
+                 !IsTerminal(other.control);
+        })) {
+      return TaskError("SESSION_LOGIN_IN_PROGRESS");
     }
     if (std::ranges::count_if(tasks_, [](const auto& item) {
           return !IsTerminal(item.second.control);
@@ -2341,6 +2353,7 @@ class ShopService final : public base::SupportsUserData::Data,
                      .target_id = content::DevToolsAgentHost::GetOrCreateFor(page.get())->GetId(),
                      .tab_id = tabs::TabInterface::GetFromContents(page.get())->GetHandle().raw_value(),
                      .keep_awake = ProtectMemoryPageTask(page.get())}).first;
+    it->second.session_login = login;
     if (!download_manager_.IsObserving()) {
       download_manager_.Observe(profile_->GetDownloadManager());
     }
@@ -2349,7 +2362,7 @@ class ShopService final : public base::SupportsUserData::Data,
     return TaskReceipt(id, it->second);
   }
 
-  // Development test only. Never accept caller-supplied input, coordinates,
+  // Never accept caller-supplied input, coordinates,
   // credentials or selectors. Only inspect a dedicated login task.
   void ProbeTaskLogin(const std::string& id,
                        PageTask& task,
@@ -2359,13 +2372,17 @@ class ShopService final : public base::SupportsUserData::Data,
     const bool fixture = initial.SchemeIs("http") &&
                          initial.host() == "127.0.0.1" &&
                          initial.path() == "/ecom-login-fixture";
-    const bool seller = Field(request, "method") == "task.dev-seller-login";
+    const bool native = Field(request, "method") == "task.session-login";
+    const bool seller = native ? initial == GURL("https://myseller.taobao.com/")
+                               : Field(request, "method") == "task.dev-seller-login";
     const bool buyer = !seller &&
         initial == GURL("https://login.taobao.com/member/login.jhtml") &&
         IsTaobaoBuyerContainer(profile_, task.container_id);
-    if (base::CommandLine::ForCurrentProcess()->GetProgram().BaseName()
-            .AsUTF8Unsafe() != "Ecom Dev" ||
-        profile_->GetPath().DirName().BaseName().AsUTF8Unsafe() != "Ecom-Dev" ||
+    const bool dev = base::CommandLine::ForCurrentProcess()->GetProgram()
+                         .BaseName().AsUTF8Unsafe() == "Ecom Dev" &&
+                     profile_->GetPath().DirName().BaseName().AsUTF8Unsafe() ==
+                         "Ecom-Dev";
+    if ((native ? (!task.session_login || fixture) : (!dev || !fixture)) ||
         (seller ? (!fixture && (initial != GURL("https://myseller.taobao.com/") ||
                                 !IsTaobaoMerchantContainer(profile_, task.container_id)))
                 : (!fixture && !buyer)) ||
