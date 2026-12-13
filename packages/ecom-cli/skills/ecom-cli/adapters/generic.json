@@ -5,7 +5,7 @@
     {
       "implementation": {
         "kind": "cli",
-        "contract": "Current host terminal executes available Node.js with the discovered Skill-root .runtime/bin/ecom-cli.mjs"
+        "contract": "Current host terminal executes the shared global npm ecom-cli command with Node.js 22+"
       },
       "status": "implemented",
       "discovery": "Current host resolves exact Skill directory and Node.js runtime; probe CLI version and capabilities",

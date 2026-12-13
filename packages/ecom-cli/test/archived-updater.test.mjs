@@ -100,7 +100,7 @@ for(const archive of archives.versions)test(`published ${archive.version} update
     assert.equal(updated.ok,true,JSON.stringify(updated));assert.ok(updated.backup);
     assert.deepEqual(fs.readFileSync(path.join(updated.backup,'SKILL.md')),priorSkill);
     assert.equal(JSON.parse(fs.readFileSync(path.join(updated.backup,'.runtime/package.json'))).version,archive.version);
-    const entry=path.join(roundtrip,'.runtime/bin/ecom-cli.mjs');
+    const entry=acquiredEntry;
     assert.equal((await invoke(entry,['version','--json'])).version,version);
     let status=await invoke(entry,['skill','status',...options(roundtrip)]);
     if(status.recovery?.required)status=await invoke(entry,['skill','update',...options(roundtrip)]);
@@ -122,7 +122,7 @@ for(const archive of archives.versions)test(`published ${archive.version} update
       fs.writeFileSync(injector,`import cp from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';const original=cp.spawnSync;cp.spawnSync=function(command,args,options){const result=original(command,args,options);if(args?.includes('skill')&&args?.includes('update'))process.kill(process.pid,'SIGKILL');return result;};syncBuiltinESMExports();`,{flag:'wx'});
       const interrupted=await call(old,['update','install',...options(unknown),'--yes','--version',version],{...env,NODE_OPTIONS:`--import ${pathToFileURL(injector).href}`});
       assert.notEqual(interrupted.code,0);assert.equal(interrupted.result,undefined);
-      const recovered=path.join(unknown,'.runtime/bin/ecom-cli.mjs');
+      const recovered=acquiredEntry;
       assert.equal((await invoke(recovered,['version','--json'])).version,version);
       assert.equal((await invoke(recovered,['skill','status',...options(unknown)])).current,true);
     }

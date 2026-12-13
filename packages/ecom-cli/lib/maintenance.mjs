@@ -8,61 +8,6 @@ const receiptName='.ecom-receipt.json';
 const legacyPackage='@petercjl/ecom-cli';
 const ownsReceipt=(receipt,target,agent)=>receipt?.target===target&&receipt?.agent===agent;
 const isPredecessor=receipt=>pkg.name==='@lumyne/ecom-cli'&&receipt?.package===legacyPackage;
-const runtimeNames=['package.json','capabilities.json','bin','lib','scripts','skills','README.md','INSTALL.md','UPDATE.md','LICENSE'];
-function workbookModules(base) {
-  const modules = new Map([[base,'']]);
-  const files = new Map();
-  function collect(owner, name) {
-    let lookup = owner;
-    let source;
-    for (;;) {
-      const candidate = path.join(lookup,'node_modules',name);
-      if (exists(path.join(candidate,'package.json'))) {
-        source = candidate;
-        break;
-      }
-      const parent = path.dirname(lookup);
-      if (parent === lookup) throw fail('WORKBOOK_DEPENDENCY_UNAVAILABLE','Missing workbook dependency: '+name);
-      lookup = parent;
-    }
-    if (modules.has(source)) return;
-    const destination = path.join(modules.get(lookup) ?? '', 'node_modules', name);
-    if (fs.lstatSync(source).isSymbolicLink()) throw fail('UNSAFE_PATH','Workbook packages must be physical directories');
-    modules.set(source,destination);
-    for (const entry of fs.readdirSync(source)) {
-      if (entry === 'node_modules') continue;
-      const input = path.join(source,entry);
-      const output = path.join(destination,entry);
-      const info = fs.lstatSync(input);
-      if (info.isDirectory()) {
-        for (const [file,hash] of Object.entries(tree(input))) {
-          files.set(path.join(output,file),{source:path.join(input,file),hash});
-        }
-      } else if (info.isFile() && info.nlink === 1) {
-        files.set(output,{source:input,hash:crypto.createHash('sha256').update(fs.readFileSync(input)).digest('hex')});
-      } else {
-        throw fail('UNSAFE_PATH','Workbook dependencies must contain ordinary files');
-      }
-    }
-    const manifest = JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
-    for (const child of Object.keys(manifest.dependencies ?? {})) collect(source,child);
-  }
-  for (const name of ['@excel.js/exceljs','yauzl']) if (pkg.dependencies?.[name]) collect(base,name);
-  return files;
-}
-
-function runtimeFiles(base, workbook) {
-  const files={};
-  for(const name of runtimeNames) {
-    const item=path.join(base,name);
-    const info=fs.lstatSync(item);
-    if(info.isDirectory())Object.assign(files,tree(item,name+'/'));
-    else if(info.isFile()&&info.nlink===1)files[name]=crypto.createHash('sha256').update(fs.readFileSync(item)).digest('hex');
-    else throw fail('UNSAFE_PATH','Shared links and special files are not supported');
-  }
-  for (const [name,{hash}] of workbook) files[name.split(path.sep).join('/')] = hash;
-  return files;
-}
 function legacyBackup(target,backup) {
   return typeof backup==='string'&&path.dirname(backup)===path.dirname(target)&&path.basename(backup).startsWith(path.basename(target)+'.ecom-backup-')&&exists(backup);
 }
@@ -86,8 +31,7 @@ export function targetOf(options) {
     const systemAlias=process.platform==='darwin'&&['/var','/tmp'].includes(p)&&fs.lstatSync(p).uid===0;
     if(!systemAlias)throw fail('UNSAFE_PATH','Skill destination must use physical directories');
   }
-  const ownTarget=path.basename(root)==='.runtime'&&path.dirname(root)===target;
-  if(!ownTarget&&(target===root || root.startsWith(target+path.sep) || target.startsWith(root+path.sep))) throw fail('TARGET_CONFLICT','Skill target must be independent of the package source');
+  if(target===root || root.startsWith(target+path.sep) || target.startsWith(root+path.sep)) throw fail('TARGET_CONFLICT','Skill target must be independent of the package source');
   return target;
 }
 export function status(options,base=root) {
@@ -98,17 +42,11 @@ export function status(options,base=root) {
   const recognized=managed||predecessor;
   const files=installed?tree(target):{}, old=recognized?receipt.files:{}, edited=recognized && JSON.stringify(files)!==JSON.stringify(old);
   const identity=source(base), canonical=tree(identity.path);
-  const canonicalCurrent=managed && Object.entries(canonical).every(([name,hash])=>files[name]===hash) && Object.keys(files).filter(n=>!n.startsWith('.runtime/')).length===Object.keys(canonical).length;
-  let dependencyError;
-  let workbook = new Map();
-  try { workbook=workbookModules(base); }
-  catch(e) { if(e.code!=='WORKBOOK_DEPENDENCY_UNAVAILABLE')throw e;dependencyError ??= e.code; }
-  const canonicalRuntime=runtimeFiles(base,workbook);
-  const runtimeCurrent=managed&&!dependencyError&&Object.entries(canonicalRuntime).every(([name,hash])=>files['.runtime/'+name]===hash)&&Object.keys(files).filter(n=>n.startsWith('.runtime/')).length===Object.keys(canonicalRuntime).length;
-  let runtimeVersion;try{runtimeVersion=JSON.parse(fs.readFileSync(path.join(target,'.runtime/package.json'),'utf8')).version;}catch{}
-  const current=!!(managed&&!edited&&canonicalCurrent&&runtimeCurrent&&runtimeVersion===identity.version&&receipt.version===identity.version);
+  const legacyRuntime=exists(path.join(target,'.runtime'));
+  const current=!!(managed&&!edited&&!legacyRuntime&&receipt.version===identity.version&&
+    JSON.stringify(files)===JSON.stringify(canonical));
   const layoutRecovery=managed&&legacyBackup(target,receipt.backup);
-  return {...identity,target,installed,managed,current,edited:!!edited,adapter:'generic',agent:options.agent,entry:path.join(target,'.runtime/bin/ecom-cli.mjs'),verification:{verified:current,algorithm:'sha256',...(dependencyError?{dependencyError}:{})},recovery:{required:installed&&(!current||layoutRecovery),action:edited?'Preserve local edits; reconcile them before update':predecessor?'Run skill migrate --from-package '+legacyPackage+' for this exact target':dependencyError?'Restore the runtime dependencies in the source npm installation before updating this target':layoutRecovery?'Run skill update using this new entry to relocate legacy backups outside host discovery':'Run skill update for this exact target'},hostDiscovery:{authority:'host',verified:false},migration:{available:!!predecessor,fromPackage:predecessor?legacyPackage:null,toPackage:pkg.name,explicitCommand:'skill migrate --from-package '+legacyPackage},...(recognized?{installedVersion:receipt.version,installedPackage:receipt.package,backup:receipt.backup??null,migratedBackups:receipt.migratedBackups??[]}:{})};
+  return {...identity,target,installed,managed,current,edited:!!edited,adapter:'generic',agent:options.agent,entry:path.join(base,'bin/ecom-cli.mjs'),runtimeScope:'global',skillScope:'agent',legacyRuntime,verification:{verified:current,algorithm:'sha256'},recovery:{required:installed&&(!current||layoutRecovery),action:edited?'Preserve local edits; reconcile them before update':predecessor?'Run skill migrate --from-package '+legacyPackage+' for this exact target':layoutRecovery?'Run skill update using this new entry to relocate legacy backups outside host discovery':'Run skill update for this exact target'},hostDiscovery:{authority:'host',verified:false},migration:{available:!!predecessor,fromPackage:predecessor?legacyPackage:null,toPackage:pkg.name,explicitCommand:'skill migrate --from-package '+legacyPackage},...(recognized?{installedVersion:receipt.version,installedPackage:receipt.package,backup:receipt.backup??null,migratedBackups:receipt.migratedBackups??[]}:{})};
 }
 export function installSkill(options,base=root) {
   const before=status(options,base), target=before.target;
@@ -118,7 +56,6 @@ export function installSkill(options,base=root) {
   if(before.current&&!before.recovery.required) return {...before,changed:false};
   if(before.installed&&!before.managed&&!(migrating&&before.migration.available)) throw fail('UNMANAGED_TARGET','Existing Skill is user-owned; choose a fresh destination');
   if(before.edited) throw fail('LOCAL_EDITS','Managed Skill has local edits; preserve and reconcile them before update');
-  const workbook=workbookModules(base);
   const parent=path.dirname(target);fs.mkdirSync(parent,{recursive:true});
   const recovery=recoveryDirectory(target);
   const lock=target+'.ecom-lock';let fd;
@@ -129,15 +66,6 @@ export function installSkill(options,base=root) {
   let activated=false;
   try {
     fs.cpSync(source(base).path,staging,{recursive:true,errorOnExist:true,force:false});
-    const runtime=path.join(staging,'.runtime');fs.mkdirSync(runtime);
-    for(const name of runtimeNames) {
-      fs.cpSync(path.join(base,name),path.join(runtime,name),{recursive:true,errorOnExist:true,force:false});
-    }
-    for (const [name,{source}] of workbook) {
-      const destination=path.join(runtime,name);
-      fs.mkdirSync(path.dirname(destination),{recursive:true});
-      fs.copyFileSync(source,destination,fs.constants.COPYFILE_EXCL);
-    }
     const manifest=source(base);
     // Recheck edits after staging, before replacement.
     const again=status(options,base);
@@ -194,21 +122,38 @@ export async function updateInstall(options) {
   if(!options.yes) throw fail('CONFIRMATION_REQUIRED','Explicit update authorization requires --yes');
   const selected=options.version??(await checkUpdate()).latest;
   if(!/^\d+\.\d+\.\d+$/.test(selected??'')) throw fail('REGISTRY_UNAVAILABLE','Cannot resolve a stable version; installed components retained');
-  if(selected===pkg.version) return installSkill(options);
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'ecom-cli-candidate-'));
-  const operationId=crypto.randomUUID();
-  const journal=options.target+'.ecom-update-'+operationId+'.json';
-  fs.mkdirSync(path.dirname(journal),{recursive:true});
-  writeNew(journal,{operationId,target:before.target,previousVersion:pkg.version,candidateVersion:selected,stage:'acquisition',candidate:directory});
+  if(selected===pkg.version||(!options.version&&!newerStableVersion(selected,pkg.version))) return installSkill(options);
+  if(!newerStableVersion(selected,pkg.version))throw fail('INVALID_ARGUMENT','A shared CLI downgrade requires separate npm maintenance');
   const npm=process.platform==='win32'?'npm.cmd':'npm';
-  const acquired=spawnSync(npm,['install','--prefix',directory,'--ignore-scripts','--no-audit','--no-fund',pkg.name+'@'+selected],{encoding:'utf8',timeout:120000,shell:process.platform==='win32',env:{...process.env,npm_config_dry_run:'false',npm_config_json:'false'}});
-  if(acquired.status!==0) throw fail('PACKAGE_ACQUISITION_FAILED','Candidate installation failed; existing runtime and Skill retained',{operationId,recovery:{journal,stage:'acquisition',action:'Inspect candidate and operation record before retrying'}});
-  const candidate=path.join(directory,'node_modules',...pkg.name.split('/'));
-  if(source(candidate).version!==selected) throw fail('VERSION_MISMATCH','Acquired candidate version differs from requested version',{operationId,recovery:{journal}});
-  // The acquired version owns its installer semantics; historical callers may
-  // require one new-entry skill update to reconcile their legacy backup layout.
-  const handoff=spawnSync(process.execPath,[path.join(candidate,'bin/ecom-cli.mjs'),'skill','update','--agent',options.agent,'--target',before.target,'--json'],{encoding:'utf8',timeout:30000});
-  let result;try{result=JSON.parse(handoff.stdout);}catch{}
-  if(handoff.status!==0||!result?.ok)throw fail('CANDIDATE_ACTIVATION_FAILED','New-version installer failed; inspect target status and recorded candidate',{operationId,recovery:{journal,stage:'activation',candidate,backup:result?.error?.recovery?.backup,action:'Use the recorded candidate entry to inspect status and reconcile the exact target'}});
-  return {...result,operationId,journal,selectedVersion:selected,bootstrapRetained:true,activation:'Use the entry in this receipt; the selected Skill contains its own CLI runtime'};
+  const runNpm=args=>spawnSync(npm,args,{cwd:os.tmpdir(),encoding:'utf8',timeout:120000,
+    shell:process.platform==='win32',env:{...process.env,npm_config_dry_run:'false',npm_config_json:'false'}});
+  const location=runNpm(['root','--global']);
+  const globalRoot=location.stdout?.trim();
+  if(location.status!==0||!globalRoot||!path.isAbsolute(globalRoot)||
+     !exists(globalRoot)||path.resolve(fs.realpathSync(globalRoot),pkg.name)!==root)
+    throw fail('GLOBAL_ENTRY_REQUIRED','Use the shared entry from the active npm global prefix');
+  const directory=recoveryDirectory(before.target);
+  if(directory.startsWith(root+path.sep))throw fail('TARGET_CONFLICT','Recovery must be outside the shared CLI');
+  const operationId=crypto.randomUUID();
+  const journal=path.join(directory,'update-'+operationId+'.json');
+  const lock=path.join(path.dirname(root),'.ecom-cli-update.lock');
+  let fd;
+  try {fd=fs.openSync(lock,'wx',0o600);}catch{throw fail('TARGET_LOCKED','Cannot lock the shared npm installation');}
+  try {
+    if(source().version!==pkg.version)throw fail('TARGET_CHANGED','Shared version changed. Retry from the current CLI');
+    const packageBackup=path.join(directory,'cli-'+operationId);
+    fs.cpSync(root,packageBackup,{recursive:true,force:false,errorOnExist:true,verbatimSymlinks:true});
+    if(source(packageBackup).version!==pkg.version)throw fail('VERIFY_FAILED','Shared package backup version mismatch');
+    writeNew(journal,{operationId,packageBackup,target:before.target,agent:options.agent,previousVersion:pkg.version,candidateVersion:selected,entry:before.entry});
+    const acquired=runNpm(['install','--global','--ignore-scripts','--no-audit','--no-fund',pkg.name+'@'+selected]);
+    const recovery={journal,packageBackup,entry:before.entry,action:'Verify global version and target status before retrying'};
+    if(acquired.status!==0)throw fail('PACKAGE_ACQUISITION_FAILED','Global npm install failed. Check the installed version',{operationId,recovery});
+    const manifest=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
+    if(manifest.name!==pkg.name||manifest.version!==selected)throw fail('VERSION_MISMATCH','Check shared package identity',{operationId,recovery});
+    const handoff=spawnSync(process.execPath,[before.entry,'skill','update','--agent',options.agent,'--target',before.target,'--json'],{encoding:'utf8',timeout:30000});
+    let result;try{result=JSON.parse(handoff.stdout);}catch{}
+    if(handoff.status!==0||!result?.current||result.version!==selected||result.entry!==before.entry||result.target!==before.target)
+      throw fail('CANDIDATE_ACTIVATION_FAILED','Shared CLI updated. Reconcile the selected Skill using skill update',{operationId,recovery:{...recovery,stage:'skill',cause:result?.error?.code}});
+    return {...result,operationId,journal,selectedVersion:selected,previousVersion:pkg.version};
+  } finally {fs.closeSync(fd);fs.unlinkSync(lock);}
 }

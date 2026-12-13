@@ -8,7 +8,7 @@ Send to your current Agent:
 
 > 帮我安装 @lumyne/ecom-cli，并安装它的配套 Skill。
 
-The Agent needs local Node.js 22+ and terminal/file access. Installation includes the CLI and an isolated copy of the Skill in that Agent's own resolved Skill directory. See [INSTALL.md](INSTALL.md) for the bootstrap contract, including installation with npm scripts disabled.
+Agents with Node.js 22+ and local terminal access share one global npm CLI. Each Agent installs a separate copy of the Skill in its own discovery directory. Follow [INSTALL.md](INSTALL.md) to verify both.
 
 ### 首次安装 Ecom 浏览器
 
@@ -60,7 +60,7 @@ Agent 会读取既有规则、定位容器并完成配置与本地匹配检查�
 
 > 帮我更新 @lumyne/ecom-cli 和它的配套 Skill。
 
-Task entry checks stable `latest` at most daily, with a 1.5 second bound. Detection only notifies; updating requires authorization. An offline check retains the installed runtime. Each selected Skill contains its own complete CLI runtime; activate the entry returned by the installer. Other Agents remain independent. See [UPDATE.md](UPDATE.md).
+Daily checks only notify. An authorized upgrade changes the shared CLI for all callers and refreshes the current Agent’s Skill. Other Agents update their own Skills independently. See [UPDATE.md](UPDATE.md).
 
 ## Developer contract
 

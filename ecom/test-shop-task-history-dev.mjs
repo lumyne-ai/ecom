@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const profile = path.join(root, '.brave-build/profiles/Ecom-Dev');
 const [skillRoot] = process.argv.slice(2);
 assert.ok(!skillRoot || path.isAbsolute(skillRoot), 'Specify an absolute installed Skill directory');
-const cli = skillRoot ? path.join(skillRoot, '.runtime/bin/ecom-cli.mjs')
+const cli = skillRoot ? (await import('./installed-cli-entry.mjs')).installedCliEntry(skillRoot)
   : path.join(root, 'packages/ecom-cli/bin/ecom-cli.mjs');
 const execute = promisify(execFile);
 const node = (file, ...args) => execute(process.execPath, [file, ...args],

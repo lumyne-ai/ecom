@@ -9,6 +9,10 @@ const caps=JSON.parse(fs.readFileSync(path.join(root,'capabilities.json'),'utf8'
 const skill=JSON.parse(fs.readFileSync(path.join(root,'skills/ecom-cli/package.json'),'utf8'));
 assert.equal(caps.package,pkg.name);assert.equal(caps.version,pkg.version);assert.equal(skill.version,pkg.version);
 assert.equal(skill.name,pkg.name);assert.ok(fs.statSync(path.join(root,'skills/ecom-cli/SKILL.md')).size>100);
+assert.equal(caps.installationLifecycle.runtimeScope,'global');
+assert.equal(caps.installationLifecycle.skillScope,'agent');
+assert.equal(caps.installationLifecycle.isolatedRuntimeRequired,false);
+assert.equal(fs.existsSync(path.join(root,'skills/ecom-cli/.runtime')),false);
 tree(path.join(root,'skills')); // Reject shared links before packing.
 console.error('Version, Skill identity and physical resource checks passed: '+pkg.version);
 

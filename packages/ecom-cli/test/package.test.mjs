@@ -27,7 +27,7 @@ test('offline and disabled automatic detection retain runtime',async()=>{
   try{assert.equal((await checkUpdate({automatic:true})).disabled,true);}finally{if(old===undefined)delete process.env.ECOM_CLI_UPDATE_CHECK;else process.env.ECOM_CLI_UPDATE_CHECK=old;}
 });
 test('actual npm packed install, update repair, isolation, local-edits and doctor', {timeout:120000},()=>{
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'ecom-package-test-'));
+  const tmp=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'ecom-package-test-'));
   const runNpm=(args,cwd=tmp)=>{
     const r=spawnSync(npm,args,{cwd,encoding:'utf8',timeout:60000,shell:process.platform==='win32',env:{...process.env,npm_config_dry_run:'false',npm_config_json:'false'}});
     assert.equal(r.status,0,r.stderr);return r.stdout;
@@ -35,8 +35,9 @@ test('actual npm packed install, update repair, isolation, local-edits and docto
   try {
     const packed=JSON.parse(runNpm(['pack','--json','--pack-destination',tmp],root))[0];
     const tarball=path.join(tmp,packed.filename), bootstrap=path.join(tmp,'bootstrap');
-    runNpm(['install','--prefix',bootstrap,'--ignore-scripts','--no-audit','--no-fund',tarball]);
-    const entry=path.join(bootstrap,'node_modules/@lumyne/ecom-cli/bin/ecom-cli.mjs');
+    runNpm(['install','--global','--prefix',bootstrap,'--ignore-scripts','--no-audit','--no-fund',tarball]);
+    const shared=path.join(bootstrap,process.platform==='win32'?'':'lib','node_modules',pkg.name);
+    const entry=path.join(shared,'bin/ecom-cli.mjs');
     assert.equal(invoke(entry,['version','--json']).version,pkg.version);
     const loginHelp=invoke(entry,['help','--json']);
     assert.ok(loginHelp.commandContracts['shops open-login']);
@@ -48,13 +49,19 @@ test('actual npm packed install, update repair, isolation, local-edits and docto
     assert.equal(invoke(entry,args('install',a)).current,true);
     const installed=invoke(entry,args('install',b,'custom-agent'));assert.equal(installed.current,true);
     assert.equal(invoke(entry,args('install',a)).changed,false); // same-version verified no-op
-    // A same-version source may contain different runtime bytes than a development candidate.
-    const sourceBrowser=path.join(bootstrap,'node_modules/@lumyne/ecom-cli/lib/browser/session.mjs');
-    fs.appendFileSync(sourceBrowser,'\n// same-version candidate correction\n');
+    assert.equal(installed.entry,entry);
+    assert.equal(invoke(entry,args('status',a)).entry,entry);
+    for(const dir of [a,b])assert.equal(fs.existsSync(path.join(dir,'.runtime')),false);
+    const sourceSkill=path.join(shared,'skills/ecom-cli/SKILL.md');
+    const original=fs.readFileSync(sourceSkill);
+    fs.appendFileSync(sourceSkill,'\nUpdated Skill\n');
     const stale=invoke(entry,args('status',a));assert.equal(stale.current,false);assert.equal(stale.edited,false);
     const refreshed=invoke(entry,args('update',a));assert.equal(refreshed.changed,true);assert.equal(refreshed.current,true);
-    assert.equal(fs.readFileSync(path.join(a,'.runtime/lib/browser/session.mjs'),'utf8'),fs.readFileSync(sourceBrowser,'utf8'));
+    assert.deepEqual(fs.readFileSync(path.join(b,'SKILL.md')),original);
+    assert.equal(invoke(entry,args('status',b,'custom-agent')).current,false);
     assert.ok(fs.statSync(refreshed.backup).isDirectory());
+    fs.writeFileSync(sourceSkill,original);
+    assert.equal(invoke(entry,args('update',a)).current,true);
     assert.equal(invoke(entry,args('update',b,'custom-agent')).current,true);
     fs.unlinkSync(path.join(a,'SKILL.md'));
     assert.equal(invoke(entry,args('update',a)).error.code,'LOCAL_EDITS'); // deletion is an edit
@@ -78,8 +85,8 @@ test('actual npm packed install, update repair, isolation, local-edits and docto
     assert.equal(invoke(entry,args('install',unmanaged)).error.code,'UNMANAGED_TARGET');
     fs.writeFileSync(b+'.ecom-lock','lock');assert.equal(invoke(entry,args('update',b,'custom-agent')).current,true); // current no-op bypasses lock without mutation
     fs.unlinkSync(b+'.ecom-lock');
-    fs.rmSync(bootstrap,{recursive:true});fs.rmSync(a,{recursive:true});
-    const survivor=path.join(b,'.runtime/bin/ecom-cli.mjs');
+    fs.rmSync(a,{recursive:true});
+    const survivor=installed.entry;
     assert.equal(invoke(survivor,['version','--json']).version,pkg.version);
     const operations=invoke(survivor,['sycm','operations','--json']);
     assert.equal(operations.count,loginHelp.businessIntegration.registeredReads);
@@ -94,17 +101,17 @@ test('actual npm packed install, update repair, isolation, local-edits and docto
       const copy = new ExcelJS.Workbook();
       await copy.xlsx.load(await book.xlsx.writeBuffer());
       if (copy.worksheets[0].getCell('A1').text !== 'value') process.exitCode = 1;
-    `],{cwd:path.join(b,'.runtime'),encoding:'utf8'});
+    `],{cwd:shared,encoding:'utf8'});
     assert.equal(workbookCheck.status,0,workbookCheck.stderr);
     const doctor=invoke(survivor,['doctor','--json']);assert.ok(doctor.node);assert.equal(doctor.debuggingRequired,false);
     assert.equal(doctor.loginTransport,'native-session');
-    assert.equal(fs.existsSync(path.join(b,'.runtime/node_modules/agent-desktop')),false);
-    // Ensure no symlink or shared hardlink survived bootstrap removal.
+    assert.equal(fs.existsSync(path.join(shared,'node_modules/agent-desktop')),false);
+    // Ensure no symlink or shared hardlink exists in the installed Skill.
     const visit=dir=>{for(const name of fs.readdirSync(dir)){const f=path.join(dir,name),st=fs.lstatSync(f);assert.equal(st.isSymbolicLink(),false);if(st.isDirectory())visit(f);else assert.equal(st.nlink,1);}};visit(b);
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 test('pre-versioned release runs real npm version hooks and validates synchronized Skill metadata',{timeout:60000},()=>{
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'ecom-preversioned-release-'));
+  const tmp=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'ecom-preversioned-release-'));
   try {
     for(const name of ['package.json','capabilities.json','bin','lib','scripts','skills','README.md','INSTALL.md','UPDATE.md','LICENSE'])fs.cpSync(path.join(root,name),path.join(tmp,name),{recursive:true});
     const file=path.join(tmp,'skills/ecom-cli/package.json'),stale=JSON.parse(fs.readFileSync(file));
@@ -120,7 +127,7 @@ test('pre-versioned release runs real npm version hooks and validates synchroniz
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 test('npm prepack rejects mismatched published capability and Skill versions',{timeout:60000},()=>{
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'ecom-version-drift-'));
+  const tmp=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'ecom-version-drift-'));
   try {
     const candidate=path.join(tmp,'source');fs.mkdirSync(candidate);
     for(const name of ['package.json','capabilities.json','bin','lib','scripts','skills','README.md','INSTALL.md','UPDATE.md','LICENSE'])fs.cpSync(path.join(root,name),path.join(candidate,name),{recursive:true});
@@ -135,7 +142,7 @@ test('npm prepack rejects mismatched published capability and Skill versions',{t
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 test('published Lumyne updater activates the candidate runtime and Skill and preserves recovery',{timeout:120000},async()=>{
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'ecom-update-test-'));
+  const tmp=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'ecom-update-test-'));
   const [major,minor,patch]=pkg.version.split('.').map(Number);
   const candidateVersion=`${major}.${minor}.${patch+1}`;
   let server;
@@ -172,5 +179,31 @@ test('published Lumyne updater activates the candidate runtime and Skill and pre
     assert.equal(invoke(result.entry,['version','--json']).version,candidateVersion);
     assert.equal(invoke(result.entry,['skill','status',...args]).current,true);
     assert.equal(JSON.parse(fs.readFileSync(path.join(result.backup,'.runtime/package.json'))).version,archivedVersion);
+
+    // Upgrade one shared npm prefix and verify only the requesting host is refreshed.
+    const prefix=path.join(tmp,'global');
+    const live=path.join(prefix,process.platform==='win32'?'':'lib','node_modules',pkg.name,'bin/ecom-cli.mjs');
+    const pack=spawnSync(npm,['pack','--json','--pack-destination',tmp],{cwd:root,encoding:'utf8',shell:process.platform==='win32'});
+    assert.equal(pack.status,0,pack.stderr);
+    const start=spawnSync(npm,['install','--global','--prefix',prefix,'--ignore-scripts','--no-audit','--no-fund',path.join(tmp,JSON.parse(pack.stdout)[0].filename)],{cwd:tmp,encoding:'utf8',shell:process.platform==='win32'});
+    assert.equal(start.status,0,start.stderr);
+    const host=name=>['--agent',name,'--target',path.join(tmp,name,'ecom-cli'),'--json'];
+    for(const name of ['first','second'])assert.equal(invoke(live,['skill','install',...host(name)]).entry,live);
+    const receipt=path.join(host('second')[3],'.ecom-receipt.json');
+    const previous=fs.readFileSync(receipt);
+    assert.equal(invoke(live,['update','install',...host('first'),'--yes','--version','0.0.1']).error.code,'INVALID_ARGUMENT');
+    const upgraded=await new Promise((resolve,reject)=>{
+      const child=spawn(process.execPath,[live,'update','install',...host('first'),'--yes','--version',candidateVersion],{cwd:tmp,env:{...process.env,ECOM_CLI_STATE_DIR:path.join(tmp,'state'),npm_config_userconfig:npmrc,npm_config_prefix:prefix}});
+      let output='';child.stdout.on('data',s=>output+=s);child.stderr.resume();
+      child.on('close',code=>code?reject(Error(output)):resolve(JSON.parse(output)));
+    });
+    assert.equal(upgraded.version,candidateVersion);assert.equal(upgraded.current,true);
+    const journal=JSON.parse(fs.readFileSync(upgraded.journal));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(journal.packageBackup,'package.json'))).version,pkg.version);
+    assert.deepEqual(fs.readFileSync(receipt),previous);
+    const second=invoke(live,['skill','status',...host('second')]);
+    assert.equal(second.entry,live);assert.equal(second.version,candidateVersion);
+    assert.equal(second.current,false);assert.equal(second.edited,false);
+    assert.equal(invoke(live,['skill','update',...host('second')]).current,true);
   }finally{if(server)await new Promise(resolve=>server.close(resolve));fs.rmSync(tmp,{recursive:true,force:true});}
 });

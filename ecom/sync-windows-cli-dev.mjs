@@ -45,7 +45,8 @@ function activate(revision, digest, uploadName) {
   const id = revision.slice(0, 12) + '-' + digest.slice(0, 12);
   const candidate = path.join(root, id);
   const target = path.join(candidate, 'skill', 'ecom-cli');
-  const entry = path.join(target, '.runtime', 'bin', 'ecom-cli.mjs');
+  const bootstrap = path.join(candidate, 'cli');
+  const entry = path.join(bootstrap, 'node_modules', '@lumyne', 'ecom-cli', 'bin', 'ecom-cli.mjs');
   const devProfile = path.resolve(remoteDevProfile);
   const pointer = path.join(root, 'CURRENT.json');
   const record = path.join(candidate, 'candidate.json');
@@ -59,14 +60,12 @@ function activate(revision, digest, uploadName) {
     if (!fs.existsSync(candidate)) {
       fs.mkdirSync(candidate);
       created = true;
-      const bootstrap = path.join(upload, 'bootstrap');
       const npm = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
       run(process.execPath, [npm, 'install', '--prefix', bootstrap, '--registry=https://registry.npmjs.org',
         '--ignore-scripts', '--no-audit', '--no-fund', tarball], {cwd: upload});
-      const bootstrapEntry = path.join(bootstrap, 'node_modules', '@lumyne', 'ecom-cli', 'bin', 'ecom-cli.mjs');
-      run(process.execPath, [bootstrapEntry, 'skill', 'install', '--agent', 'codex', '--target', target, '--json'], {env});
+      run(process.execPath, [entry, 'skill', 'install', '--agent', 'codex', '--target', target, '--json'], {env});
       fs.copyFileSync(tarball, path.join(candidate, 'candidate.tgz'), fs.constants.COPYFILE_EXCL);
-      const manifest = fs.readFileSync(path.join(target, '.runtime', 'package.json'), 'utf8');
+      const manifest = fs.readFileSync(path.resolve(path.dirname(entry), '..', 'package.json'), 'utf8');
       const {version} = JSON.parse(manifest);
       fs.writeFileSync(record, JSON.stringify({schemaVersion: 1, id, package: name, version, revision, sha512: digest,
         node: process.execPath, entry, skill: path.join(target, 'SKILL.md'), devProfile,

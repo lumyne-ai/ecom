@@ -4233,7 +4233,7 @@
       "windowsStatus": "native transport not implemented"
     },
     "skill migrate": {
-      "description": "Explicitly migrate the selected unedited @petercjl/ecom-cli managed Skill to this package, retaining a full recovery backup and isolated runtime.",
+      "description": "Explicitly migrate the selected unedited @petercjl/ecom-cli managed Skill to this package, retaining a full recovery backup and using the shared CLI.",
       "options": {
         "--json": {
           "type": "boolean"
@@ -4451,21 +4451,24 @@
     "hostRegistrationRequired": true,
     "installationMode": "copy",
     "sharedLinksAllowed": false,
-    "isolatedRuntimeRequired": true,
+    "isolatedRuntimeRequired": false,
     "installGuide": "INSTALL.md",
     "updateGuide": "UPDATE.md",
-    "install": "Resolve current Agent exact Skill target; run skill install --agent NAME --target PATH; load Skill through host discovery.",
-    "update": "Run selected Skill runtime update install --agent NAME --target PATH --yes; verify returned activated entry and refresh host discovery.",
-    "verification": "Verify CLI and Skill versions, managed hashes, current=true and recovery.required=false; host loads installed SKILL.md independently."
+    "install": "Reuse or install the global npm CLI. Run skill install --agent NAME --target PATH and verify host discovery.",
+    "update": "Run global update install --agent NAME --target PATH --yes for the shared CLI and current Agent Skill. Other Skills stay unchanged.",
+    "verification": "Verify CLI and Skill versions, managed hashes, current=true and recovery.required=false; host loads installed SKILL.md independently.",
+    "globalInstall": true,
+    "runtimeScope": "global",
+    "skillScope": "agent"
   },
   "automaticUpdates": {
     "enabledByDefault": true,
     "intervalHours": 24,
     "timeoutMs": 1500,
     "trigger": "containers list, containers inspect, shops open-login, session request, sycm run, sycm mutation plan/apply, sycm open",
-    "configuration": "Stable latest channel; detection only. Explicit update activates only the selected target runtime and Skill together.",
+    "configuration": "Notify only. Authorized upgrades affect the shared CLI and selected Skill.",
     "disable": "ECOM_CLI_UPDATE_CHECK=0",
-    "recovery": "Offline checks retain installed runtime; local edit/ownership conflicts stop replacement; prior target kept as backup. Use recorded candidate and inspect target status before retrying.",
+    "recovery": "Inspect the journal, global version and selected Skill status. Reconcile the Skill separately after a partial update.",
     "defaultMode": "notify"
   },
   "compatibility": {
@@ -4500,7 +4503,8 @@
     "NON_JSON_RESPONSE",
     "SESSION_LOGIN_IN_PROGRESS",
     "IDENTITY_REQUIRED",
-    "IDENTITY_UNCONFIRMED"
+    "IDENTITY_UNCONFIRMED",
+    "GLOBAL_ENTRY_REQUIRED"
   ],
   "businessIntegration": {
     "sourcePackage": "@petercjl/sycmcli",

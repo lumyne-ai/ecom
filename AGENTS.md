@@ -24,7 +24,7 @@ Ecom 首先采用与 Chrome 几乎一致的桌面浏览器外观和基础交互�
 
 ## Agent CLI：核心开发约束
 
-CLI 与配套 portable Skill 通过公开 npm 包 `@lumyne/ecom-cli` 统一分发，稳定版使用 `latest`。CLI 按当前 npm-release-kit 在本机测试、准备固定制品和经授权发布；桌面二进制载荷按下方平台发布流程执行。源码位于 `packages/ecom-cli`。浏览器内账号管理页提供面向当前 Agent 的安装、使用与更新提示词。产品命令覆盖只读 `containers list`、`containers inspect` 和指定容器的 `session request` HTTPS JSON GET，复用普通 Ecom 的受限本地通信；功能扩展同步维护能力清单、参数与输出契约、测试及 canonical Skill。安装和更新覆盖当前 Agent 的 CLI 与物理隔离 Skill 运行时，完成状态分别核对包完整性和宿主发现；本机同步范围为 Codex。
+CLI 与配套 portable Skill 通过公开 npm 包 `@lumyne/ecom-cli` 统一分发，稳定版使用 `latest`。CLI 按当前 npm-release-kit 在本机测试、准备固定制品和经授权发布；桌面二进制载荷按下方平台发布流程执行。源码位于 `packages/ecom-cli`。浏览器内账号管理页提供面向当前 Agent 的安装、使用与更新提示词。产品命令覆盖只读 `containers list`、`containers inspect` 和指定容器的 `session request` HTTPS JSON GET，复用普通 Ecom 的受限本地通信；功能扩展同步维护能力清单、参数与输出契约、测试及 canonical Skill。同一用户的 npm 全局环境共享一份 CLI 与依赖，各 Agent 在自己的目录独立安装 Skill 和资源。升级共享 CLI 影响所有调用方，仅同步当前 Agent 的 Skill，完成状态分别核对包完整性和宿主发现；本机同步范围为 Codex。
 
 Ecom 的核心目标之一是让 Agent 通过稳定 CLI 调用浏览器的各类功能。CLI 是一等产品入口，与 Chrome 式桌面界面并行设计。此约束适用于 Ecom 原生浏览器的全部开发。
 

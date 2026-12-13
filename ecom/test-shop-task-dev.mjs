@@ -42,7 +42,7 @@ if (verifyMultitab) assert.equal(connection.endpoint.shopTaskTabsProtocol, 1);
 if (verifyDownloads) assert.equal(connection.endpoint.shopTaskDownloadsProtocol, 1);
 if (verifyFrames) assert.equal(connection.endpoint.shopTaskFramesProtocol, 1);
 if (verifyDialogs) assert.equal(connection.endpoint.shopTaskDialogsProtocol, 1);
-const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
+const cli = skillRoot ? (await import('./installed-cli-entry.mjs')).installedCliEntry(skillRoot)
   : fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
 const execute = promisify(execFile);
 const cookieName = 'ecom_task_' + randomUUID().replaceAll('-', '');
@@ -810,7 +810,7 @@ if (skillRoot) {
     }
     assert.equal(capabilities.commandContracts['task handoff'].options['--defer'].type, 'boolean');
   }
-  console.log('Using the installed Skill runtime for all task commands.');
+  console.log('Using the shared CLI with the installed Skill for all task commands.');
 }
 
 await new Promise((resolve, reject) => fixture.once('error', reject).listen(0, '127.0.0.1', resolve));

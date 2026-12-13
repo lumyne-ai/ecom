@@ -23,7 +23,7 @@ test('update detection uses the canonical scope and rejects another package iden
 });
 
 test('packed new scope explicitly migrates a real old CLI installation with backups and edit guards',{timeout:120000},()=>{
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'ecom-scope-migration-'));
+  const tmp=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'ecom-scope-migration-'));
   const env={...process.env,ECOM_CLI_UPDATE_CHECK:'0',ECOM_CLI_STATE_DIR:path.join(tmp,'state')};
   const run=(entry,args)=>{
     const r=spawnSync(process.execPath,[entry,...args,'--json'],{env,encoding:'utf8',timeout:30000});
@@ -58,7 +58,7 @@ test('packed new scope explicitly migrates a real old CLI installation with back
     assert.equal(JSON.parse(fs.readFileSync(path.join(migrated.backup,'.runtime/package.json'))).name,'@petercjl/ecom-cli');
     assert.deepEqual(fs.readFileSync(path.join(other,'.ecom-receipt.json')),untouched);
     assert.equal(run(next,['skill','migrate','--from-package','@petercjl/ecom-cli',...options(target)]).changed,false);
-    fs.rmSync(fresh,{recursive:true});fs.rmSync(oldPrefix,{recursive:true});
+    assert.equal(migrated.entry,next);assert.equal(fs.existsSync(path.join(target,'.runtime')),false);fs.rmSync(oldPrefix,{recursive:true});
     assert.equal(run(migrated.entry,['version']).package,pkg.name);
     assert.equal(run(migrated.entry,['skill','status',...options(target)]).current,true);
     assert.equal(run(migrated.entry,['routing','enable','--help']).options['--expected-revision'].required,true);
