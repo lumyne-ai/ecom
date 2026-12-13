@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "0.1.32",
+  "version": "0.1.33",
   "packageName": "@lumyne/ecom-windows-x64",
   "channel": "latest",
   "platform": "win32",
