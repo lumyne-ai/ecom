@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validateWindowsRelease, windowsTarballName, windowsPackage, windowsPartPackage, windowsPartBytes, windowsPackBudget, validateWindowsParts, sha256 } from './windows-release-contract.mjs';
 import { git } from './workspace.mjs';
+import { signWindowsRelease, verifyWindowsRelease } from './windows-authenticode.mjs';
 
 export async function packageWindows({sourceRoot, buildOutput, output, sourceRevision, withInstaller = false}) {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Package Windows x64 on the Windows build machine');
@@ -15,11 +16,22 @@ export async function packageWindows({sourceRoot, buildOutput, output, sourceRev
   fs.mkdirSync(output, {recursive:true});
   const native = JSON.parse(fs.readFileSync(path.join(buildOutput, 'ecom-update.json')));
   if (native.sourceRevision !== sourceRevision || native.version !== config.version) throw new Error('Build metadata differs from selected source');
-  const source = path.join(buildOutput, 'mini_installer.exe');
+  const signedNative = JSON.parse(fs.readFileSync(path.join(path.dirname(output), 'signed-native.json')));
+  const {exeSha256, frameworkSha256, updaterSha256} = signedNative;
+  if (![exeSha256, frameworkSha256, updaterSha256].every(hash => /^[0-9a-f]{64}$/.test(hash))) {
+    throw new Error('Missing staged Windows signature evidence');
+  }
   const installer = withInstaller ? `Ecom-${config.version}-windows-x64.exe` : null;
-  if (installer) fs.copyFileSync(source, path.join(output, installer), fs.constants.COPYFILE_EXCL);
-  const manifest = {...config, sourceRevision, archive:'EcomSetup.exe', archiveSha256:await sha256(source), archiveBytes:fs.statSync(source).size,
-    exeSha256:await sha256(path.join(buildOutput,'Ecom.exe')), frameworkSha256:await sha256(path.join(buildOutput,'chrome.dll')), updaterSha256:await sha256(path.join(buildOutput,'EcomUpdater.exe'))};
+  const source = path.join(installer ? output : path.dirname(output), installer || 'EcomSetup.exe');
+  fs.copyFileSync(path.join(buildOutput, 'mini_installer.exe'), source, fs.constants.COPYFILE_EXCL);
+  signWindowsRelease([source]);
+  const authenticode = {
+    publisher: 'Suzhou Guance Consulting Co., Ltd.',
+    thumbprint: verifyWindowsRelease(source),
+  };
+  // 'signing' is a protocol-1 legacy value read by installed updaters.
+  const manifest = {...config, authenticode, sourceRevision, archive:'EcomSetup.exe', archiveSha256:await sha256(source), archiveBytes:fs.statSync(source).size,
+    exeSha256, frameworkSha256, updaterSha256};
   const npm = path.join(path.dirname(process.execPath),'node_modules/npm/bin/npm-cli.js');
   const partsDirectory=path.join(output,'parts');fs.mkdirSync(partsDirectory);
   const write=(directory,name,value)=>fs.writeFileSync(path.join(directory,name),JSON.stringify(value,null,2)+'\n',{flag:'wx'});

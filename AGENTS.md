@@ -111,7 +111,7 @@ Chromium 与已有原生组件承担网页引擎及会话基础；Ecom 承担产
 
 明确要求制作首次安装包时，提供所需的 Windows 或 macOS 首次安装文件。Windows 先由用户在虚拟机测试，再交给 Windows 同事。目标架构、最低系统版本及安装器格式以设备调查和实际构建验证为准；未验证组合不得标为支持。
 
-macOS 正式交付使用本机现有 Developer ID Application 和 Apple 公证。Windows 内部分发沿用现有无发布证书流程，如实告知使用者系统提示及安装限制。Dev 本地签名用于开发验收。
+macOS 正式交付使用本机现有 Developer ID Application 和 Apple 公证。Windows 正式发布通过 `node ecom/build-windows.mjs` 使用 peter-new 的 Certum 企业证书签名、加时间戳并验签。发布官网时加 `--with-installer`，npm 更新载荷自动使用同一份已签名的安装器。开发入口用于独立 Dev 验收。
 
 ## 本地开发构建与重启
 

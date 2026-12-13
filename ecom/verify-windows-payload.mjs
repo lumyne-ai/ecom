@@ -15,6 +15,12 @@ export function validateWindowsPublication(record,config,tag) {
     record.updaterSelfTest!==true||record.payloadVerified!==true||record.corruptedPartRejected!==true||
     !/^[a-f0-9]{40}$/.test(record.sourceRevision)||!/^[a-f0-9]{64}$/.test(record.tarballSha256)||
     !/^docs\/ecom\/release-evidence\/[a-zA-Z0-9._-]+\.md$/.test(record.evidencePath))throw new Error('Windows native release evidence is incomplete');
+  const version = config.version.split('.').map(Number);
+  const legacy = version[0] === 0 && (version[1] < 1 || (version[1] === 1 && version[2] <= 29));
+  if (!legacy && (record.authenticode?.publisher !== 'Suzhou Guance Consulting Co., Ltd.' ||
+      !/^[0-9A-F]{40}$/.test(record.authenticode?.thumbprint || ''))) {
+    throw new Error('Windows release requires Authenticode verification evidence');
+  }
   return record;
 }
 export async function verifyWindowsPayload(root,version,tgz,tag='latest') {
@@ -42,7 +48,7 @@ export async function verifyWindowsPayload(root,version,tgz,tag='latest') {
   if(JSON.stringify(JSON.parse(main('package.json')))!==JSON.stringify(windowsPackage(config)))throw new Error('Unexpected npm package descriptor');
   const artifact=validateWindowsParts(JSON.parse(main('artifact.json')));
   for(const [k,v]of Object.entries(config))if(artifact[k]!==v)throw new Error('Artifact contract differs: '+k);
-  for(const k of ['sourceRevision','archiveSha256','archiveBytes','exeSha256','frameworkSha256','updaterSha256','payloadFormat','parts'])if(JSON.stringify(artifact[k])!==JSON.stringify(record[k]))throw new Error('Artifact identity differs: '+k);
+  for(const k of ['sourceRevision','archiveSha256','archiveBytes','exeSha256','frameworkSha256','updaterSha256','payloadFormat','parts','authenticode'])if(JSON.stringify(artifact[k])!==JSON.stringify(record[k]))throw new Error('Artifact identity differs: '+k);
   const installerHash=crypto.createHash('sha256');
   for(const part of artifact.parts){
     const file=path.join(path.dirname(tgz),'parts',windowsTarballName(config,part.version));

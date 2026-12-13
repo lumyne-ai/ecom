@@ -4,6 +4,8 @@
 # You can obtain one at https://mozilla.org/MPL/2.0/.
 
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -18,6 +20,27 @@ import override_utils
 
 from brave_chromium_utils import get_src_dir
 from sign_binaries import sign_binaries
+
+
+@override_utils.override_function(globals())
+def _ParseOptions(original_function):
+    options = original_function()
+    prefix = 'ecom-certum-run='
+    runs = [arg[len(prefix):] for arg in sys.argv[1:] if arg.startswith(prefix)]
+    if len(runs) > 1 or (runs and not re.fullmatch(r'windows-release-[A-Za-z0-9]+', runs[0])):
+        raise ValueError('Invalid Windows signing run')
+    options.ecom_certum_request = None
+    if runs:
+        run = os.path.join(os.path.dirname(get_src_dir()), runs[0])
+        with open(os.path.join(run, 'certum-request.json'), encoding='utf-8') as stream:
+            options.ecom_certum_request = json.load(stream)
+        options.ecom_certum_request['run'] = run
+    return options
+
+
+def sign_release_files(request, paths):
+    script = os.path.join(get_src_dir(), 'brave', 'ecom', 'windows-authenticode.mjs')
+    subprocess.run([request['node'], script, 'sign', *paths], check=True)
 
 
 @override_utils.override_function(globals())
@@ -107,14 +130,56 @@ def CreateArchiveFiles(original_function, options, staging_dir, current_version,
     # actually two-tuple build numbers y.z, not four-tuple version numbers
     # w.x.y.z.
     current_version_full = BuildVersion()
-    SignAndCopyPreSignedBinaries(options.skip_signing, options.output_dir,
-                                 staging_dir, current_version_full)
+    request = options.ecom_certum_request
+    if request:
+        chrome = os.path.join(staging_dir, CHROME_DIR)
+        version = os.path.join(chrome, current_version_full)
+        native_names = {'ecom.exe', 'ecomupdater.exe', 'chrome.dll',
+                        'chrome_elf.dll', 'chrome_child.dll',
+                        'chrome_renderer.dll', 'chrome_proxy.exe'}
+        staged = [os.path.join(root, name)
+                  for root, _, names in os.walk(chrome)
+                  for name in names if name.lower() in native_names]
+        if not staged:
+            raise ValueError('No staged Ecom native binaries')
+        sign_release_files(request, staged)
+        hashes = {}
+        for name, file in {
+            'exeSha256': os.path.join(chrome, 'Ecom.exe'),
+            'frameworkSha256': os.path.join(version, 'chrome.dll'),
+            'updaterSha256': os.path.join(version, 'EcomUpdater.exe'),
+        }.items():
+            with open(file, 'rb') as stream:
+                digest = hashlib.sha256()
+                for block in iter(lambda: stream.read(1024 * 1024), b''):
+                    digest.update(block)
+                hashes[name] = digest.hexdigest()
+        with open(os.path.join(request['run'], 'signed-native.json'),
+                  'w', encoding='utf-8') as stream:
+            json.dump(hashes, stream)
+    else:
+        SignAndCopyPreSignedBinaries(options.skip_signing, options.output_dir,
+                                     staging_dir, current_version_full)
     return original_function(options, staging_dir, current_version,
                              prev_version)
 
 
 @override_utils.override_function(globals())
 def PrepareSetupExec(original_function, options, current_version, prev_version):
+    request = options.ecom_certum_request
+    if request:
+        if options.setup_exe_format in ('DIFF', 'FULL'):
+            raise ValueError('Certum release expects the compressed setup resource')
+        previous = options.build_dir
+        staging = tempfile.mkdtemp(prefix='ecom-setup-', dir=request['run'])
+        try:
+            setup = shutil.copy2(os.path.join(previous, SETUP_EXEC), staging)
+            sign_release_files(request, [setup])
+            options.build_dir = staging
+            return original_function(options, current_version, prev_version)
+        finally:
+            options.build_dir = previous
+            shutil.rmtree(staging)
     if options.skip_signing:
         return original_function(options, current_version, prev_version)
     build_dir_before = options.build_dir

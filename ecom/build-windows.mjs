@@ -80,8 +80,10 @@ async function main() {
     const workspace=path.join(buildRoot,'src/brave');prepareWorkspace(root,workspace,revision);
     const env=windowsBuildEnvironment(process.env);
     if (values.dev) os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
+    else fs.writeFileSync(path.join(run,'certum-request.json'),JSON.stringify({node:process.execPath}),{flag:'wx'});
     // Windows Dev stages the same Release configuration used for distribution.
     const args=['build/commands/scripts/build.ts','Release','--target_os','win','--target_arch','x64','--channel','release','--skip_signing','--use_remoteexec','false','--gn','is_official_build:false','--gn','chrome_pgo_phase:0','--gn','use_thin_lto:false','--gn','enable_updater:false','--gn','ecom_source_revision:'+revision,'--target',values.dev?'brave,setup':'brave,mini_installer'];
+    if (!values.dev) args.push('--gn','ecom_certum_archive_run:'+path.basename(run));
     const result=spawnSync(process.execPath,args,{cwd:workspace,env,stdio:'inherit'});
     if(result.error||result.status!==0)throw result.error||new Error('Native Windows build failed');
     const buildOutput=path.join(buildRoot,'src/out/Release');
