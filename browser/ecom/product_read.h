@@ -49,7 +49,7 @@ inline constexpr char kItemMedia[] = R"JS((async ({itemId,search})=>{
 }
 
 
-  let state,description,end=limit;
+  let state,description,end=limit,scrolled=false;
   do {
     const current=pageState(itemId);
     if(current?.blocked || document.querySelector('#baxia-punish #nocaptcha'))
@@ -81,10 +81,22 @@ inline constexpr char kItemMedia[] = R"JS((async ({itemId,search})=>{
       }catch{}
     }
     if(state&&description)break;
+    if(state&&!scrolled){
+      const detail=document.querySelector('.descV8-container, #description, [id="moduleDesc"]');
+      if(detail){detail.scrollIntoView({block:'start'});scrolled=true;}
+    }
     await delay(250);
   }while(Date.now()<end);
   if(search)return error('ITEM_STORE_PRODUCT_NOT_FOUND');
-  return state?{state,description}:error('DETAIL_STATE_UNAVAILABLE');
+  if(!state)return error('DETAIL_STATE_UNAVAILABLE');
+  if(description)return {state,description};
+  const detail=document.querySelector('.descV8-container');
+  if(!detail)return {state};
+  const images=[...detail.querySelectorAll('img')].filter(img=>
+    !img.closest('[id^="detail_pic_tmallPriceDesc_"]'));
+  const sources=images.map(img=>['data-original','data-src','data-lazy-src','data-ks-lazyload','src']
+    .map(key=>img.getAttribute(key)).find(src=>src&&/^(https?:)?\/\//.test(src))??null);
+  return {state,renderedImages:sources};
 }))JS";
 
 inline constexpr char kProductOverview[] = R"JS((async ({startDate,endDate,mode})=>{

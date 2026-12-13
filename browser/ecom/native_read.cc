@@ -75,6 +75,27 @@ constexpr char16_t kObserve[] = uR"JS((() => {
     this.addEventListener('readystatechange',complete,true);
     return send.apply(this,arguments);
   };
+  // A product description may arrive in a script callback instead of XHR.
+  // Observe only the site's own one-shot product callbacks in this document.
+  if (host==='item.taobao.com' || host==='detail.tmall.com') {
+    const scripts=new MutationObserver(records=>{
+      for(const change of records)for(const node of change.addedNodes){
+        if(node.localName!=='script'||!node.src)continue;
+        const req=identify('GET',node.src);
+        if(!req)continue;
+        const name=new URL(req.url).searchParams.get('callback');
+        if(!/^mtopjsonp\d+$/.test(name??''))continue;
+        const originalCallback=window[name];
+        if(typeof originalCallback!=='function')continue;
+        window[name]=function(payload){
+          window[name]=originalCallback;
+          try{record(req,200,req.url,payload,'');}catch{}
+          return originalCallback.apply(this,arguments);
+        };
+      }
+    });
+    scripts.observe(document,{childList:true,subtree:true});
+  }
   const original=window.fetch;
   window.fetch=function(input,init){
     const req=identify(init?.method??input?.method??'GET',input?.url??input);

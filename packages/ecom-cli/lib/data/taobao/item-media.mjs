@@ -133,7 +133,7 @@ function coverage(report) {
   return {
     mainImages: {status: mainCount ? 'captured' : 'unavailable', count:mainCount},
     mainVideos: {status:report.mainVideos?.status ?? 'unavailable', count:report.mainVideos?.records.length ?? 0},
-    descriptionImages: {status:report.description ? 'captured' : 'unavailable', count:report.description?.images.length ?? 0},
+    descriptionImages: {status:report.description?.complete===false ? 'partial' : report.description ? 'captured' : 'unavailable', count:report.description?.images.length ?? 0},
     skuImages: {status:!report.detail?.properties ? 'unavailable' : skuCount ? 'captured' : 'absent', count:skuCount},
   };
 }
@@ -172,7 +172,13 @@ async function captureAttempt(connection, container, itemId, url, searchTitle) {
     if (productRead.state?.item) Object.assign(report,normalizeItemMedia(productRead.state,itemId));
     if (productRead.errorCode) throw fail(productRead.errorCode,'Ecom could not complete the requested product read');
     if (!report.detail) throw fail('DETAIL_STATE_UNAVAILABLE','Missing product detail');
-    if (productRead.description) report.description=readDescription(productRead.description,itemId);
+    if (productRead.description) {
+      report.description=readDescription(productRead.description,itemId);
+    } else if (Array.isArray(productRead.renderedImages) && productRead.renderedImages.length) {
+      const images=productRead.renderedImages.map(value=>assetUrl(value));
+      report.description={images:images.filter(Boolean),sourceComponent:'rendered-description',
+        complete:images.every(Boolean)};
+    }
   } catch (error) {
     report.error = mediaError(error);
   }
