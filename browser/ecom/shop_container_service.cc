@@ -2376,14 +2376,19 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("TASK_PAGE_NOT_READY"));
       return;
     }
-    if (frame->GetLastCommittedURL() != initial) {
+    const auto& landing = frame->GetLastCommittedURL();
+    // The buyer entry redirects to the first-party Havana login page.
+    // Keep the exact landing URL pinned across the asynchronous AX read.
+    if (landing != initial &&
+        !(buyer && landing == GURL("https://login.taobao.com/havanaone/"
+                                   "login/login.htm?bizName=taobao"))) {
       std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
       return;
     }
     task.busy = true;
     task.page->RequestAXTreeSnapshot(
         base::BindOnce(&ShopService::BuyerLoginSnapshot, weak_.GetWeakPtr(),
-                       id, frame->GetWeakDocumentPtr(),
+                       id, frame->GetWeakDocumentPtr(), landing,
                        request.FindBool("submit").value_or(false),
                        std::move(reply)),
         ui::kAXModeWebContentsOnly, 1500, base::Seconds(2),
@@ -2392,6 +2397,7 @@ class ShopService final : public base::SupportsUserData::Data,
 
   void BuyerLoginSnapshot(std::string id,
                           content::WeakDocumentPtr document,
+                          GURL landing,
                           bool submit,
                           TaskReply reply,
                           ui::AXTreeUpdate& update) {
@@ -2404,7 +2410,7 @@ class ShopService final : public base::SupportsUserData::Data,
     task.busy = false;
     auto* frame = document.AsRenderFrameHostIfValid();
     if (!frame || !TaskTabMatches(task) || TaskMainFrame(task) != frame ||
-        frame->GetLastCommittedURL() != task.initial_url ||
+        frame->GetLastCommittedURL() != landing ||
         task.control != TaskControl::kAgent || task.login_dispatched ||
         task.window->GetWindow()->IsVisible() || !task.other_tabs.empty()) {
       std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
