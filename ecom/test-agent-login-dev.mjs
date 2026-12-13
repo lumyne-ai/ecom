@@ -28,12 +28,13 @@ async function start(containerId, url, taskId) {
   return {containerId, taskId, tabId:task.tabId};
 }
 
-async function inspect(target) {
+async function inspect(target, waitForForm = false) {
   for (let n = 0; n < 8; n++) {
     await delay(500);
     try {
       const result = await call('task.dev-buyer-login', target);
-      if (result.loginProbe === 'prefill-required' && n < 7) continue;
+      if (n < 7 && (result.loginProbe === 'prefill-required' ||
+          (waitForForm && result.loginProbe === 'form-unavailable'))) continue;
       return result.loginProbe;
     } catch (error) {
       if (error.code !== 'TASK_PAGE_NOT_READY') throw error;
@@ -44,9 +45,15 @@ async function inspect(target) {
 
 async function fixture() {
   const events = [];
+  let accountClicks = 0;
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     const mode = url.searchParams.get('mode');
+    if (url.pathname === '/account-click') {
+      accountClicks++;
+      res.writeHead(204).end();
+      return;
+    }
     if (url.pathname === '/clicked') {
       events.push(mode);
       res.writeHead(204).end();
@@ -61,8 +68,17 @@ async function fixture() {
       ${mode === 'challenge' ? '<p>安全验证</p>' : ''}
       ${mode === 'ambiguous' ? '<button>登录</button>' : ''}
       <button style="display:block;margin:40px;width:200px;height:50px">登 录</button>
+      <section hidden role="dialog">
+        <a href="#platform">《淘宝平台服务协议》</a><a href="#privacy">《隐私权政策》</a>
+        <a href="#client">《支付宝及客户端服务协议》</a>
+        <button id="no">不同意</button><button id="yes">同意</button>
+      </section>
       <script>document.addEventListener('click', event => {
-        if (event.target.tagName === 'BUTTON') fetch('/clicked'+location.search);
+        if (event.target.tagName === 'BUTTON') {
+          fetch('/clicked?mode='+(event.target.id || 'filled'));
+          if (!event.target.id) document.querySelector('section').hidden = false;
+        }
+        if (event.target.type === 'text') fetch('/account-click');
       })</script></main>`);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -79,8 +95,17 @@ async function fixture() {
         const target = await start(containerId,
           'http://127.0.0.1:' + server.address().port + '/ecom-login-fixture?mode=' + mode, taskId);
         assert.equal(await inspect(target), expected);
+        if (mode === 'empty') {
+          const focus = () => call('task.dev-buyer-login', {...target, focusAccount:true});
+          assert.equal((await focus()).loginProbe, 'account-clicked');
+          await assert.rejects(focus(), {code:'LOGIN_FOCUS_UNAVAILABLE'});
+          for (let n=0; n<20 && !accountClicks; n++) await delay(100);
+          assert.equal(accountClicks, 1);
+        }
         await assert.rejects(call('task.dev-buyer-login', {...target, tabId:-1, submit:true}));
         const dispatch = () => call('task.dev-buyer-login', {...target, submit:true});
+        const agree = () => call('task.dev-buyer-login', {...target, acceptBuyerAgreement:true});
+        await assert.rejects(agree());
         const result = await dispatch();
         assert.equal(result.loginProbe, mode === 'filled' ? 'dispatched' : expected);
         if (mode === 'filled') {
@@ -88,6 +113,13 @@ async function fixture() {
           for (let n=0; n<20 && !events.length; n++) await delay(100);
         }
         assert.deepEqual(events, mode === 'filled' ? ['filled'] : []);
+        if (mode === 'filled') {
+          await delay(300);
+          assert.equal((await agree()).loginProbe, 'agreement-dispatched');
+          await assert.rejects(agree(), {code:'LOGIN_ALREADY_DISPATCHED'});
+          for (let n=0; n<20 && events.length < 2; n++) await delay(100);
+          assert.deepEqual(events, ['filled', 'yes']);
+        }
         assert.equal(front(), original);
         console.log(mode, result.loginProbe, 'received clicks', events.length);
       } finally {
@@ -108,7 +140,7 @@ async function fixture() {
   }
 }
 
-async function buyer(containerId, taskId) {
+async function buyer(containerId, taskId, allowAgreement) {
   const account = (await inspectInConnection(connection, containerId)).container;
   assert.ok(account.id === containerId && account.login.service === 'taobao');
   const verify = async () => (await verifyInConnection(connection, containerId)).container.login;
@@ -119,13 +151,13 @@ async function buyer(containerId, taskId) {
   }
   console.log('Dev login task', taskId);
   const target = await start(containerId, 'https://login.taobao.com/member/login.jhtml', taskId);
-  let state = await inspect(target);
-  if (state === 'ready') {
-    state = (await call('task.dev-buyer-login', {...target, submit:true})).loginProbe;
-    if (state === 'dispatched') {
-      await delay(6000);
-      state = (await verify()).authenticationState;
-    }
+  let state;
+  try {
+    state = await attemptLogin(target, verify, allowAgreement);
+  } catch (error) {
+    if (!['LOGIN_PAGE_CHANGED', 'LOGIN_TARGET_UNAVAILABLE'].includes(error.code) ||
+        error.executed !== false) throw error;
+    state = error.code;
   }
   console.log('Observed:', state);
   if (state === 'authenticated') {
@@ -136,7 +168,42 @@ async function buyer(containerId, taskId) {
   }
 }
 
+async function attemptLogin(target, verify, allowAgreement) {
+  let state = await inspect(target, true);
+  console.log('Preflight:', state, 'tab', target.tabId);
+  if (state === 'prefill-required') {
+    const original = front();
+    state = (await call('task.dev-buyer-login', {...target, focusAccount:true})).loginProbe;
+    console.log('Account field:', state, 'same foreground app:', front() === original);
+    if (state === 'account-clicked') state = await inspect(target);
+    console.log('Prefill check:', state);
+  }
+  if (state === 'ready') {
+    const original = front();
+    state = (await call('task.dev-buyer-login', {...target, submit:true})).loginProbe;
+    console.log('Native input:', state, 'same foreground app:', front() === original);
+    if (state === 'dispatched') {
+      if (allowAgreement) {
+        await delay(1500);
+        try {
+          const receipt = await call('task.dev-buyer-login', {...target, acceptBuyerAgreement:true});
+          console.log('Agreement:', receipt.loginProbe, 'same foreground app:', front() === original);
+          if (receipt.loginProbe === 'verification-required') return receipt.loginProbe;
+        } catch (error) {
+          if (!['LOGIN_PAGE_CHANGED', 'TASK_PAGE_NOT_READY'].includes(error.code)) throw error;
+          console.log('Agreement not dispatched:', error.code);
+        }
+      }
+      await delay(6000);
+      state = (await verify()).authenticationState;
+    }
+  }
+  return state;
+}
+
 const args = process.argv.slice(2);
 if (!args.length) await fixture();
-else if (args.length === 3 && args[0] === '--submit-once') await buyer(args[1], args[2]);
-else throw new Error('Use no arguments for local fixtures or --submit-once BUYER_ID NEW_TASK_UUID for authorized Dev sign-in.');
+else if (args[0] === '--submit-once' && (args.length === 3 ||
+    (args.length === 4 && args[3] === '--accept-buyer-agreement'))) {
+  await buyer(args[1], args[2], args.length === 4);
+} else throw new Error('Use no arguments for local fixtures or --submit-once BUYER_ID NEW_TASK_UUID [--accept-buyer-agreement] with explicit consent.');
