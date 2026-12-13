@@ -53,6 +53,7 @@
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+#include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
@@ -1553,7 +1554,7 @@ class ShopService final : public base::SupportsUserData::Data,
                            ? source->GetLastCommittedURL()
                            : target_url;
       const bool loopback = url.SchemeIs("http") && url.host() == "127.0.0.1";
-      if (popup->GetBrowserContext() != profile_ ||
+      if (!InAgentWindow(source) || popup->GetBrowserContext() != profile_ ||
           containers::GetContainerIdFromStoragePartitionConfig(config) !=
               task.container_id ||
           task.other_tabs.size() + 1 >= kTaskTabLimit ||
@@ -1833,9 +1834,16 @@ class ShopService final : public base::SupportsUserData::Data,
     task.updated_at = base::Time::Now();
   }
 
+  bool InAgentWindow(content::WebContents* page) const {
+    auto* tab = page ? tabs::TabInterface::MaybeGetFromContents(page) : nullptr;
+    return tab && agent_window_ && !agent_window_->IsDeleteScheduled() &&
+           tab->GetBrowserWindowInterface() == agent_window_.get();
+  }
+
   bool TaskTabMatches(const PageTask& task) const {
-    return task.page && containers::GetContainerIdForWebContents(task.page.get()) ==
-                            task.container_id;
+    return InAgentWindow(task.page.get()) &&
+           containers::GetContainerIdForWebContents(task.page.get()) ==
+               task.container_id;
   }
 
   static int TaskTabId(content::WebContents* page) {
@@ -1953,7 +1961,7 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     for (const auto& member : task.other_tabs) {
       auto* page = member.page.get();
-      if (TaskTabId(page) == id &&
+      if (InAgentWindow(page) && TaskTabId(page) == id &&
           containers::GetContainerIdForWebContents(page) == task.container_id) {
         return page;
       }
@@ -2190,24 +2198,22 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
   bool ShowTaskTab(content::WebContents* page) {
-    bool shown = false;
-    ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
-        [&](BrowserWindowInterface* browser) {
-          if (browser->GetProfile() != profile_ || !browser->GetWindow()) {
-            return true;
-          }
-          auto* tabs = browser->GetTabStripModel();
-          const int index = tabs ? tabs->GetIndexOfWebContents(page)
-                                 : TabStripModel::kNoTab;
-          if (index == TabStripModel::kNoTab) {
-            return true;
-          }
-          tabs->ActivateTabAt(index);
-          browser->GetWindow()->Activate();
-          shown = true;
-          return false;
-        });
-    return shown;
+    if (!InAgentWindow(page)) {
+      return false;
+    }
+    auto* tabs = agent_window_->GetTabStripModel();
+    const int index = tabs->GetIndexOfWebContents(page);
+    if (index == TabStripModel::kNoTab) {
+      return false;
+    }
+    tabs->ActivateTabAt(index);
+    auto* window = agent_window_->GetWindow();
+    if (window->IsMinimized()) {
+      window->Restore();
+    }
+    window->Show();
+    window->Activate();
+    return true;
   }
 
   base::DictValue OpenTask(const std::string& id,
@@ -2761,25 +2767,6 @@ class ShopService final : public base::SupportsUserData::Data,
       const std::string& id,
       const GURL& site,
       std::string& error) {
-    TabStripModel* tabs = nullptr;
-    ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
-        [&](BrowserWindowInterface* browser) {
-          if (browser->GetProfile() != profile_ ||
-              browser->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL) {
-            return true;
-          }
-          auto* candidate = browser->GetTabStripModel();
-          if (!candidate || !candidate->GetActiveWebContents()) {
-            return true;
-          }
-          tabs = candidate;
-          return false;
-        });
-    if (!tabs) {
-      error = "BROWSER_WINDOW_REQUIRED";
-      return {};
-    }
-
     // Bind the empty tab to the account before the CLI navigates it.
     const auto config = content::StoragePartitionConfig::Create(
         profile_, containers::kContainersStoragePartitionDomain, id, false);
@@ -2796,7 +2783,26 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     PinUrlRoutingPage(contents.get());
     auto page = contents->GetWeakPtr();
-    // Insert directly in an existing tab strip to preserve window focus.
+    // A normal tab strip preserves container and popup semantics. Keep its
+    // native window hidden until an explicit locate or takeover request.
+    if (!agent_window_ || agent_window_->IsDeleteScheduled()) {
+      if (GetBrowserWindowCreationStatusForProfile(*profile_) !=
+          BrowserWindowInterface::CreationStatus::kOk) {
+        error = "BROWSER_WINDOW_REQUIRED";
+        return {};
+      }
+      BrowserWindowCreateParams window_params(*profile_, false);
+      window_params.user_title = "Ecom Agent";
+      window_params.omit_from_session_restore = true;
+      window_params.should_trigger_session_restore = false;
+      auto* browser = CreateBrowserWindow(std::move(window_params));
+      if (!browser) {
+        error = "BROWSER_WINDOW_REQUIRED";
+        return {};
+      }
+      agent_window_ = browser->GetWeakPtr();
+    }
+    auto* tabs = agent_window_->GetTabStripModel();
     tabs->AddWebContents(std::move(contents), TabStripModel::kNoTab,
                          ui::PAGE_TRANSITION_FROM_API, ADD_NONE);
     if (!page) {
@@ -3968,6 +3974,7 @@ class ShopService final : public base::SupportsUserData::Data,
   };
   std::map<std::string, PendingCheck> loaders_;
   std::map<std::string, DeletePlan> delete_plans_;
+  base::WeakPtr<BrowserWindowInterface> agent_window_;
   std::map<std::string, PageTask> tasks_;
   base::ScopedObservation<content::DownloadManager,
                           content::DownloadManager::Observer>
