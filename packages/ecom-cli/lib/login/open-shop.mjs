@@ -6,7 +6,10 @@ import {isDocument, isVisible, usableButton, canClick, named, descend, uniqueBut
 import {pinduoduoHost, pinduoduoLoginState} from './pinduoduo.mjs';
 import {qianniuDesktopState} from './qianniu.mjs';
 import {alibaba1688LoginState, isAlibaba1688Login, isTaobaoLoginVerification} from './alibaba1688.mjs';
-import {openContainerHome} from '../browser/session.mjs';
+import {discover, inspectInConnection, openContainerHome} from '../browser/session.mjs';
+
+import {accountForm, supportedLogin} from './account-form.mjs';
+import {loginAgreement, huiceAgreement} from './agreement.mjs';
 
 const managerLabels = ['账号管理', 'Account manager'];
 const openLabels = ['打开', 'Open'];
@@ -46,7 +49,7 @@ function managerRow(tree, container) {
   return {button: button && usableButton(button) ? button : null};
 }
 
-function loginState(tree, title, container) {
+function loginState(tree, title, container, customHome) {
   const toolbars = browserToolbars(tree);
   const inContainer = toolbars.some(toolbar => [...descend(toolbar)].some(node =>
     node.role === 'button' && isVisible(node) && named(node, [container])));
@@ -65,12 +68,30 @@ function loginState(tree, title, container) {
   if (verification || (!insecure && isTaobaoLoginVerification(address))) {
     return {status: 'verification-required'};
   }
-  if (address?.hostname === pinduoduoHost) {
-    return address.origin === 'https://' + pinduoduoHost && !insecure ?
-      pinduoduoLoginState(documents[0], address) : {status: 'unconfirmed'};
+  if (!insecure && address?.origin === 'https://login.huice.com' && address.pathname === '/') {
+    if (pageNodes.some(n => n.role === 'statictext' && n.name === '请选择您需要进入的产品线'))
+      return {status:'product-selection',host:address.hostname};
+    const dialog = huiceAgreement(documents[0]);
+    if (dialog) return {status:'login-pending',host:address.hostname,dialog};
   }
-  if (isAlibaba1688Login(address)) return alibaba1688LoginState(documents[0], insecure);
-  return qianniuDesktopState(documents, pageNodes, address, insecure);
+  if (!insecure && address?.origin === 'https://fxg.jinritemai.com' &&
+      address.pathname === '/ffa/mshop/homepage/index' && documents[0].name?.includes('首页'))
+    return {status:'backend-page',host:address.hostname};
+  let state;
+  if (address?.hostname === pinduoduoHost) {
+    if (address.origin !== 'https://' + pinduoduoHost || insecure) return {status:'unconfirmed'};
+    state = pinduoduoLoginState(documents[0], address);
+  } else if (isAlibaba1688Login(address)) {
+    state = alibaba1688LoginState(documents[0], insecure);
+  } else if (!insecure && (supportedLogin(address) || (customHome && address?.origin === customHome.origin &&
+      address.pathname === customHome.pathname))) {
+    state = accountForm(documents[0], address.hostname === 'login.huice.com' ? 2 : 1);
+  } else {
+    state = qianniuDesktopState(documents, pageNodes, address, insecure);
+  }
+  if (!state.button && !state.prepare) return state.status === 'login-pending' && address ? {...state, host:address.hostname} : state;
+  const agreement = state.button && loginAgreement(documents[0], state.button);
+  return {...state, host:address.hostname, agreement};
 }
 
 async function waitFor(check, timeout) {
@@ -121,21 +142,22 @@ export async function openDesktopShop(options, dependencies = {}) {
   const desktop = dependencies.desktop ?? ecomDesktop(createDesktop(operationId), {instance: selectDesktopInstance(options)});
   const instance = desktop.instance;
   const channel = instance?.channel ?? 'stable';
-  const navigate = dependencies.navigate ?? (instance && process.platform === 'win32'
+  const navigate = dependencies.navigate ?? (instance
     ? container => openContainerHome({instance: instance.id, container})
     : null);
   const wait = dependencies.wait ?? waitFor;
   const container = options.container;
-  let window;
+  let window, customHome;
   let phase = 'discover';
   let loginClick = 'not-attempted';
+  let agreementClick = 'not-attempted';
   let focusAttempts = 0;
   let launched = false;
   let navigation = 'desktop';
   const receipt = (status, evidence = {}) => ({
     ok: true, schemaVersion: 1, operationId, transport: 'desktop', channel,
     windowId: window.id, pid: window.pid, navigation, ...(instance ? {instance} : {}),
-    container: {name: container}, launched, status, loginClick, ...(focusAttempts ? {focusAttempts} : {}), ...evidence,
+    container: {name: container}, launched, status, loginClick, agreementClick, ...(focusAttempts ? {focusAttempts} : {}), ...evidence,
   });
   const readWindow = () => desktop.listWindows().find(candidate => candidate.id === window.id &&
     candidate.pid === window.pid && candidate.process_instance === window.process_instance && !candidate.minimized);
@@ -149,7 +171,8 @@ export async function openDesktopShop(options, dependencies = {}) {
     if (!current || isManager(current.title)) return null;
     const page = snapshot(current, undefined, bounds);
     if (!page || isManager(page.window.title)) return null;
-    const state = loginState(page.tree, page.window.title, container);
+    const state = loginState(page.tree, page.window.title, container, customHome);
+    if (dependencies.expectedHost && state?.host && state.host !== dependencies.expectedHost) return null;
     if (confirmCrash && state?.status === 'tab-crashed') throw fail('TAB_CRASHED', 'The selected container tab shows Ecom’s crash page.', {executed: true});
     return state && {...state, window: current};
   };
@@ -169,9 +192,43 @@ export async function openDesktopShop(options, dependencies = {}) {
     }, 12000);
     if (!window) throw fail('DESKTOP_WINDOW_UNAVAILABLE', 'No accessible window in the selected Ecom instance. Check the window and the interactive desktop session.');
 
+    if (!dependencies.desktop) {
+      const connection = discover({instance:instance?.id}, {allowFixedDevCdp:true});
+      if (connection.endpoint.pid !== window.pid) throw fail('CONTAINER_OPEN_UNCONFIRMED','Account metadata belongs to another window.');
+      const {container: target} = await inspectInConnection(connection,container);
+      if (target.name !== container || (dependencies.expectedId && target.id !== dependencies.expectedId))
+        throw fail('CONTAINER_OPEN_UNCONFIRMED','The selected account changed before sign-in.');
+      if (target.platform === 'custom' && target.homeUrl) customHome = new URL(target.homeUrl);
+    }
+    const acceptHuice = async () => {
+      phase = 'confirm-login-dialog';
+      const current = readWindow();
+      if (current && !current.is_focused) (desktop.focusForPrefill ?? desktop.focus)?.(current);
+      const fresh = readPage();
+      if (!fresh?.dialog || !fresh.window.is_focused || !readWindow()?.is_focused ||
+          agreementClick !== 'not-attempted') {
+        throw fail('LOGIN_AGREEMENT_UNCONFIRMED','Recheck the merchant login agreement.');
+      }
+      agreementClick = 'unknown';
+      const result = desktop.click(fresh.dialog,true);
+      if (result?.disposition?.delivery === 'not_delivered') {
+        agreementClick = 'not-delivered';
+        throw fail('LOGIN_AGREEMENT_UNCONFIRMED','Login agreement click was not delivered.');
+      }
+      let dismissed;
+      const after = await wait(() => {
+        const page = readPage();
+        dismissed = page && !page.dialog ? page : null;
+        return dismissed?.status === 'login-pending' ? null : dismissed;
+      },5000) ?? dismissed;
+      if (!after) throw fail('LOGIN_AGREEMENT_UNCONFIRMED','Could not confirm dismissal of login agreement.');
+      agreementClick = 'delivered';
+      return after;
+    };
     let openError;
     const existing = readPage({confirmCrash:false});
-    if (existing?.qianniu || existing?.alibaba1688 || existing?.status === 'backend-page' ||
+    if (existing?.status === 'product-selection') return receipt(existing.status,{host:existing.host,navigation:'reused'});
+    if (existing?.dialog || existing?.prepare || existing?.qianniu || existing?.alibaba1688 || existing?.status === 'backend-page' ||
         existing?.status === 'verification-required') {
       navigation = 'reused';
     } else if (navigate && desktop.listWindows().length === 1 && readWindow()) {
@@ -247,11 +304,24 @@ export async function openDesktopShop(options, dependencies = {}) {
     let state;
     let ready = await wait(() => {
       state = readPage();
-      return state?.button || state?.prepare ||
+      return state?.status === 'product-selection' || state?.dialog || state?.button || state?.prepare ||
         ['backend-page', 'verification-required'].includes(state?.status) ? state : null;
     }, desktop.focus ? 25000 : 12000);
 
+    if (ready?.dialog) {
+      const after = await acceptHuice();
+      return receipt(after.status,after.host ? {host:after.host} : {});
+    }
     if (ready?.prepare) {
+      if (!ready.window.is_focused) {
+        phase = 'focus-login-window';
+        const host = ready.host;
+        await recoverLoginFocus({readPage,readWindow,desktop,form:'prepare',pause:dependencies.focusDelay ?? delay,
+          onAttempt:()=>{focusAttempts++;}});
+        ready = readPage();
+        if (['backend-page','verification-required'].includes(ready?.status)) return receipt(ready.status);
+        if (!ready?.prepare || ready.host !== host) throw fail('CONTAINER_OPEN_UNCONFIRMED','Login page changed.');
+      }
       ready = await ready.prepare(ready, {desktop, readPage, wait, setPhase: next => {phase = next;}});
     }
     const autofilledForm = ready?.qianniu ? 'qianniu' : ready?.alibaba1688 ? 'alibaba1688' : null;
@@ -269,6 +339,22 @@ export async function openDesktopShop(options, dependencies = {}) {
       return receipt(observed.status, observed.host ? {host: observed.host} : {});
     }
 
+    const loginHost = ready.host;
+    let acceptedLabel;
+    // A presence check belongs to one accessibility snapshot. Recheck only on a new snapshot.
+    let verified = ready;
+    const sameForm = page => {
+      if (!page?.button || page.host !== loginHost || !page.window.is_focused) return false;
+      if (autofilledForm) return page[autofilledForm];
+      if (!page.prepare || !page.secureField || !page.accountFilled) return false;
+      if (verified === page) return true;
+      const point = containedPoint(page.secureField,page.window);
+      if (desktop.securePrefill?.(page.window,point) !== 'filled') return false;
+      verified = page;
+      return true;
+    };
+    const confirmed = page => sameForm(page) && !page.button.states?.includes('disabled') &&
+      (acceptedLabel ? page.agreement?.label === acceptedLabel && page.agreement.state === 'checked' : !page.agreement);
     let clickError;
     const clickLimit = autofilledForm ? 3 : 1;
     for (let attempt = 1; attempt <= clickLimit; attempt++) {
@@ -285,23 +371,44 @@ export async function openDesktopShop(options, dependencies = {}) {
         }
         if (!ready?.[autofilledForm] || !ready.button) break;
       }
+      if (ready.agreement || acceptedLabel) {
+        phase = 'confirm-agreement';
+        const box = ready.agreement;
+        const stop = () => fail('LOGIN_AGREEMENT_UNCONFIRMED',
+          'Confirm the required login agreement in the selected window before signing in.');
+        if (!sameForm(ready) || !box || (acceptedLabel && box.label !== acceptedLabel)) throw stop();
+        acceptedLabel = box.label;
+        if (box.state === 'checked') {
+          if (agreementClick === 'not-attempted') agreementClick = 'already-checked';
+        } else {
+          if (box.state !== 'unchecked' || !box.ref || agreementClick !== 'not-attempted' ||
+              !readWindow()?.is_focused) throw stop();
+          agreementClick = 'unknown';
+          const click = desktop.click(box.ref,true);
+          if (click?.disposition?.delivery === 'not_delivered') {
+            agreementClick = 'not-delivered';
+            throw stop();
+          }
+          ready = await wait(() => {
+            const fresh = readPage({bounds:true});
+            if (['verification-required','backend-page'].includes(fresh?.status)) return fresh;
+            return confirmed(fresh) ? fresh : null;
+          }, 3000);
+          if (!ready) throw stop();
+          if (!ready.button) return receipt(ready.status);
+          agreementClick = 'delivered';
+        }
+      }
+      if (!confirmed(ready)) throw fail('LOGIN_CLICK_FAILED','Check the selected login form and enabled button.',{executed:false});
       if (desktop.clickPoint) {
         phase = 'prepare-login-click';
-        if (!ready.window.is_focused && !autofilledForm) {
-          try { desktop.focus(ready.window); }
-          catch (error) {
-            const message = error.diagnostics?.desktopKind === 'lease_directory_untrusted'
-              ? error.message : 'Could not bring the selected Ecom window to the foreground. Bring that Ecom window to the foreground to continue sign-in.';
-            throw fail('LOGIN_CLICK_FAILED', message, {executed:false,diagnostics:error.diagnostics});
-          }
-        }
         const fresh = autofilledForm ? ready : readPage({bounds:true});
         if (['backend-page','verification-required'].includes(fresh?.status)) {
           return receipt(fresh.status, fresh.host ? {host:fresh.host} : {});
         }
         const current = readWindow();
         const frame = fresh?.window.bounds;
-        if (fresh?.button && fresh.window.is_focused && current?.is_focused && frame &&
+        if (confirmed(fresh) && current?.is_focused && frame &&
             ['x','y','width','height'].every(key => frame[key] === current.bounds?.[key])) {
           point = containedPoint(fresh.button,current);
         }
@@ -311,7 +418,7 @@ export async function openDesktopShop(options, dependencies = {}) {
       }
       phase = 'submit-login';
       clickError = undefined;
-      if (autofilledForm && !readWindow()?.is_focused) {
+      if (!readWindow()?.is_focused) {
         clickError = fail('LOGIN_FOCUS_FAILED','The selected Ecom window lost focus before sign-in.',{executed:false});
       } else {
         loginClick = 'unknown';
@@ -336,10 +443,12 @@ export async function openDesktopShop(options, dependencies = {}) {
       if (!ready?.[autofilledForm] || !ready.button) break;
     }
     phase = 'verify';
-    const result = await wait(() => {
+    let result = await wait(() => {
       state = readPage({confirmCrash: false});
-      return ['backend-page', 'verification-required', 'tab-crashed'].includes(state?.status) ? state : null;
+      if (loginHost === 'login.huice.com' && loginClick === 'delivered' && state?.dialog) return state;
+      return ['backend-page', 'product-selection', 'verification-required', 'tab-crashed'].includes(state?.status) ? state : null;
     }, clickError?.executed === false ? 0 : 12000);
+    if (result?.dialog) result = await acceptHuice();
     if (result?.status === 'tab-crashed') throw fail('TAB_CRASHED', 'The selected container tab shows Ecom’s crash page.', {executed: true});
     if (clickError && !result) {
       const message = clickError.diagnostics?.desktopKind === 'lease_directory_untrusted'
@@ -351,7 +460,7 @@ export async function openDesktopShop(options, dependencies = {}) {
     return receipt(observed?.status ?? 'unconfirmed', observed?.host ? {host: observed.host} : {});
   } catch (error) {
     error.operationId ??= operationId;
-    error.diagnostics = {...error.diagnostics, phase, loginClick, focusAttempts, channel, navigation, pid: window?.pid ?? instance?.pid,
+    error.diagnostics = {...error.diagnostics, phase, loginClick, agreementClick, focusAttempts, channel, navigation, pid: window?.pid ?? instance?.pid,
       instanceId: instance?.id, windowId: window?.id, launched};
     throw error;
   }

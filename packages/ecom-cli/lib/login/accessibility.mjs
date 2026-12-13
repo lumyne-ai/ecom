@@ -1,7 +1,10 @@
 import {fail} from '../common.mjs';
 
 export const loginLabels = ['登录', 'Login', 'Log in', 'Sign in'];
-export const secureField = node => node.states?.some(state => ['password', 'protected', 'secure'].includes(state));
+export const loginButton = node => node.role === 'button' && node.ref_id && isVisible(node) &&
+  [node.name, node.value].some(text => typeof text === 'string' &&
+    (loginLabels.includes(text) || /^(?:立即)?登\s*录$/.test(text.trim())));
+export const secureField = node => node.role === 'securetextfield' || node.states?.some(state => ['password', 'protected', 'secure'].includes(state));
 export const isDocument = node => ['webarea', 'document'].includes(node.role);
 export const isVisible = node => !node.states?.some(state => ['offscreen', 'hidden', 'invisible'].includes(state));
 export const usableButton = node => node.role === 'button' && isVisible(node) && !node.states?.includes('disabled');

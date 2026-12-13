@@ -1014,7 +1014,7 @@
       "authorization": "Open the saved homepage or explicit Qianniu entry in a foreground tab in the selected container"
     },
     "shops open-login": {
-      "description": "Open an exact account in the selected Ecom instance. Qianniu and 1688 wait for Ecom-managed credential filling before clicking Login and retry only confirmed non-delivery. Pinduoduo requires confirmed prefill.",
+      "description": "Open the exact Ecom account, confirm a recognized login agreement when necessary, and submit the password form via agent-desktop.",
       "options": {
         "--container": {
           "type": "string",
@@ -1038,7 +1038,7 @@
       },
       "sideEffects": "local-write",
       "externalSideEffects": "may-submit-login",
-      "authorization": "Explicitly authorize one login-button click for this exact account. Use an interactive desktop with accessibility permissions.",
+      "authorization": "Authorize login for the exact account including required login terms and, for Wangdiantong, the separate Huice privacy and service agreement dialog.",
       "requires": {
         "defaultChannel": "stable",
         "explicitInstancePlatforms": [
@@ -1077,14 +1077,18 @@
             600
           ]
         },
-        "dependency": "agent-desktop@1.3.1"
+        "dependency": "agent-desktop@1.3.1",
+        "accountFormPrefillPlatforms": [
+          "darwin"
+        ]
       },
       "output": {
         "status": [
           "backend-page",
           "verification-required",
           "login-pending",
-          "unconfirmed"
+          "unconfirmed",
+          "product-selection"
         ],
         "loginClick": [
           "not-attempted",
@@ -1092,8 +1096,8 @@
           "delivered",
           "unknown"
         ],
-        "backendEvidence": "Recognized Taobao or Pinduoduo merchant destination and document title in the verified container.",
-        "focusAttempts": "Number of attempts to bring the pinned Qianniu or 1688 window forward, when needed.",
+        "backendEvidence": "Recognized Taobao, Pinduoduo or Douyin merchant destination and document title. Huice product-selection is a separate handoff.",
+        "focusAttempts": "Number of attempts to bring the pinned login window forward.",
         "errors": [
           "CONTAINER_NOT_FOUND",
           "CONTAINER_AMBIGUOUS",
@@ -1108,7 +1112,15 @@
           "LOGIN_PREFILL_UNVERIFIABLE",
           "LOGIN_FOCUS_FAILED",
           "LOGIN_CLICK_FAILED",
-          "TAB_CRASHED"
+          "TAB_CRASHED",
+          "LOGIN_AGREEMENT_UNCONFIRMED"
+        ],
+        "agreementClick": [
+          "not-attempted",
+          "already-checked",
+          "delivered",
+          "not-delivered",
+          "unknown"
         ]
       }
     },
@@ -1504,17 +1516,20 @@
       "requires": {
         "browser": "Ecom with native background reads",
         "ocr": "Tesseract with English data",
-        "nativeReadProtocol": 1
+        "nativeReadProtocol": 1,
+        "optionalOcrResizing": "ImageMagick magick"
       },
       "sideEffects": "read",
-      "browserEffects": "Creates and destroys one hidden page in the selected container",
-      "authorization": "Use native page filters and read merchant overview cards and trend responses",
+      "browserEffects": "Hidden task page per read. On AUTH_REQUIRED, bring forward the selected container for one desktop login and retry once after backend confirmation.",
+      "authorization": "Read merchant metrics and recover expired sign-in with saved credentials and required login terms.",
       "output": {
         "responses": "Full matching trend and overview responses, with sensitive fields redacted",
-        "summary": "Rendered metric values and units",
+        "summary": "Rendered values and units. A platform placeholder -- remains --. An unread card is null.",
         "trend": "Hourly or daily rows",
-        "businessStatus": "success or partial"
-      }
+        "businessStatus": "success or partial",
+        "loginRecovered": "True after desktop sign-in and a native retry."
+      },
+      "externalSideEffects": "may-submit-login"
     },
     "data routes": {
       "description": "List signed read definitions shipped by the CLI.",

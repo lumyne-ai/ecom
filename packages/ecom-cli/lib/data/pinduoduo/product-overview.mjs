@@ -1,4 +1,5 @@
 import {spawnSync} from 'node:child_process';
+import {openDesktopShop} from '../../login/open-shop.mjs';
 import {fail} from '../../common.mjs';
 import {discover,inspectInConnection,instanceOf} from '../../browser/session.mjs';
 import {requireNativeRead,readProduct} from '../native-product.mjs';
@@ -31,6 +32,15 @@ export function productPeriod(options, now = new Date()) {
 }
 
 function ocrNumber(buffer, key, sourceValue, layouts) {
+  const value = recognizeNumber(buffer,key,sourceValue,layouts);
+  if (value !== null || !buffer.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))) return value;
+  // Retry small rendered cards at half scale without relaxing confidence.
+  const scaled = spawnSync('magick',['png:-','-resize','50%','png:-'],
+    {input:buffer,timeout:3000,windowsHide:true});
+  return scaled.status === 0 ? recognizeNumber(scaled.stdout,key,sourceValue,['7','8']) : null;
+}
+
+function recognizeNumber(buffer, key, sourceValue, layouts) {
   for(const layout of layouts) {
     const result=spawnSync('tesseract',['stdin','stdout','-l','eng','--psm',layout,
       '-c','tessedit_char_whitelist=0123456789.,%+-','tsv'],
@@ -68,7 +78,7 @@ export function projectOverview(period,data,recognize=ocrNumber) {
   const summary={};
   for (const {id,label,unit,png,sourceValue} of cards) {
     const key=metrics[id];
-    const displayValue=recognize(Buffer.from(png,'base64'),key,sourceValue,['7','8','10','13']);
+    const displayValue=sourceValue==='--' ? '--' : recognize(Buffer.from(png,'base64'),key,sourceValue,['7','8','10','13']);
     summary[key]={label,displayValue,unit};
   }
   const unread=Object.keys(summary).filter(key=>summary[key].displayValue===null);
@@ -79,6 +89,24 @@ export function projectOverview(period,data,recognize=ocrNumber) {
     trendComplete,unread,responses:{chart,overview}};
 }
 
+export async function readWithLogin(connection,container,period,read=readProduct,signIn=openDesktopShop) {
+  const request = () => read(connection,container,{method:'pinduoduo.overview',...period});
+  try {
+    const result = await request();
+    if (result.productRead.errorCode !== 'AUTH_REQUIRED') return {...result,loginRecovered:false};
+  } catch (error) {
+    if (error.code !== 'AUTH_REQUIRED') throw error;
+  }
+  const instance = connection.endpoint.instanceId;
+  const login = await signIn({instance,container:container.name},{expectedHost:'mms.pinduoduo.com',expectedId:container.id});
+  if (login.instance?.id !== instance || login.container?.name !== container.name ||
+      login.status !== 'backend-page' || login.host !== 'mms.pinduoduo.com') {
+    throw fail('AUTH_REQUIRED','Complete Pinduoduo login in the original container.',
+      {diagnostics:{status:login.status,loginClick:login.loginClick,agreementClick:login.agreementClick}});
+  }
+  return {...await request(),loginRecovered:true};
+}
+
 export async function productOverview(options) {
   const period=productPeriod(options);
   const connection=discover(options);
@@ -87,7 +115,7 @@ export async function productOverview(options) {
   if(probe.status!==0)throw fail('OCR_REQUIRED','Tesseract with English data is required to read the rendered metric cards');
   const {container}=await inspectInConnection(connection,options.container);
   if(container.platform!=='pinduoduo')throw fail('CONTAINER_PLATFORM_MISMATCH','Select a Pinduoduo shop container');
-  const {productRead,operationId}=await readProduct(connection,container,{method:'pinduoduo.overview',...period});
+  const {productRead,operationId,loginRecovered}=await readWithLogin(connection,container,period);
   return {ok:true,schemaVersion:1,instance:instanceOf(connection),container:{id:container.id,name:container.name},
-    operationId,source:page,transport:'native-ecom-background-page',...projectOverview(period,productRead),cleanup:'closed'};
+    operationId,loginRecovered,source:page,transport:'native-ecom-background-page',...projectOverview(period,productRead),cleanup:'closed'};
 }

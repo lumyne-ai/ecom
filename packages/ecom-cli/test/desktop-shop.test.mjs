@@ -42,7 +42,7 @@ const alibaba1688Form = (address = alibaba1688Url.href, secure = true) => ['1688
   button('登录', '@form:login'),
 ])];
 
-function scenario({initial = manager('Ecom · 账号管理'), landing = login, after = backend, clickError, wrongContainer, initiallyClosed = false, activeContainer = false, duplicateOpenRef = false, accountForm, prefill, onLoginDelay, focused = true, focusError, nativeNavigation = false, windowsPointer = false, boundedPage} = {}) {
+function scenario({initial = manager('Ecom · 账号管理'), landing = login, after = backend, clickError, wrongContainer, initiallyClosed = false, activeContainer = false, duplicateOpenRef = false, agreed, accountForm, prefill, onLoginDelay, focused = true, focusError, nativeNavigation = false, windowsPointer = false, boundedPage} = {}) {
   let page = initial;
   let stage = initiallyClosed ? 'closed' : activeContainer ? 'opened' : 'initial';
   const clicks = [];
@@ -66,6 +66,7 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
         if (duplicateOpenRef) throw fail('FIXTURE', 'Unaddressable repeated UIA button', {executed: false, desktopCode: 'AMBIGUOUS_TARGET'});
         stage = 'opened';page = landing;
       }
+      if (ref === '@terms' && agreed) page = agreed;
       if (ref === '@pdd:account') page = accountForm;
       if (ref === '@form:login') {
         loginClicks++;
@@ -458,4 +459,91 @@ test('reports failed delivery and a crashed tab separately without retrying logi
   await assert.rejects(crashed.run(), error => error.code === 'TAB_CRASHED' && error.diagnostics.loginClick === 'delivered');
   assert.equal(missed.clicks.filter(([, headed]) => headed).length, 3);
   assert.equal(crashed.clicks.filter(([, headed]) => headed).length, 1);
+});
+
+const terms = (value, label = '我已阅读并同意用户协议和隐私政策') =>
+  node('checkbox',label,[],{ref_id:'@terms',value});
+function agreementPage(page, ...boxes) {
+  const copy = structuredClone(page);
+  const children = copy[2].children;
+  if (boxes[0]?.value === '0') children.at(-1).states = ['disabled'];
+  children.unshift(...boxes);
+  return copy;
+}
+
+test('confirms required terms before one headed click across account forms', async () => {
+  const pages = [pddForm(), qianniuForm(), alibaba1688Form()];
+  for (const host of ['fxg.jinritemai.com','ark.xiaohongshu.com','passport.jd.com','login.huice.com',
+    'www.douyin.com','www.xiaohongshu.com','login.taobao.com/member/login.jhtml']) {
+    const page = pddForm();
+    page[1] = 'https://' + host;
+    if (host === 'login.huice.com') page[2].children.unshift(node('textfield','商家',[],{value:'shop'}));
+    pages.push(page);
+  }
+  for (const page of pages) {
+    const flow = scenario({landing:agreementPage(page,terms('0')),agreed:agreementPage(page,terms('1')),
+      prefill:'filled',after:challenge});
+    const result = await flow.run();
+    assert.equal(result.agreementClick,'delivered');
+    assert.equal(result.status,'verification-required');
+    assert.deepEqual(flow.clicks.slice(1),[['@terms',true],['@form:login',true]]);
+  }
+});
+
+test('leaves prechecked, optional and password visibility controls alone', async () => {
+  const flow = scenario({landing:agreementPage(pddForm(),terms('1'),terms('0','显示密码'),
+    terms('0','同意营销协议（可选）')),prefill:'filled'});
+  assert.equal((await flow.run()).agreementClick,'already-checked');
+  assert.deepEqual(flow.clicks.slice(1),[['@form:login',true]]);
+});
+
+test('never submits on ambiguous terms, lost checkbox, or changed login origin', async () => {
+  for (const boxes of [[terms('0'),terms('0')],[terms('mixed')],[terms('0')]]) {
+    const flow = scenario({landing:agreementPage(pddForm(),...boxes),prefill:'filled',agreed:pddForm()});
+    await assert.rejects(flow.run(),{code:'LOGIN_AGREEMENT_UNCONFIRMED'});
+    assert.equal(flow.clicks.filter(([ref])=>ref==='@form:login').length,0);
+  }
+  const spoof = agreementPage(pddForm(),terms('0'));
+  spoof[1] = 'https://passport.jd.com.example.org/';
+  const flow = scenario({landing:spoof,prefill:'filled'});
+  assert.equal((await flow.run()).loginClick,'not-attempted');
+  assert.deepEqual(flow.clicks,[['@table:open',false]]);
+});
+
+test('merchant agreement in separate groups is confirmed with a fresh form snapshot', async () => {
+  function page(value) {
+    const form = pddForm();
+    form[1] = 'https://fxg.jinritemai.com/login/common';
+    const submit = form[2].children.at(-1);
+    if (value === '0') submit.states = ['disabled'];
+    form[2].children.push(node('group','',[terms(value,'')]),
+      node('group','',[node('statictext','登录即代表同意')]),
+      node('group','',[node('statictext','用户协议'),node('statictext','隐私条款')]));
+    return form;
+  }
+  let checks = 0;
+  const flow = scenario({landing:page('0'),agreed:page('1'),prefill:()=>++checks<=2?'filled':'unknown',
+    after:['首页','https://fxg.jinritemai.com/ffa/mshop/homepage/index']});
+  assert.equal((await flow.run()).status,'backend-page');
+  assert.deepEqual(flow.clicks.slice(1),[['@terms',true],['@form:login',true]]);
+});
+
+test('Huice accepts the exact post-login service and privacy dialog and stops at product selection', async () => {
+  const url = 'https://login.huice.com/';
+  const landing = pddForm();
+  landing[1] = url;
+  landing[2].children.unshift(node('textfield','商家',[],{value:'shop'}));
+  const after = ['慧策登录',url,node('dialog','',[button('el.messagebox.close','@close'),
+    node('statictext','《服务协议》 '),node('statictext','《隐私政策》'),
+    button('不同意','@reject'),button('同意','@terms')])];
+  const agreed = ['慧策登录',url,node('statictext','请选择您需要进入的产品线')];
+  const flow = scenario({landing,prefill:'filled',after,agreed});
+  const result = await flow.run();
+  assert.equal(result.status,'product-selection');
+  assert.equal(result.agreementClick,'delivered');
+  assert.deepEqual(flow.clicks.slice(1),[['@form:login',true],['@terms',true]]);
+  after[2].children[1].name = '营销协议';
+  const unrelated = scenario({landing,prefill:'filled',after,agreed});
+  assert.equal((await unrelated.run()).agreementClick,'not-attempted');
+  assert.deepEqual(unrelated.clicks.slice(1),[['@form:login',true]]);
 });

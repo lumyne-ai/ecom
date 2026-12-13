@@ -1,5 +1,7 @@
 # ecom-cli 已接入取数命令的 CDP 依赖核查
 
+迁移结果见[七项原生取数与桌面登录验收](release-evidence/dev-native-seven-2026-12-13.md)。以下保留迁移前的调查记录。
+
 2026-12-13，源码基线 `18c3dbe9a`。从 [CLI 分发入口](../../packages/ecom-cli/lib/cli.mjs) 核查业务模块、共享会话和 [Ecom 原生路由](../../browser/ecom/native_session_service.cc)。以下 7 个命令存在调用 CDP 的执行路径，均待迁移。结论来自静态调用链核查，未逐项发起线上请求。
 
 | 命令 | 调用路径 | 依赖 |

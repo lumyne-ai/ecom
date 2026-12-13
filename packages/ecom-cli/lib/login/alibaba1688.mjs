@@ -1,4 +1,4 @@
-import {canClick, descend, isDocument, isVisible, loginLabels, named, secureField, uniqueButton} from './accessibility.mjs';
+import {loginButton, descend, isDocument, isVisible, secureField, uniqueButton} from './accessibility.mjs';
 
 const taobaoLoginOrigin = 'https://login.taobao.com';
 
@@ -26,7 +26,7 @@ export function alibaba1688LoginState(document, insecure) {
 
   const nestedDocument = node => node !== document && isDocument(node);
   const nodes = [...descend(document, nestedDocument)].filter(isVisible);
-  const submit = uniqueButton(nodes.filter(node => canClick(node) && named(node, loginLabels)),
+  const submit = uniqueButton(nodes.filter(node => loginButton(node)),
     'LOGIN_BUTTON_AMBIGUOUS', 'The 1688 login page has multiple available Login buttons.');
   if (!submit) return pending;
 

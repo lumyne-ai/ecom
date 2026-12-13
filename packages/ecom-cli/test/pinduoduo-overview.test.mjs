@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parse} from '../lib/cli.mjs';
 import {dataRoutes} from '../lib/data/managed-routes.mjs';
-import {productPeriod} from '../lib/data/pinduoduo/product-overview.mjs';
+import {productPeriod,readWithLogin} from '../lib/data/pinduoduo/product-overview.mjs';
 
 const now = new Date('2026-12-03T18:00:00Z');
 const container = 'sample-pinduoduo';
@@ -29,4 +29,26 @@ test('platform routes remain discoverable after grouping by platform', () => {
   assert.equal(operations.find(op=>op.id==='data.pinduoduo-product-overview-hourly').platform,'pinduoduo');
   assert.equal(parse(['pinduoduo','product-overview','--container',container,'--date','2026-12-03']).command,
     'pinduoduo product-overview');
+});
+
+test('Pinduoduo login recovery pins the account and replays the native read only once',async()=>{
+  const connection={endpoint:{instanceId:'fixture'}};
+  const container={name:'demo',id:4};
+  let calls=0;
+  const read=async(c,target)=>{
+    assert.equal(c,connection);
+    assert.equal(target,container);
+    if (++calls===1) throw Object.assign(new Error(),{code:'AUTH_REQUIRED'});
+    return {productRead:{},operationId:'read'};
+  };
+  const login=async opts=>{
+    assert.deepEqual(opts,{container:'demo',instance:'fixture'});
+    return {host:'mms.pinduoduo.com',instance:{id:'fixture'},container,status:'backend-page'};
+  };
+  assert.equal((await readWithLogin(connection,container,{},read,login)).loginRecovered,true);
+  assert.equal(calls,2);
+  calls=0;
+  await assert.rejects(readWithLogin(connection,container,{},read,async()=>({status:'verification-required'})),
+    {code:'AUTH_REQUIRED'});
+  assert.equal(calls,1);
 });

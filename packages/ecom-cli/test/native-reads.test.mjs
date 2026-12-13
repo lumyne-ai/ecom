@@ -100,5 +100,32 @@ test('browser product scripts return exact item and date-bound responses',async(
       querySelectorAll:q=>q.includes('rightWrapper')?[{innerText:'统计时间 '+date,getBoundingClientRect:()=>({height:22})}]:cards,
       createElement:()=>({getContext:()=>({scale(){},fillRect(){},fillText(){}}),toDataURL:()=>'data:image/png;base64,AA=='})}});
   const data=await readOverview(period);
-  assert.equal(projectOverview(period,data,()=> '1').businessStatus,'success');
+  data.cards[2].sourceValue='--';
+  const result=projectOverview(period,data,()=> '1');
+  assert.equal(result.businessStatus,'success');
+  assert.equal(result.summary.goodsFavCnt.displayValue,'--');
+});
+
+test('Taobao callback reader preserves site behavior and ignores unrelated scripts',()=>{
+  const code=native('native_read.cc').split('R"JS(')[1].split(')JS"')[0];
+  let onMutation,seen;
+  class MutationObserver{
+    constructor(fn){onMutation=fn;}
+    observe(){}
+  }
+  class Xhr{}
+  const page={location:new URL('https://detail.tmall.com/item.htm?id=123'),XMLHttpRequest:Xhr,
+    document:{},MutationObserver,URL,Request,URLSearchParams,TextDecoder,mtopjsonp22:x=>{seen=x;}};
+  page.window=page;
+  const original=page.mtopjsonp22;
+  runInNewContext(code,page);
+  const script=host=>({localName:'script',src:'https://'+host+'/h5/mtop.taobao.detail.getdesc/7.0/?callback=mtopjsonp22'});
+  onMutation([{addedNodes:[script('other.example')]}]);
+  assert.equal(page.mtopjsonp22,original);
+  onMutation([{addedNodes:[script('h5api.m.taobao.com')]}]);
+  const payload={ret:['SUCCESS']};
+  page.mtopjsonp22(payload);
+  assert.equal(seen,payload);
+  assert.equal(page.mtopjsonp22,original);
+  assert.deepEqual(JSON.parse(page.__ecomReadBatch().events[0].body),payload);
 });
