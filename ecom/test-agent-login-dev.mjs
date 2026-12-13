@@ -29,7 +29,7 @@ async function start(containerId, url, taskId) {
 }
 
 async function inspect(target, waitForForm = false, method = 'task.dev-buyer-login') {
-  for (let n = 0; n < 8; n++) {
+  for (let n = 0; n < 30; n++) {
     await delay(500);
     try {
       const result = await call(method, target);
@@ -101,6 +101,11 @@ async function fixture() {
       try {
         const target = await start(containerId,
           'http://127.0.0.1:' + server.address().port + '/ecom-login-fixture?mode=' + mode, taskId);
+        if (mode === 'challenge') {
+          await assert.rejects(call('task.open', {taskId:randomUUID(), containerId,
+            sessionLogin:true, url:'https://example.com/'}), {code:'SESSION_LOGIN_IN_PROGRESS'});
+          await assert.rejects(call('task.session-login', target), {code:'LOGIN_TARGET_UNAVAILABLE'});
+        }
         assert.equal(await inspect(target), expected);
         if (mode === 'empty') {
           const focus = () => call('task.dev-buyer-login', {...target, focusAccount:true});
@@ -111,7 +116,7 @@ async function fixture() {
         }
         await assert.rejects(call('task.dev-buyer-login', {...target, tabId:-1, submit:true}));
         const dispatch = () => call('task.dev-buyer-login', {...target, submit:true});
-        const agree = () => call(method, {...target, acceptBuyerAgreement:true});
+        const agree = () => call('task.dev-buyer-login', {...target, acceptBuyerAgreement:true});
         await assert.rejects(agree());
         const result = await dispatch();
         assert.equal(result.loginProbe, mode === 'filled' ? 'dispatched' : expected);

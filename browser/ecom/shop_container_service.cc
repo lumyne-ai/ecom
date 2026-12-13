@@ -96,6 +96,7 @@
 #include "net/base/isolation_info.h"
 #include "net/base/load_flags.h"
 #include "net/base/net_errors.h"
+#include "net/base/url_util.h"
 #include "net/cookies/canonical_cookie.h"
 #include "net/cookies/cookie_access_result.h"
 #include "net/cookies/cookie_options.h"
@@ -591,6 +592,32 @@ bool UsesAlibaba1688Verification(const base::DictValue& metadata) {
   return Field(metadata, "platform") == "custom" &&
          url::Origin::Create(GURL(HomeUrl(metadata))) ==
              url::Origin::Create(GURL(kAlibaba1688Storefront));
+}
+
+bool Is1688SignInLanding(const GURL& landing) {
+  if (landing.GetWithoutFilename() != GURL("https://login.taobao.com/") ||
+      landing.path() != "/") {
+    return false;
+  }
+  int sources = 0;
+  int redirects = 0;
+  for (net::QueryIterator it(landing); !it.IsAtEnd(); it.Advance()) {
+    if (it.GetKey() == "from") {
+      if (it.GetUnescapedValue() != "1688web") {
+        return false;
+      }
+      ++sources;
+    } else if (it.GetKey() == "redirect_url") {
+      const GURL redirect(it.GetUnescapedValue());
+      if (!redirect.is_valid() || redirect.has_username() ||
+          redirect.has_password() || redirect.path() != "/member/jump.htm" ||
+          url::Origin::Create(redirect).Serialize() != "https://login.1688.com") {
+        return false;
+      }
+      ++redirects;
+    }
+  }
+  return sources == 1 && redirects == 1;
 }
 
 bool SupportsVerification(const base::DictValue& metadata) {
@@ -2378,6 +2405,13 @@ class ShopService final : public base::SupportsUserData::Data,
     const bool buyer = !seller &&
         initial == GURL("https://login.taobao.com/member/login.jhtml") &&
         IsTaobaoBuyerContainer(profile_, task.container_id);
+    const auto* shop = profile_->GetPrefs()
+                           ->GetDict(containers::prefs::kShopContainers)
+                           .FindDict(task.container_id);
+    const bool wholesale = native && shop && UsesAlibaba1688Verification(*shop) &&
+        initial == GURL("https://login.1688.com/member/signin.htm");
+    const bool pdd = native && shop && Field(*shop, "platform") == "pinduoduo" &&
+                     initial == GURL(kPinduoduoAccountLoginUrl);
     const bool dev = base::CommandLine::ForCurrentProcess()->GetProgram()
                          .BaseName().AsUTF8Unsafe() == "Ecom Dev" &&
                      profile_->GetPath().DirName().BaseName().AsUTF8Unsafe() ==
@@ -2385,7 +2419,7 @@ class ShopService final : public base::SupportsUserData::Data,
     if ((native ? (!task.session_login || fixture) : (!dev || !fixture)) ||
         (seller ? (!fixture && (initial != GURL("https://myseller.taobao.com/") ||
                                 !IsTaobaoMerchantContainer(profile_, task.container_id)))
-                : (!fixture && !buyer)) ||
+                : (!fixture && !buyer && !wholesale && !pdd)) ||
         !TaskTabMatches(task) ||
         task.tab_id != request.FindInt("tabId") ||
         Field(request, "containerId") != task.container_id ||
@@ -2394,7 +2428,7 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     const bool agree = request.FindBool("acceptBuyerAgreement").value_or(false);
-    if ((seller && agree) || task.login_dispatched != agree ||
+    if (((seller || wholesale || pdd) && agree) || task.login_dispatched != agree ||
         task.agreement_dispatched) {
       std::move(reply).Run(TaskError("LOGIN_ALREADY_DISPATCHED"));
       return;
@@ -2441,6 +2475,13 @@ class ShopService final : public base::SupportsUserData::Data,
       if (matches != 1) {
         std::move(reply).Run(TaskError(matches ? "LOGIN_FRAME_AMBIGUOUS"
                                               : "TASK_PAGE_NOT_READY"));
+        return;
+      }
+    } else if (wholesale || pdd) {
+      if (landing.has_username() || landing.has_password() ||
+          (wholesale ? !Is1688SignInLanding(landing)
+                     : landing != GURL(kPinduoduoAccountLoginUrl))) {
+        std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
         return;
       }
     } else if (landing != initial &&
