@@ -11,16 +11,13 @@
 #include <string_view>
 #include <utility>
 
-#include "base/base64.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/location.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
-#include "base/strings/string_view_util.h"
 #include "base/task/sequenced_task_runner.h"
-#include "content/public/browser/devtools_agent_host.h"
 #include "net/base/url_util.h"
 #include "url/gurl.h"
 
@@ -153,55 +150,42 @@ std::string Alibaba1688OfferId(const GURL& url) {
 }
 
 Alibaba1688OfferCapture::Alibaba1688OfferCapture(std::string id) : id_(std::move(id)) {}
-Alibaba1688OfferCapture::~Alibaba1688OfferCapture() {
-  if (host_)
-    host_->DetachClient(this);
-}
+Alibaba1688OfferCapture::~Alibaba1688OfferCapture() = default;
 
 bool Alibaba1688OfferCapture::Start(content::WebContents* contents) {
-  host_ = content::DevToolsAgentHost::GetOrCreateFor(contents);
-  if (!host_ || !host_->AttachClient(this)) {
-    host_.reset();
-    return false;
-  }
-  Send(++sequence_, "Network.enable",
-       base::DictValue().Set("maxTotalBufferSize", 8 * 1024 * 1024)
-           .Set("maxResourceBufferSize", kBodyLimit));
+  reader_ = std::make_unique<NativeRead>(contents);
   return true;
 }
 
 bool Alibaba1688OfferCapture::Evaluate(Reply reply) {
-  if (!host_ || evaluation_)
-    return false;
-  evaluation_ = std::move(reply);
-  evaluation_id_ = ++sequence_;
-  Send(evaluation_id_, "Runtime.evaluate",
-       base::DictValue().Set("returnByValue", true)
-           .Set("expression", std::string(kReadAlibaba1688Offer) + "('" +
-                                  id_ + "')"));
+  reader_->Read(std::string(kReadAlibaba1688Offer) + "('" + id_ + "')",
+      base::BindOnce(&Alibaba1688OfferCapture::OnRead, weak_.GetWeakPtr(), std::move(reply)));
   return true;
 }
 
+void Alibaba1688OfferCapture::OnRead(Reply reply, base::Value result) {
+  auto* dict = result.GetIfDict();
+  if (dict) {
+    pending_ = dict->FindIntByDottedPath("batch.pending").value_or(0) > 0;
+    if (dict->FindBoolByDottedPath("batch.overflow").value_or(false))
+      certificate_.Set("error", "1688_CERTIFICATES_RESPONSE_TOO_LARGE");
+    if (const auto* events = dict->FindListByDottedPath("batch.events")) {
+      for (const auto& entry : *events) {
+        if (!certificate_ready() && entry.is_dict() && IsCertificateRequest(entry.GetDict()))
+          RecordCertificate(entry.GetDict());
+      }
+    }
+  }
+  auto* state = dict ? dict->FindDict("value") : nullptr;
+  std::move(reply).Run(state ? std::move(*state) : base::DictValue());
+}
+
 bool Alibaba1688OfferCapture::certificate_ready() const { return certificate_.contains("data"); }
-bool Alibaba1688OfferCapture::certificate_pending() const { return !request_id_.empty() || body_id_; }
+bool Alibaba1688OfferCapture::certificate_pending() const { return pending_; }
 base::DictValue Alibaba1688OfferCapture::TakeCertificate() {
   if (!certificate_ready() && certificate_pending())
     certificate_.Set("error", "1688_CERTIFICATES_PENDING");
   return std::move(certificate_);
-}
-
-bool Alibaba1688OfferCapture::IsTrusted() { return false; }
-bool Alibaba1688OfferCapture::MayReadLocalFiles() { return false; }
-bool Alibaba1688OfferCapture::MayWriteLocalFiles() { return false; }
-bool Alibaba1688OfferCapture::AllowUnsafeOperations() { return false; }
-void Alibaba1688OfferCapture::AgentHostClosed(content::DevToolsAgentHost*) { host_.reset(); }
-
-void Alibaba1688OfferCapture::Send(int id, const char* method, base::DictValue params) {
-  const auto command =
-      base::WriteJson(base::DictValue().Set("id", id).Set("method", method)
-                          .Set("params", std::move(params)));
-  if (command && host_)
-    host_->DispatchProtocolMessage(this, base::as_byte_span(*command));
 }
 
 bool Alibaba1688OfferCapture::MatchesId(const base::Value* value) const {
@@ -216,8 +200,8 @@ bool Alibaba1688OfferCapture::MatchesId(const base::Value* value) const {
 }
 
 bool Alibaba1688OfferCapture::IsCertificateRequest(const base::DictValue& event) const {
-  const auto* method = event.FindStringByDottedPath("params.request.method");
-  const auto* address = event.FindStringByDottedPath("params.request.url");
+  const auto* method = event.FindString("method");
+  const auto* address = event.FindString("url");
   if (!method || *method != "GET" || !address)
     return false;
   const GURL url(*address);
@@ -244,13 +228,7 @@ bool Alibaba1688OfferCapture::IsCertificateRequest(const base::DictValue& event)
 
 void Alibaba1688OfferCapture::RecordCertificate(const base::DictValue& event) {
   certificate_.Set("error", "1688_CERTIFICATES_INVALID_RESPONSE");
-  const auto* body = event.FindStringByDottedPath("result.body");
-  std::string decoded;
-  if (body && event.FindBoolByDottedPath("result.base64Encoded").value_or(false)) {
-    if (!base::Base64Decode(*body, &decoded))
-      return;
-    body = &decoded;
-  }
+  const auto* body = event.FindString("body");
   if (!body || body->size() > kBodyLimit)
     return;
   auto json = base::TrimWhitespaceASCII(*body, base::TRIM_ALL);
@@ -281,47 +259,6 @@ void Alibaba1688OfferCapture::RecordCertificate(const base::DictValue& event) {
     }
   }
   certificate_.Set("error", "1688_CERTIFICATES_UNAVAILABLE");
-}
-
-void Alibaba1688OfferCapture::DispatchProtocolMessage(content::DevToolsAgentHost*,
-                             base::span<const uint8_t> message) {
-  if (message.size() > 4 * kBodyLimit)
-    return;
-  auto event = base::JSONReader::ReadDict(base::as_string_view(message),
-                                         base::JSON_PARSE_RFC);
-  if (!event)
-    return;
-  if (const auto id = event->FindInt("id")) {
-    if (*id == body_id_) {
-      body_id_ = 0;
-      RecordCertificate(*event);
-    } else if (*id == evaluation_id_ && evaluation_) {
-      auto* value = event->FindDictByDottedPath("result.result.value");
-      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-          FROM_HERE, base::BindOnce(std::move(evaluation_),
-                                    value ? std::move(*value)
-                                          : base::DictValue()));
-    }
-    return;
-  }
-  const auto* method = event->FindString("method");
-  const auto* request = event->FindStringByDottedPath("params.requestId");
-  if (!method || !request || certificate_ready())
-    return;
-  if (*method == "Network.requestWillBeSent") {
-    if (*request == request_id_)
-      request_id_.clear();
-    if (!body_id_ && IsCertificateRequest(*event))
-      request_id_ = *request;
-  } else if (*request == request_id_ && *method == "Network.loadingFailed") {
-    request_id_.clear();
-    certificate_.Set("error", "1688_CERTIFICATES_REQUEST_FAILED");
-  } else if (*request == request_id_ && *method == "Network.loadingFinished") {
-    request_id_.clear();
-    body_id_ = ++sequence_;
-    Send(body_id_, "Network.getResponseBody",
-         base::DictValue().Set("requestId", *request));
-  }
 }
 
 }  // namespace ecom

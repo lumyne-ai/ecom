@@ -6,6 +6,8 @@
 #ifndef BRAVE_COMPONENTS_SCRIPT_INJECTOR_RENDERER_SCRIPT_INJECTOR_RENDER_FRAME_OBSERVER_H_
 #define BRAVE_COMPONENTS_SCRIPT_INJECTOR_RENDERER_SCRIPT_INJECTOR_RENDER_FRAME_OBSERVER_H_
 
+#include <string>
+
 #include "base/gtest_prod_util.h"
 #include "base/memory/weak_ptr.h"
 #include "brave/components/script_injector/common/mojom/script_injector.mojom.h"
@@ -41,6 +43,9 @@ class COMPONENT_EXPORT(SCRIPT_INJECTOR_RENDERER)
  private:
   // RenderFrameObserver implementation:
   void OnDestruct() override;
+  void PrepareDocument(const std::u16string& script) override;
+  void DidCreateDocumentElement() override;
+  std::u16string next_document_;
 
   // Determines whether the caller should be sent a result back.
   // Tested in ScriptInjectorUnitTest.

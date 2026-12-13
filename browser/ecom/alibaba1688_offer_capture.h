@@ -4,14 +4,11 @@
 #ifndef BRAVE_BROWSER_ECOM_ALIBABA1688_OFFER_CAPTURE_H_
 #define BRAVE_BROWSER_ECOM_ALIBABA1688_OFFER_CAPTURE_H_
 
-#include <cstdint>
+#include <memory>
 #include <string>
 
-#include "base/containers/span.h"
 #include "base/functional/callback.h"
-#include "base/memory/scoped_refptr.h"
 #include "base/values.h"
-#include "content/public/browser/devtools_agent_host_client.h"
 
 class GURL;
 
@@ -19,18 +16,17 @@ namespace content {
 class WebContents;
 }
 
+#include "brave/browser/ecom/native_read.h"
+#include "base/memory/weak_ptr.h"
+
 namespace ecom {
-
 std::string Alibaba1688OfferId(const GURL& url);
-
-// Browser-owned protocol client for one hidden offer page. Commands and the
-// extraction script are fixed here; the CLI supplies only the offer URL.
-class Alibaba1688OfferCapture final : public content::DevToolsAgentHostClient {
+class Alibaba1688OfferCapture final {
  public:
   using Reply = base::OnceCallback<void(base::DictValue)>;
 
   explicit Alibaba1688OfferCapture(std::string id);
-  ~Alibaba1688OfferCapture() override;
+  ~Alibaba1688OfferCapture();
 
   bool Start(content::WebContents* contents);
   bool Evaluate(Reply reply);
@@ -41,27 +37,16 @@ class Alibaba1688OfferCapture final : public content::DevToolsAgentHostClient {
  private:
   static constexpr int kBodyLimit = 1024 * 1024;
 
-  bool IsTrusted() override;
-  bool MayReadLocalFiles() override;
-  bool MayWriteLocalFiles() override;
-  bool AllowUnsafeOperations() override;
-  void AgentHostClosed(content::DevToolsAgentHost*) override;
-  void DispatchProtocolMessage(content::DevToolsAgentHost*,
-                               base::span<const uint8_t>) override;
-
-  void Send(int id, const char* method, base::DictValue params);
+  void OnRead(Reply reply, base::Value result);
   bool MatchesId(const base::Value* value) const;
   bool IsCertificateRequest(const base::DictValue& event) const;
   void RecordCertificate(const base::DictValue& event);
 
   const std::string id_;
-  scoped_refptr<content::DevToolsAgentHost> host_;
-  Reply evaluation_;
-  int sequence_ = 0;
-  int evaluation_id_ = 0;
-  int body_id_ = 0;
-  std::string request_id_;
+  std::unique_ptr<NativeRead> reader_;
+  bool pending_ = false;
   base::DictValue certificate_;
+  base::WeakPtrFactory<Alibaba1688OfferCapture> weak_{this};
 };
 
 }  // namespace ecom

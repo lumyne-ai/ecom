@@ -111,6 +111,9 @@ source_set("core") {
       "ecom/memory_auto.h",
       "ecom/memory_restore.cc",
       "ecom/memory_restore.h",
+      "ecom/native_read.cc",
+      "ecom/native_read.h",
+      "ecom/product_read.h",
       "ecom/native_session_service.cc",
       "ecom/native_session_service.h",
       "ecom/alibaba1688_offer_capture.cc",
@@ -143,6 +146,7 @@ source_set("core") {
     ]
   }
   deps = brave_chrome_browser_deps + [
+    "//brave/components/script_injector/common/mojom",
            "//brave/browser/ui/webui:favicon_source_chromium_impl",
            "//brave/browser/ui/window_feature_controller:chromium_impl",
            "//brave/ui/webui/custom_profile_image/buildflags",

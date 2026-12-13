@@ -6,34 +6,16 @@
 
 #include <optional>
 
-#include "base/base64.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/strings/string_number_conversions.h"
-#include "base/strings/string_view_util.h"
-#include "content/public/browser/devtools_agent_host.h"
 #include "url/gurl.h"
 
 namespace ecom {
 
 QianniuProductsResponse::QianniuProductsResponse(bool filtered) : filtered_(filtered) {}
 
-QianniuProductsResponse::~QianniuProductsResponse() {
-  if (host_)
-    host_->DetachClient(this);
-}
-
-bool QianniuProductsResponse::Start(content::WebContents* contents) {
-  host_ = content::DevToolsAgentHost::GetOrCreateFor(contents);
-  if (!host_ || !host_->AttachClient(this)) {
-    host_.reset();
-    return false;
-  }
-  Send("Network.enable",
-       base::DictValue().Set("maxTotalBufferSize", 4 * 1024 * 1024)
-           .Set("maxResourceBufferSize", static_cast<int>(kMaxPageBytes)));
-  return true;
-}
+QianniuProductsResponse::~QianniuProductsResponse() = default;
 
 bool QianniuProductsResponse::AddResponses(base::DictValue& result) {
   auto* pages = result.FindList("pages");
@@ -56,85 +38,36 @@ bool QianniuProductsResponse::AddResponses(base::DictValue& result) {
   return true;
 }
 
-bool QianniuProductsResponse::IsTrusted() { return false; }
-
-bool QianniuProductsResponse::MayReadLocalFiles() { return false; }
-
-bool QianniuProductsResponse::MayWriteLocalFiles() { return false; }
-
-bool QianniuProductsResponse::AllowUnsafeOperations() { return false; }
-
-void QianniuProductsResponse::AgentHostClosed(content::DevToolsAgentHost*) { host_.reset(); }
-
-void QianniuProductsResponse::Send(const char* method, base::DictValue params) {
-  auto command = base::WriteJson(base::DictValue()
-                                     .Set("id", sequence_)
-                                     .Set("method", method)
-                                     .Set("params", std::move(params)));
-  if (command)
-    host_->DispatchProtocolMessage(this, base::as_byte_span(*command));
-}
-
-void QianniuProductsResponse::DispatchProtocolMessage(content::DevToolsAgentHost*,
-                             base::span<const uint8_t> message) {
-  auto event = base::JSONReader::ReadDict(
-      base::as_string_view(message), base::JSON_PARSE_RFC);
-  if (!event)
+void QianniuProductsResponse::Consume(const base::DictValue& batch) {
+  if (batch.FindBool("overflow").value_or(false))
+    oversized_ = true;
+  const auto* events = batch.FindList("events");
+  if (!events)
     return;
-  if (const auto sequence = event->FindInt("id")) {
-    auto entry = bodies_.extract(*sequence);
-    if (!entry.empty())
-      Record(entry.mapped(), *event);
-    return;
+  for (const auto& entry : *events) {
+    const auto* event = entry.GetIfDict();
+    const auto* address = event ? event->FindString("url") : nullptr;
+    if (!address || event->FindInt("status") != 200)
+      continue;
+    const GURL url(*address);
+    if (!url.SchemeIs("https") || url.host() != "h5api.m.taobao.com" ||
+        url.has_username() || url.has_password() || url.has_port())
+      continue;
+    const auto path = url.path();
+    const bool render = path == "/h5/mtop.taobao.sell.pc.manage.render/1.0/" ||
+                        path == "/h5/mtop.tmall.sell.pc.manage.render/1.0/";
+    if ((render && filtered_) ||
+        (!render && path != "/h5/mtop.taobao.sell.pc.manage.async/1.0/" &&
+         path != "/h5/mtop.tmall.sell.pc.manage.async/1.0/"))
+      continue;
+    Record(Request{kApiOrigin + std::string(path), render}, *event);
   }
-  const auto* method = event->FindString("method");
-  const auto* request_id = event->FindStringByDottedPath("params.requestId");
-  if (!method || !request_id)
-    return;
-  if (*method == "Network.responseReceived") {
-    const auto* url = event->FindStringByDottedPath("params.response.url");
-    const auto status =
-        event->FindIntByDottedPath("params.response.status");
-    if (url && status == 200)
-      WatchResponse(*request_id, GURL(*url));
-  } else if (*method == "Network.loadingFailed") {
-    requests_.erase(*request_id);
-  } else if (*method == "Network.loadingFinished") {
-    auto entry = requests_.extract(*request_id);
-    if (!entry.empty()) {
-      bodies_.emplace(++sequence_, std::move(entry.mapped()));
-      Send("Network.getResponseBody",
-           base::DictValue().Set("requestId", *request_id));
-    }
-  }
-}
-
-void QianniuProductsResponse::WatchResponse(const std::string& id, const GURL& url) {
-  if (!url.SchemeIs("https") || url.host() != "h5api.m.taobao.com" ||
-      url.has_username() || url.has_password() ||
-      url.EffectiveIntPort() != 443 || requests_.size() + bodies_.size() >= 8)
-    return;
-  const auto path = url.path();
-  const bool render =
-      path == "/h5/mtop.taobao.sell.pc.manage.render/1.0/" ||
-      path == "/h5/mtop.tmall.sell.pc.manage.render/1.0/";
-  if ((render && filtered_) ||
-      (!render && path != "/h5/mtop.taobao.sell.pc.manage.async/1.0/" &&
-       path != "/h5/mtop.tmall.sell.pc.manage.async/1.0/"))
-    return;
-  requests_.insert_or_assign(id, Request{kApiOrigin + std::string(path), render});
 }
 
 void QianniuProductsResponse::Record(const Request& request, const base::DictValue& reply) {
-  const auto* payload = reply.FindStringByDottedPath("result.body");
+  const auto* payload = reply.FindString("body");
   if (!payload)
     return;
-  std::string decoded;
-  if (reply.FindBoolByDottedPath("result.base64Encoded").value_or(false)) {
-    if (!base::Base64Decode(*payload, &decoded))
-      return;
-    payload = &decoded;
-  }
   if (payload->size() > kMaxPageBytes) {
     oversized_ = true;
     return;

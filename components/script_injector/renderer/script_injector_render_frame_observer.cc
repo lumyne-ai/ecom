@@ -26,6 +26,20 @@ ScriptInjectorRenderFrameObserver::ScriptInjectorRenderFrameObserver(
               weak_ptr_factory_.GetWeakPtr()));
 }
 
+void ScriptInjectorRenderFrameObserver::PrepareDocument(
+    const std::u16string& script) {
+  if (render_frame()->IsMainFrame())
+    next_document_ = script;
+}
+
+void ScriptInjectorRenderFrameObserver::DidCreateDocumentElement() {
+  if (next_document_.empty())
+    return;
+  auto script = std::exchange(next_document_, std::u16string());
+  render_frame()->GetWebFrame()->ExecuteScript(
+      blink::WebScriptSource(blink::WebString::FromUtf16(script)));
+}
+
 void ScriptInjectorRenderFrameObserver::OnDestruct() {
   delete this;
 }

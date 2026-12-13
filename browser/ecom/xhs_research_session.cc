@@ -3,26 +3,22 @@
 // License, v. 2.0. https://mozilla.org/MPL/2.0/
 #include "brave/browser/ecom/xhs_research_session.h"
 
-#include <map>
+#include "brave/browser/ecom/native_read.h"
+#include "base/memory/weak_ptr.h"
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 
-#include "base/base64.h"
-#include "base/containers/span.h"
 #include "base/functional/callback.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
-#include "base/strings/string_view_util.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
 #include "brave/browser/ecom/xhs_note_page.h"
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
 #include "chrome/browser/profiles/profile.h"
-#include "content/public/browser/devtools_agent_host.h"
-#include "content/public/browser/devtools_agent_host_client.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
@@ -35,8 +31,7 @@ namespace {
 
 // Private research session. The browser creates a hidden page in the pinned
 // partition and inspects only website-issued read responses for one operation.
-class XhsResearchSessionImpl final : public XhsResearchSession,
-                                      public content::DevToolsAgentHostClient {
+class XhsResearchSessionImpl final : public XhsResearchSession {
  public:
   XhsResearchSessionImpl(std::string container, GURL url, std::string keyword)
       : container_(std::move(container)), url_(std::move(url)),
@@ -56,27 +51,20 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
     // site IntersectionObservers run for scrolling and comment pagination.
     page_->WasShown();
     page_->SetAudioMuted(true);
-    auto host = content::DevToolsAgentHost::GetOrCreateFor(page_.get());
-    if (!host || !host->AttachClient(this)) return false;
-    host_ = std::move(host);
-    Send("Network.enable", base::DictValue().Set("maxTotalBufferSize", 4 * kMaxBody)
-                                    .Set("maxResourceBufferSize", kMaxBody)
-                                    .Set("maxPostDataSize", 8192));
+    reader_ = std::make_unique<NativeRead>(page_.get());
     page_->GetController().LoadURLWithParams(content::NavigationController::LoadURLParams(url_));
     RefreshExpiry();
     return true;
   }
 
   void Close() {
-    if (host_) {
-      host_->DetachClient(this);
-      host_.reset();
-    }
+    weak_.InvalidateWeakPtrs();
+    reader_.reset();
     page_.reset();
     if (pending_) std::move(pending_).Run(Error("XHS_RESEARCH_CLOSED"));
   }
 
-  bool active() const override { return page_ && host_; }
+  bool active() const override { return page_ && reader_; }
   const std::string& container() const override { return container_; }
 
   void Step(std::string_view action, const std::string& argument, Reply reply) override {
@@ -120,7 +108,8 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
           }
         }
         window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'});
-        return {state:cards.length ? 'advanced' : 'waiting',wheel:!!last,x:window.innerWidth/2,y:window.innerHeight/2};
+        last?.dispatchEvent(new WheelEvent('wheel',{deltaY:900,bubbles:true}));
+        return {state:cards.length ? 'advanced' : 'waiting'};
       }
       if (action === 'search-filter') {
         const [group,label] = argument.split('|');
@@ -162,9 +151,8 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
     if (!input) { std::move(reply).Run(Error("INVALID_ARGUMENT")); return; }
     pending_ = std::move(reply);
     RefreshExpiry();
-    evaluation_ = sequence_ + 1;
-    Send("Runtime.evaluate", base::DictValue().Set("returnByValue", true).Set("awaitPromise",true)
-        .Set("expression", std::string(kScript) + "(" + *input + ")"));
+    reader_->Read(std::string(kScript) + "(" + *input + ")",
+                  base::BindOnce(&XhsResearchSessionImpl::OnRead, weak_.GetWeakPtr()));
   }
 
  private:
@@ -184,28 +172,16 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
     expiry_.Start(FROM_HERE, base::Seconds(60), this, &XhsResearchSessionImpl::Close);
   }
 
-  bool IsTrusted() override { return false; }
-  bool MayReadLocalFiles() override { return false; }
-  bool MayWriteLocalFiles() override { return false; }
-  bool AllowUnsafeOperations() override { return false; }
-  void AgentHostClosed(content::DevToolsAgentHost*) override { host_.reset(); }
-
-  void Send(const char* method, base::DictValue params) {
-    auto command = base::WriteJson(base::DictValue().Set("id", ++sequence_)
-        .Set("method", method).Set("params", std::move(params)));
-    if (host_ && command) host_->DispatchProtocolMessage(this, base::as_byte_span(*command));
-  }
-
   std::optional<Request> Describe(const base::DictValue& event) const {
-    const auto* address = event.FindStringByDottedPath("params.request.url");
-    const auto* method = event.FindStringByDottedPath("params.request.method");
+    const auto* address = event.FindString("url");
+    const auto* method = event.FindString("method");
     if (!address || !method) return std::nullopt;
     GURL url(*address);
     if (!url.SchemeIs("https") || url.has_port() || url.has_username() || url.has_password() ||
         (url.host() != "edith.xiaohongshu.com" && url.host() != "so.xiaohongshu.com")) return std::nullopt;
     if (!keyword_.empty() && *method == "POST" &&
         (url.path() == "/api/sns/web/v2/search/notes" || url.path() == "/api/sns/web/v1/search/notes")) {
-      const auto* body = event.FindStringByDottedPath("params.request.postData");
+      const auto* body = event.FindString("postData");
       auto input = body && body->size() <= 8192 ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC) : std::nullopt;
       if (!input || !input->FindString("keyword") || *input->FindString("keyword") != keyword_ || !input->FindInt("page")) return std::nullopt;
       auto query = base::DictValue().Set("kind", "search").Set("page", *input->FindInt("page"))
@@ -225,11 +201,7 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
 
   void Record(Request request, const base::DictValue& reply) {
     if (events_.size() >= 8) { overflow_ = true; return; }
-    const auto* body = reply.FindStringByDottedPath("result.body");
-    std::string decoded;
-    if (body && reply.FindBoolByDottedPath("result.base64Encoded").value_or(false)) {
-      body = base::Base64Decode(*body, &decoded) ? &decoded : nullptr;
-    }
+    const auto* body = reply.FindString("body");
     auto data = body && body->size() <= kMaxBody ? base::JSONReader::ReadDict(*body,base::JSON_PARSE_RFC) : std::nullopt;
     if (body && body->size() > kMaxBody) { overflow_ = true; return; }
     request.query.Set("httpStatus",request.status);
@@ -237,56 +209,32 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
     events_.Append(std::move(request.query));
   }
 
-  void DispatchProtocolMessage(content::DevToolsAgentHost*, base::span<const uint8_t> message) override {
-    auto event = base::JSONReader::ReadDict(base::as_string_view(message), base::JSON_PARSE_RFC);
-    if (!event) return;
-    if (auto id = event->FindInt("id")) {
-      if (*id == evaluation_ && pending_) {
-        auto* result = event->FindDictByDottedPath("result.result.value");
-        if (overflow_) { std::move(pending_).Run(Error("XHS_RESPONSE_TOO_LARGE")); return; }
-        auto response = result ? std::move(*result) : base::DictValue().Set("state","waiting");
-        const auto* state = response.FindString("state");
-        if (state && *state == "hover" && response.FindDouble("x") && response.FindDouble("y")) {
-          Send("Input.dispatchMouseEvent",base::DictValue().Set("type","mouseMoved")
-              .Set("x",*response.FindDouble("x")).Set("y",*response.FindDouble("y")));
+  void OnRead(base::Value result) {
+    auto* dict = result.GetIfDict();
+    if (dict) {
+      overflow_ = dict->FindBoolByDottedPath("batch.overflow").value_or(false);
+      if (const auto* events = dict->FindListByDottedPath("batch.events")) {
+        for (const auto& entry : *events) {
+          if (!entry.is_dict())
+            continue;
+          auto request = Describe(entry.GetDict());
+          if (request) {
+            request->status = entry.GetDict().FindInt("status").value_or(0);
+            Record(std::move(*request), entry.GetDict());
+          }
         }
-        if (response.FindBool("wheel").value_or(false) && response.FindDouble("x") && response.FindDouble("y")) {
-          Send("Input.dispatchMouseEvent",base::DictValue().Set("type","mouseWheel")
-              .Set("x",*response.FindDouble("x")).Set("y",*response.FindDouble("y"))
-              .Set("deltaX",0).Set("deltaY",900));
-        }
-        response.Set("ok",true);
-        response.Set("containerId",container_);
-        response.Set("events",std::exchange(events_,base::ListValue()));
-        std::move(pending_).Run(std::move(response));
-      } else {
-        auto item = responses_.extract(*id);
-        if (!item.empty()) Record(std::move(item.mapped()), *event);
       }
+    }
+    if (overflow_) {
+      std::move(pending_).Run(Error("XHS_RESPONSE_TOO_LARGE"));
       return;
     }
-    const auto* method = event->FindString("method");
-    const auto* id = event->FindStringByDottedPath("params.requestId");
-    if (!method || !id) return;
-    if (*method == "Network.requestWillBeSent") {
-      requests_.erase(*id);
-      auto request = Describe(*event);
-      if (request && requests_.size() < 8) requests_.emplace(*id,std::move(*request));
-    } else if (*method == "Network.responseReceived") {
-      const auto request = requests_.find(*id);
-      if (request == requests_.end()) return;
-      const auto* address = event->FindStringByDottedPath("params.response.url");
-      if (!address || request->second.url != GURL(*address)) { requests_.erase(request); return; }
-      request->second.status = event->FindIntByDottedPath("params.response.status").value_or(0);
-    } else if (*method == "Network.loadingFailed") {
-      auto item = requests_.extract(*id);
-      if (!item.empty()) Record(std::move(item.mapped()),base::DictValue());
-    } else if (*method == "Network.loadingFinished") {
-      auto item = requests_.extract(*id);
-      if (item.empty()) return;
-      responses_.emplace(sequence_ + 1,std::move(item.mapped()));
-      Send("Network.getResponseBody",base::DictValue().Set("requestId",*id));
-    }
+    auto* value = dict ? dict->FindDict("value") : nullptr;
+    auto response = value ? std::move(*value) : base::DictValue().Set("state","waiting");
+    response.Set("ok",true);
+    response.Set("containerId",container_);
+    response.Set("events",std::exchange(events_,base::ListValue()));
+    std::move(pending_).Run(std::move(response));
   }
 
   const std::string container_;
@@ -294,15 +242,12 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
   const std::string keyword_;
   const std::string note_id_;
   std::unique_ptr<content::WebContents> page_;
-  scoped_refptr<content::DevToolsAgentHost> host_;
-  std::map<std::string,Request> requests_;
-  std::map<int,Request> responses_;
+  std::unique_ptr<NativeRead> reader_;
   base::ListValue events_;
   base::OneShotTimer expiry_;
   Reply pending_;
-  int sequence_ = 0;
-  int evaluation_ = 0;
   bool overflow_ = false;
+  base::WeakPtrFactory<XhsResearchSessionImpl> weak_{this};
 };
 
 }  // namespace

@@ -410,6 +410,7 @@ class NativeSessionService final : public ProfileObserver {
       metadata.Set("sycmItemTableReportProtocol", 1);
       metadata.Set("xhsPageSearchProtocol", 1);
       metadata.Set("xhsNoteReadProtocol", 1);
+      metadata.Set("nativeReadProtocol", 1);
       metadata.Set("alibaba1688OfferProtocol", 1);
       metadata.Set("xhsResearchProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
@@ -634,7 +635,13 @@ class NativeSessionService final : public ProfileObserver {
     }
     const bool xhs_note_read = method && *method == "xhs.note.get";
     const bool alibaba_offer_read = method && *method == "1688.offer.get";
-    const bool background_page = taobao_search || qianniu_products || xhs_note_read ||
+    const bool item_media = method && *method == "taobao.item.media";
+    const bool pdd = method && *method == "pinduoduo.overview";
+    if (pdd) {
+      request.Set("url", "https://mms.pinduoduo.com/sycm/goods_effect");
+      method = request.FindString("method");
+    }
+    const bool background_page = item_media || pdd || taobao_search || qianniu_products || xhs_note_read ||
         alibaba_offer_read ||
         (method && (*method == "page.read" || *method == "media.download"));
     if (background_page) {
@@ -756,6 +763,31 @@ class NativeSessionService final : public ProfileObserver {
         return;
       }
       std::string settings = "{}";
+      if (pdd) {
+        const auto* shop = profile_->GetPrefs()->GetDict(containers::prefs::kShopContainers).FindDict(*container_id);
+        const auto* platform = shop ? shop->FindString("platform") : nullptr;
+        const auto* start = request.FindString("startDate");
+        const auto* end = request.FindString("endDate");
+        const auto* period = request.FindString("mode");
+        if (!platform || *platform != "pinduoduo" || !start || !end || !period ||
+            start->size()!=10 || end->size()!=10 || *start>*end ||
+            start->find_first_not_of("0123456789-")!=std::string::npos ||
+            end->find_first_not_of("0123456789-")!=std::string::npos ||
+            (*period!="realtime" && *period!="daily" && *period!="hourly")) {
+          Fail(id,"INVALID_ARGUMENT");
+          return;
+        }
+        settings = base::WriteJson(base::DictValue().Set("startDate",*start)
+            .Set("endDate",*end).Set("mode",*period)).value_or("{}");
+      }
+      if (item_media) {
+        const auto* title = request.FindString("searchTitle");
+        if (GetTaobaoProductId(url).empty() || (title && title->size()>720)) {
+          Fail(id,"INVALID_ARGUMENT");
+          return;
+        }
+        settings = title ? *title : "";
+      }
       if (qianniu_products) {
         const int max_pages = request.FindInt("maxPages").value_or(0);
         if (max_pages < 1 || max_pages > 40) {
@@ -786,7 +818,9 @@ class NativeSessionService final : public ProfileObserver {
         settings = std::move(*serialized);
       }
       const PageRead::Mode mode =
-          qianniu_raw ? PageRead::Mode::kQianniuProductsRaw
+          item_media ? PageRead::Mode::kItemMedia
+          : pdd ? PageRead::Mode::kPddOverview
+          : qianniu_raw ? PageRead::Mode::kQianniuProductsRaw
           : qianniu_products ? PageRead::Mode::kQianniuProducts
           : taobao_search  ? PageRead::Mode::kTaobaoSearch
           : xhs_note_read ? PageRead::Mode::kXhsNote
@@ -869,6 +903,8 @@ class NativeSessionService final : public ProfileObserver {
   }
 
   void PageFinished(std::string id, base::DictValue result) {
+    if (auto* product = result.Find("productRead"))
+      Redact(*product);
     if (auto* offer = result.Find("offer"))
       Redact(*offer);
     if (auto* certificate = result.Find("certificate"))
