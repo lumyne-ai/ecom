@@ -410,6 +410,7 @@ class NativeSessionService final : public ProfileObserver {
       metadata.Set("sycmItemTableReportProtocol", 1);
       metadata.Set("xhsPageSearchProtocol", 1);
       metadata.Set("xhsNoteReadProtocol", 1);
+      metadata.Set("alibaba1688OfferProtocol", 1);
       metadata.Set("xhsResearchProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
       metadata.Set("qianniuProductsProtocol", 1);
@@ -554,6 +555,17 @@ class NativeSessionService final : public ProfileObserver {
     response.Set("instanceId", instance_);
     response.Set("operationId", id);
     auto text = base::WriteJson(response);
+    if (response.contains("offer") &&
+        (!text || text->size() > 2 * 1024 * 1024)) {
+      text = base::WriteJson(base::DictValue()
+          .Set("schemaVersion", 1)
+          .Set("instanceId", instance_)
+          .Set("operationId", id)
+          .Set("ok", false)
+          .Set("error", base::DictValue()
+              .Set("code", "1688_OFFER_RESPONSE_TOO_LARGE")
+              .Set("executed", true)));
+    }
     if (response.FindBool("qianniuRaw").value_or(false) &&
         (!text || text->size() > QianniuProductsResponse::kMaxResponseBytes)) {
       text = base::WriteJson(base::DictValue()
@@ -621,7 +633,9 @@ class NativeSessionService final : public ProfileObserver {
       method = request.FindString("method");
     }
     const bool xhs_note_read = method && *method == "xhs.note.get";
+    const bool alibaba_offer_read = method && *method == "1688.offer.get";
     const bool background_page = taobao_search || qianniu_products || xhs_note_read ||
+        alibaba_offer_read ||
         (method && (*method == "page.read" || *method == "media.download"));
     if (background_page) {
       const auto* url = request.FindString("url");
@@ -720,6 +734,23 @@ class NativeSessionService final : public ProfileObserver {
           return;
         }
       }
+      if (alibaba_offer_read) {
+        if (Alibaba1688OfferId(url).empty() || url.has_ref()) {
+          Fail(id, "INVALID_ARGUMENT");
+          return;
+        }
+        const auto* shop = profile_->GetPrefs()
+                               ->GetDict(containers::prefs::kShopContainers)
+                               .FindDict(*container_id);
+        const auto* platform = shop ? shop->FindString("platform") : nullptr;
+        const auto* home = shop ? shop->FindString("homeUrl") : nullptr;
+        if (!platform || *platform != "custom" || !home ||
+            url::Origin::Create(GURL(*home)) !=
+                url::Origin::Create(GURL("https://www.1688.com/"))) {
+          Fail(id, "1688_CONTAINER_REQUIRED");
+          return;
+        }
+      }
       if (pages_.size() >= 2) {
         Fail(id, "BUSY");
         return;
@@ -759,6 +790,7 @@ class NativeSessionService final : public ProfileObserver {
           : qianniu_products ? PageRead::Mode::kQianniuProducts
           : taobao_search  ? PageRead::Mode::kTaobaoSearch
           : xhs_note_read ? PageRead::Mode::kXhsNote
+          : alibaba_offer_read ? PageRead::Mode::kAlibaba1688Offer
           : *method == "media.download" ? PageRead::Mode::kDownload
                                         : PageRead::Mode::kRead;
       auto operation = std::make_unique<PageRead>(
@@ -837,6 +869,10 @@ class NativeSessionService final : public ProfileObserver {
   }
 
   void PageFinished(std::string id, base::DictValue result) {
+    if (auto* offer = result.Find("offer"))
+      Redact(*offer);
+    if (auto* certificate = result.Find("certificate"))
+      Redact(*certificate);
     bool qianniu_raw = false;
     if (auto* pages = result.FindList("pages")) {
       for (auto& page : *pages) {

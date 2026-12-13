@@ -8,7 +8,7 @@
   "commandContracts": {
     "1688 media": {
       "description": "Write one JSON report of 1688 offer media URLs, SKU prices, attributes, certificates and packaging",
-      "usage": "ecom-cli 1688 media <OFFER_ID|DETAIL_URL> [--out NEW.json] [--json]",
+      "usage": "ecom-cli 1688 media <OFFER_ID|DETAIL_URL> [--container ID] [--out NEW.json] [--json]",
       "options": {
         "--target": {
           "type": "string",
@@ -22,6 +22,12 @@
           "type": "string",
           "description": "Alternative HTTPS detail.1688.com offer URL"
         },
+        "--container": {
+          "type": "string",
+          "description": "1688 account name or stable ID. A sole 1688 account is selected when omitted."
+        },
+        "--profile": {"type":"string"},
+        "--instance": {"type":"string"},
         "--out": {
           "type": "string",
           "description": "New private JSON report path, defaults to 1688-<OFFER_ID>.json in the working directory"
@@ -31,11 +37,11 @@
         }
       },
       "requires": {
-        "transport": "existing ecommerce Google Chrome CDP at http://127.0.0.1:9223",
-        "verifiedPlatform": "macOS"
+        "transport": "native Ecom mailbox and hidden container page",
+        "alibaba1688OfferProtocol": 1
       },
       "sideEffects": "local-write",
-      "authorization": "Read one exact 1688 offer in a temporary background tab, close that tab, and write a new private JSON report",
+      "authorization": "Read one exact 1688 offer in the selected Ecom account's hidden page and write a new private JSON report",
       "output": {
         "status": "completed or partial capture",
         "output": "One JSON file. Report fields include mainImages, galleryImages, mainVideos, price, skus, attributes, certificates, packaging and descriptionImages",

@@ -1,10 +1,10 @@
 # 1688 商品详情
 
-输入数字商品 ID，或商品详情页链接 `https://detail.1688.com/offer/ID.html`。使用已运行的电商 Chrome（`127.0.0.1:9223`）及其中的 1688 会话。CLI 在后台打开精确商品页，观察该次加载的页面数据和资质响应，读取后关闭本次标签。
+输入数字商品 ID，或商品详情页链接 `https://detail.1688.com/offer/ID.html`。使用支持 1688 原生取数的 Ecom 和其中已登录的 1688 账号。仅有一个 1688 账号时自动选用，有多个时通过 `--container` 指定。Ecom 在该账号的隐藏页面加载商品，读取详情及资质响应后销毁页面。
 
 ```text
 ecom-cli 1688 media <商品ID或详情链接> --json
-ecom-cli 1688 media <商品ID或详情链接> --out <新JSON文件> --json
+ecom-cli 1688 media <商品ID或详情链接> --container <Ecom账号> --out <新JSON文件> --json
 ```
 
 默认在当前目录生成 `1688-<商品ID>.json`，命令回执包含实际文件路径及覆盖状态。图片、视频和证书附件以链接写入报告。报告按来源保留顺序与同一素材的多处关联。
@@ -21,4 +21,4 @@ ecom-cli 1688 media <商品ID或详情链接> --out <新JSON文件> --json
 ## 结果与恢复
 
 - `coverage` 逐类提供计数和状态。`captured` 表示取得该类信息，`absent` 表示页面明确为空或未展示可选模块，`partial` 或 `unavailable` 表示存在缺项、接口失败或来源没有准备好。
-- 发生登录、访问验证、商品跳转或商品不可用时，CLI 返回结构化原因。请在电商 Chrome 内处理平台提示，再按同一商品 ID 调用。
+- 发生登录、访问验证、商品跳转或商品不可用时，CLI 返回结构化原因。请在同一个 Ecom 账号内处理平台提示，再按同一商品 ID 调用。`BROWSER_UPGRADE_REQUIRED` 表示当前 Ecom 版本尚未提供原生取数能力。

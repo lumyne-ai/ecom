@@ -30,7 +30,7 @@ When explicitly asked to use CDP, target the Ecom Dev profile started in CDP mod
 
 ## 1688 offer details
 
-Use `1688 media <OFFER_ID|DETAIL_URL> --json` to write one 1688 offer JSON report using the ecommerce Chrome on loopback port 9223. The report includes gallery links, SKU names, prices and image links, attributes, optional certificates and packaging, and description image links. Use `--out NEW.json` to choose the file path. Check capture coverage and have the user handle any platform login or verification in the selected Chrome. See [1688 offer details](references/topics/1688-offer-media.md) for the source fields and price interpretation.
+Use `1688 media <OFFER_ID|DETAIL_URL> --json` with an Ecom browser supporting native 1688 offer reading. The command uses the sole 1688 account or the account selected by `--container`. It reads the offer in a hidden page in that account and writes one JSON report with galleries, SKU names, prices and image links, attributes, optional certificates and packaging, and description image links. Use `--out NEW.json` to choose the file path. Handle login or verification in the selected Ecom account. See [1688 offer details](references/topics/1688-offer-media.md) for field sources and coverage.
 
 ## Taobao buyer pages
 

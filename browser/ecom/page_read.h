@@ -13,6 +13,7 @@
 #include "base/task/thread_pool.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
+#include "brave/browser/ecom/alibaba1688_offer_capture.h"
 #include "brave/browser/ecom/memory_actions.h"
 #include "brave/browser/ecom/qianniu_products_page.h"
 #include "brave/browser/ecom/qianniu_products_response.h"
@@ -52,14 +53,15 @@ class PageRead {
  public:
   using Reply = base::OnceCallback<void(base::DictValue)>;
   enum class Mode { kRead, kDownload, kTaobaoSearch, kQianniuProducts,
-                    kQianniuProductsRaw, kXhsNote };
+                    kQianniuProductsRaw, kXhsNote, kAlibaba1688Offer };
 
   PageRead(std::string container, GURL url, Mode mode, Reply reply,
            std::string settings = "{}");
   ~PageRead();
 
   void Start(Profile* profile) {
-    if (IsQianniuRead() || mode_ == Mode::kXhsNote) {
+    if (IsQianniuRead() || mode_ == Mode::kXhsNote ||
+        mode_ == Mode::kAlibaba1688Offer) {
       const auto partition = content::StoragePartitionConfig::Create(
           profile, containers::kContainersStoragePartitionDomain, container_,
           false);
@@ -76,6 +78,14 @@ class PageRead {
       }
       page_ = hidden_page_->GetWeakPtr();
       page_->SetAudioMuted(true);
+      if (mode_ == Mode::kAlibaba1688Offer) {
+        alibaba_capture_ = std::make_unique<Alibaba1688OfferCapture>(
+            Alibaba1688OfferId(url_));
+        if (!alibaba_capture_->Start(page_.get())) {
+          Fail("1688_CAPTURE_UNAVAILABLE");
+          return;
+        }
+      }
       if (mode_ == Mode::kQianniuProductsRaw) {
         const auto settings =
             base::JSONReader::ReadDict(settings_, base::JSON_PARSE_RFC);
@@ -92,7 +102,7 @@ class PageRead {
       page_->GetController().LoadURLWithParams(
           content::NavigationController::LoadURLParams(url_));
       timer_.Start(FROM_HERE,
-                   mode_ == Mode::kXhsNote ? base::Seconds(24) : base::Minutes(4),
+                   IsQianniuRead() ? base::Minutes(4) : base::Seconds(24),
                    base::BindOnce(&PageRead::TimedOut, weak_.GetWeakPtr()));
       Poll();
       return;
@@ -147,6 +157,10 @@ class PageRead {
     if (mode_ == Mode::kXhsNote) {
       return XhsNoteId(current) == XhsNoteId(url_);
     }
+    if (mode_ == Mode::kAlibaba1688Offer) {
+      const std::string id = Alibaba1688OfferId(current);
+      return !id.empty() && id == Alibaba1688OfferId(url_);
+    }
     return current.DeprecatedGetOriginAsURL() == url_.DeprecatedGetOriginAsURL() &&
            current.path() == url_.path() &&
            (IsQianniuRead() || current.query() == url_.query());
@@ -155,6 +169,10 @@ class PageRead {
   void Poll() {
     if (!page_) {
       Fail("PAGE_CLOSED");
+      return;
+    }
+    if (mode_ == Mode::kAlibaba1688Offer) {
+      PollAlibaba1688();
       return;
     }
     if (IsQianniuRead()) {
@@ -265,6 +283,67 @@ class PageRead {
   void Wait() {
     poll_.Start(FROM_HERE, base::Milliseconds(400),
                 base::BindOnce(&PageRead::Poll, weak_.GetWeakPtr()));
+  }
+
+  void PollAlibaba1688() {
+    const GURL& current = page_->GetLastCommittedURL();
+    if (!current.SchemeIs("https")) {
+      Wait();
+      return;
+    }
+    if (current.host() == "login.taobao.com" ||
+        current.host() == "passport.1688.com" ||
+        current.host() == "login.1688.com") {
+      Fail("1688_LOGIN_REQUIRED");
+      return;
+    }
+    if (!SameTarget()) {
+      Fail("1688_OFFER_REDIRECTED");
+      return;
+    }
+    if (!page_->GetPrimaryMainFrame()->IsRenderFrameLive() ||
+        !alibaba_capture_->Evaluate(base::BindOnce(
+            &PageRead::OnAlibaba1688, weak_.GetWeakPtr()))) {
+      Wait();
+    }
+  }
+
+  void OnAlibaba1688(base::DictValue state) {
+    if (!SameTarget() || state.empty()) {
+      Wait();
+      return;
+    }
+    if (const auto* issue = state.FindString("issue")) {
+      Fail(*issue == "restricted" ? "1688_ACCESS_RESTRICTED"
+           : *issue == "unavailable" ? "1688_OFFER_UNAVAILABLE"
+           : *issue == "mismatch" ? "1688_OFFER_ID_MISMATCH"
+           : *issue == "login" ? "1688_LOGIN_REQUIRED"
+                               : "1688_OFFER_REDIRECTED");
+      return;
+    }
+    const bool ready = state.contains("description") &&
+                       state.FindBool("videoReady").value_or(false);
+    state.Remove("videoReady");
+    alibaba_state_ = std::move(state);
+    if (alibaba_first_ready_.is_null())
+      alibaba_first_ready_ = base::TimeTicks::Now();
+    if (ready && (alibaba_capture_->certificate_ready() ||
+                  (!alibaba_capture_->certificate_pending() &&
+                   base::TimeTicks::Now() - alibaba_first_ready_ >=
+                       base::Seconds(5)))) {
+      FinishAlibaba1688();
+      return;
+    }
+    Wait();
+  }
+
+  void FinishAlibaba1688() {
+    Finish(base::DictValue()
+               .Set("ok", true)
+               .Set("itemId", Alibaba1688OfferId(url_))
+               .Set("visibleTabsCreated", false)
+               .Set("offer", std::move(*alibaba_state_))
+               .Set("certificate", alibaba_capture_->TakeCertificate()));
   }
 
   void OnRead(base::Value result) {
@@ -495,6 +574,13 @@ class PageRead {
   }
 
   void TimedOut() {
+    if (mode_ == Mode::kAlibaba1688Offer) {
+      if (SameTarget() && alibaba_state_)
+        FinishAlibaba1688();
+      else
+        Fail("1688_OFFER_STATE_UNAVAILABLE");
+      return;
+    }
     if (mode_ == Mode::kXhsNote) {
       Fail(SameTarget() ? "XHS_NOTE_NOT_READY" : "XHS_NOTE_TARGET_UNAVAILABLE");
       return;
@@ -525,6 +611,7 @@ class PageRead {
     poll_.Stop();
     bool close_requested = false;
     qianniu_response_.reset();
+    alibaba_capture_.reset();
     if (hidden_page_) {
       hidden_page_.reset();
       close_requested = true;
@@ -559,6 +646,9 @@ class PageRead {
   base::WeakPtr<content::WebContents> page_;
   std::unique_ptr<content::WebContents> hidden_page_;
   std::unique_ptr<QianniuProductsResponse> qianniu_response_;
+  std::unique_ptr<Alibaba1688OfferCapture> alibaba_capture_;
+  std::optional<base::DictValue> alibaba_state_;
+  base::TimeTicks alibaba_first_ready_;
   std::optional<base::DictValue> qianniu_result_;
   base::ScopedClosureRunner protection_;
   base::OneShotTimer timer_;

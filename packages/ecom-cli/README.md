@@ -32,7 +32,7 @@ Container names may identify accounts. Use a trusted Agent and share results int
 
 ## 1688 商品详情
 
-在已运行的电商 Chrome 中准备好 1688 会话，然后向当前 Agent 发送：
+在 Ecom 中准备好 1688 账号会话，然后向当前 Agent 发送：
 
 > 用 Ecom CLI 获取这个 1688 商品的详情并保存为 JSON，商品链接或 ID 是……。
 

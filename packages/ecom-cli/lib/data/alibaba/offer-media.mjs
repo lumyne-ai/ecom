@@ -1,14 +1,10 @@
-import {randomUUID} from 'node:crypto';
 import path from 'node:path';
-import {setTimeout as pause} from 'node:timers/promises';
-import {withCdpTarget} from '../../browser/cdp.mjs';
+import {callMailbox, discover, instanceOf, resolveContainer} from '../../browser/session.mjs';
 import {exists, fail, writeNew} from '../../common.mjs';
 
-const chrome = 'http://127.0.0.1:9223';
 const offerOrigin = 'https://detail.1688.com';
 const offerPath = /^\/offer\/(\d{1,30})\.html$/;
 const offerIdPattern = /^\d{1,30}$/;
-const certificatePath = '/h5/mtop.1688.mmga.offerdetail.service/1.0/';
 
 function offerUrl(value) {
   try {
@@ -47,111 +43,6 @@ export function offerAssetUrl(value) {
   } catch {
     return null;
   }
-}
-
-// Runs in the bound offer document and extracts the requested product modules.
-export function readOfferMediaPage(itemId) {
-  const isOffer = location.origin === 'https://detail.1688.com' && location.pathname === '/offer/' + itemId + '.html';
-  if (/^(login|passport)([.-]|$)/i.test(location.hostname)) return {issue:'login'};
-  if (document.querySelector('#baxia-punish, #nc_1_n1z') ||
-      /访问过于频繁|访问异常|请进行安全验证|拖动滑块|验证后继续/.test(document.body?.innerText?.slice(0, 1600) ?? ''))
-    return {issue:'restricted'};
-  if (!isOffer) return /^https?:/.test(location.protocol) ? {issue:'redirected'} : null;
-  const data = window.context?.result?.data;
-  const gallery = data?.gallery?.fields;
-  if (!gallery) {
-    if (/商品已下架|该商品不存在|该商品已删除/.test(document.body?.innerText?.slice(0, 1600) ?? ''))
-      return {issue:'unavailable'};
-    return null;
-  }
-  const root = data.Root?.fields?.dataJson;
-  if (String(gallery.offerId ?? root?.offerBaseInfo?.offerId) !== itemId ||
-      (root?.offerBaseInfo?.offerId != null && String(root.offerBaseInfo.offerId) !== itemId))
-    return {issue:'mismatch'};
-  const fields = data.description?.fields;
-  const descriptionUrl = fields?.detailUrl;
-  const content = window.offer_details?.content;
-  let description;
-  if (descriptionUrl && typeof content === 'string' && content.length <= 4 * 1024 * 1024) {
-    const template = document.createElement('template');
-    template.innerHTML = content;
-    const url = (node, names) => names.map(name => node.getAttribute(name)).find(value => value?.trim() && !value.startsWith('data:'));
-    const image = (node, names) => url(node, names) ?? node.getAttribute('srcset')?.trim().split(/\s+/)[0];
-    description = [];
-    for (const node of template.content.querySelectorAll('img, picture > source, video, iframe, embed, object, [style]')) {
-      const tag = node.localName;
-      if (tag === 'img' || tag === 'source') {
-        const source = image(node, ['data-original','data-lazy-src','data-ks-lazyload','data-src','src']);
-        if (source) description.push({kind:'image', url:source});
-      } else if (tag === 'video') {
-        const poster = url(node, ['poster','data-poster']);
-        if (poster) description.push({kind:'image', role:'video-poster', url:poster});
-        const sources = [node, ...node.querySelectorAll('source')].map(source => url(source, ['data-src','src'])).filter(Boolean);
-        for (const source of sources) description.push({kind:'video', url:source});
-        if (!sources.length) description.push({kind:'video', url:null});
-      } else if (['iframe','embed','object'].includes(tag)) {
-        const source = url(node, ['data-src','src','data']);
-        if (source) description.push({kind:'embed', url:source});
-      }
-      for (const match of (node.getAttribute('style') ?? '').matchAll(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi)) {
-        description.push({kind:'image', role:'background', url:match[2].trim()});
-      }
-    }
-  } else if (fields && descriptionUrl === '') {
-    description = [];
-  }
-  const skuModel = root?.skuModel;
-  const props = skuModel?.skuProps;
-  const skuOptions = Array.isArray(props) ? props.map(property => ({
-    propertyId: property.fid == null ? null : String(property.fid),
-    property: property.prop,
-    values: Array.isArray(property.value) ? property.value.map(value => ({name:value.name, imageUrl:value.imageUrl})) : null,
-  })) : null;
-  const decode = document.createElement('textarea');
-  const decodeText = value => {
-    decode.innerHTML = value;
-    return decode.value;
-  };
-  const skuMap = skuModel?.skuInfoMap;
-  const skuInfo = skuMap && typeof skuMap === 'object' ? Object.entries(skuMap).map(([key, sku]) => {
-    const specAttrs = typeof sku.specAttrs === 'string' ? sku.specAttrs : key;
-    return {...sku, specAttrs, optionNames:specAttrs.split(/&gt;|>/).map(decodeText)};
-  }) : null;
-  const price = data.mainPrice?.fields;
-  const warning = data.productWarning?.fields;
-  const packaging = data.productPackInfo?.fields;
-  const packTable = document.querySelector('#productPackInfo .collapse-body table');
-  const videoFields = ['url','videoUrl','playUrl','videoPlayUrl','mp4Url','videoSrc','sourceUrl','src','definitionUrl',
-    'videoId','state','poster','posterUrl','cover','coverUrl','videoCover','videoCoverUrl','videoThumbnailURL','thumbnailUrl','picUrl'];
-  const pickVideo = video => typeof video === 'string' ? {url:video} : video && typeof video === 'object'
-    ? Object.fromEntries(videoFields.filter(key => ['string','number'].includes(typeof video[key])).map(key => [key,video[key]]))
-    : null;
-  const galleryVideos = [gallery.video, ...(Array.isArray(gallery.videos) ? gallery.videos : [])]
-    .flat().map(pickVideo).filter(Boolean);
-  for (const video of document.querySelectorAll('[data-module="od_picture_gallery"] video')) {
-    for (const source of [video.currentSrc || video.getAttribute('src'), ...[...video.querySelectorAll('source[src]')].map(node => node.src)]) {
-      if (source && !source.startsWith('blob:')) galleryVideos.push({url:source, poster:video.poster});
-    }
-  }
-  return {
-    title: gallery.subject ?? data.productTitle?.fields?.title,
-    mainImages: gallery.mainImage,
-    galleryImages: gallery.offerImgList ?? root?.images?.map(image => image.fullPathImageURI),
-    galleryVideos,
-    videoAbsent: gallery.video === null || (String(gallery.video?.videoId) === '0' && Number(gallery.video?.state) === 0),
-    skuOptions, skuInfo,
-    skuAbsent: root?.isSkuOffer === false || root?.offerSign?.isSkuOffer === false,
-    prices:price ? {
-      priceModel:price.priceModel,
-      finalPriceModel:price.finalPriceModel,
-      skuPriceScale:skuModel?.skuPriceScale,
-    } : null,
-    attributes:data.productAttributes?.fields?.data,
-    officialDocuments:warning?.officialDocInfos,
-    packaging:packTable || packaging?.pieceWeightScale || packaging?.unitWeight > 0 ? packaging : null,
-    descriptionUrl,
-    description,
-  };
 }
 
 function coverage(records, sourceCount, absent = false) {
@@ -248,134 +139,61 @@ export function normalizeOfferMedia(state, certificate) {
   };
 }
 
-const issues = {
-  login:['1688_LOGIN_REQUIRED', 'Sign in to 1688 in the ecommerce Chrome and retry'],
-  restricted:['1688_ACCESS_RESTRICTED', 'Handle the 1688 verification or rate limit in the ecommerce Chrome before retrying'],
-  redirected:['1688_OFFER_REDIRECTED', 'The browser left the requested 1688 offer'],
-  unavailable:['1688_OFFER_UNAVAILABLE', 'The requested 1688 offer is unavailable'],
-  mismatch:['1688_OFFER_ID_MISMATCH', 'The page data belongs to a different 1688 offer'],
-};
-
-export function matchesCertificateRequest({url:href, method}, itemId) {
+const is1688Container = container => {
+  if (container.platform !== 'custom') return false;
   try {
-    const url = new URL(href);
-    if (method !== 'GET' || url.origin !== 'https://h5api.m.1688.com' || url.pathname !== certificatePath) return false;
-    let query = JSON.parse(url.searchParams.get('data')).mmgaRequest;
-    if (typeof query === 'string') query = JSON.parse(query);
-    return query.serviceName === 'pcOfferCertificateService' && String(query.offerId) === itemId;
+    const home = new URL(container.homeUrl);
+    return home.origin === 'https://www.1688.com' && !home.username && !home.password;
   } catch {
     return false;
   }
-}
+};
 
-export function parseCertificateResponse(body, itemId) {
-  const text = body.trim();
-  const payload = JSON.parse(text.match(/^[\w.$]+\s*\(([\s\S]*)\)\s*;?$/)?.[1] ?? text);
-  if (!Array.isArray(payload.ret) || !payload.ret.some(value => String(value).startsWith('SUCCESS')) || !payload.data)
-    throw fail('1688_CERTIFICATES_UNAVAILABLE', '1688 did not return a successful certificate response');
-  if (payload.data.offerId != null && String(payload.data.offerId) !== itemId)
-    throw fail('1688_OFFER_ID_MISMATCH', 'The certificate response belongs to a different offer');
-  return payload.data;
-}
-
-async function capture(targetId, {itemId,url}) {
-  const certificateRequests = new Set();
-  let certificate;
-  const onEvent = ({method, params}, request) => {
-    if (method === 'Network.requestWillBeSent' && matchesCertificateRequest(params.request, itemId)) {
-      certificateRequests.add(params.requestId);
-      certificate ??= {error:'1688_CERTIFICATES_PENDING'};
-    } else if (method === 'Network.loadingFailed' && certificateRequests.delete(params.requestId)) {
-      if (!certificate?.data) certificate = {error:'1688_CERTIFICATES_REQUEST_FAILED'};
-    } else if (method === 'Network.loadingFinished' && certificateRequests.delete(params.requestId)) {
-      request('Network.getResponseBody', {requestId:params.requestId}).then(({body,base64Encoded}) => {
-        if (body.length > 4 * 1024 * 1024) throw fail('1688_CERTIFICATES_TOO_LARGE','Certificate response exceeds the capture limit');
-        const data = parseCertificateResponse(base64Encoded ? Buffer.from(body,'base64').toString('utf8') : body, itemId);
-        certificate = {data};
-      }).catch(error => {
-        if (!certificate?.data) certificate = {error:error.code ?? '1688_CERTIFICATES_INVALID_RESPONSE'};
-      });
-    }
+async function readEcomOffer(offer, options, deps) {
+  const connect = deps.discover ?? discover;
+  const call = deps.call ?? callMailbox;
+  const connection = connect(options);
+  if (connection.endpoint.alibaba1688OfferProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native 1688 offer reading support');
+  const {shops} = await call(connection, {method:'shops.list'});
+  if (!Array.isArray(shops))
+    throw fail('PROTOCOL_MISMATCH', 'Ecom did not return account metadata');
+  const candidates = shops.filter(is1688Container);
+  if (!options.container && candidates.length !== 1)
+    throw fail(candidates.length ? 'CONTAINER_AMBIGUOUS' : '1688_CONTAINER_REQUIRED',
+      'Select an existing 1688 account with --container');
+  const selected = options.container ? resolveContainer(shops, options.container) : candidates[0];
+  if (!is1688Container(selected))
+    throw fail('1688_CONTAINER_REQUIRED', 'Select an Ecom 1688 account with a www.1688.com homepage');
+  const receipt = await call(connection, {
+    method:'1688.offer.get', containerId:selected.id, url:offer.url.href,
+  }, 30000);
+  if (receipt.containerId !== selected.id || receipt.itemId !== offer.itemId ||
+      receipt.visibleTabsCreated !== false || receipt.closeRequested !== true ||
+      !receipt.offer || typeof receipt.offer !== 'object' || Array.isArray(receipt.offer))
+    throw fail('PROTOCOL_MISMATCH', 'Ecom did not confirm the requested offer in its hidden container page',
+      {operationId:receipt.operationId,executed:true});
+  return {
+    operationId:receipt.operationId, instance:instanceOf(connection),
+    container:{id:selected.id,name:selected.name},
+    media:normalizeOfferMedia(receipt.offer, receipt.certificate),
   };
-  return withCdpTarget(chrome.replace('http:', 'ws:') + '/devtools/page/' + targetId, onEvent, async request => {
-    await request('Network.enable', {maxTotalBufferSize:8 * 1024 * 1024,maxResourceBufferSize:4 * 1024 * 1024});
-    const navigation = await request('Page.navigate', {url:url.href});
-    if (navigation.errorText) throw fail('1688_NAVIGATION_FAILED', 'The ecommerce Chrome could not open the 1688 offer');
-    const expression = '(' + readOfferMediaPage.toString() + ')(' + JSON.stringify(itemId) + ')';
-    const deadline = Date.now() + 18000;
-    let certificateDeadline;
-    let latest;
-    do {
-      const response = await request('Runtime.evaluate', {expression,returnByValue:true});
-      const state = response.result?.value;
-      if (state?.issue) throw fail(...issues[state.issue]);
-      if (state) {
-        latest = state;
-        certificateDeadline ??= Date.now() + 5000;
-        if (state.description !== undefined) {
-          const report = normalizeOfferMedia(state, certificate);
-          if (['captured','absent'].includes(report.coverage.mainVideos.status) &&
-              (certificate?.data || Date.now() >= certificateDeadline && !certificateRequests.size)) return report;
-        }
-      }
-      await pause(400);
-    } while (Date.now() < deadline);
-    return latest ? normalizeOfferMedia(latest, certificate) : null;
-  });
 }
 
-async function connectChrome() {
-  try {
-    const response = await fetch(chrome + '/json/version', {redirect:'error',signal:AbortSignal.timeout(3000)});
-    if (!response.ok) throw new Error();
-    const info = await response.json();
-    if (!/^ws:\/\/127\.0\.0\.1:9223\/devtools\/browser\/[\da-f-]+$/i.test(info.webSocketDebuggerUrl) ||
-        !/^Chrome\//.test(info.Browser)) throw new Error();
-    return info.webSocketDebuggerUrl;
-  } catch {
-    throw fail('ECOMMERCE_CHROME_UNAVAILABLE', 'Start the ecommerce Chrome on loopback port 9223');
-  }
-}
-
-async function readChromeOffer(offer) {
-  const endpoint = await connectChrome();
-  return withCdpTarget(endpoint, () => {}, async request => {
-    const {targetId} = await request('Target.createTarget', {url:'about:blank',background:true});
-    let media;
-    try {
-      media = await capture(targetId, offer);
-    } finally {
-      try {
-        await request('Target.closeTarget', {targetId});
-      } catch {
-        // The browser or user may already have closed the target.
-      }
-      const deadline = Date.now() + 3000;
-      let closed;
-      do {
-        const {targetInfos:remaining} = await request('Target.getTargets');
-        closed = remaining.every(target => target.targetId !== targetId);
-        if (!closed) await pause(100);
-      } while (!closed && Date.now() < deadline);
-      if (!closed) throw fail('1688_TAB_CLOSE_UNCONFIRMED', 'Check the temporary background offer tab before retrying', {executed:true});
-    }
-    if (!media) throw fail('1688_OFFER_STATE_UNAVAILABLE', 'The 1688 offer did not expose recognizable product media');
-    return {media, source:'background-tab', cleanup:'closed'};
-  });
-}
-
-export async function collectOfferMedia(options) {
+export async function collectOfferMedia(options, deps = {}) {
   const offer = offerMediaOptions(options);
   const output = path.resolve(options.out ?? '1688-' + offer.itemId + '.json');
   if (exists(output)) throw fail('OUTPUT_EXISTS', 'Use a new JSON report path');
-  const {media, source, cleanup} = await readChromeOffer(offer);
+  const {media, operationId, instance, container} = await readEcomOffer(offer, options, deps);
   const status = Object.values(media.coverage).every(entry => ['captured','absent'].includes(entry.status))
     && media.mainImages.length ? 'completed' : 'partial';
+  const source = 'hidden-ecom-page';
+  const cleanup = 'closed';
   const report = {
-    ok:true, schemaVersion:1, operationId:randomUUID(), status, itemId:offer.itemId,
-    url:offer.url.origin + offer.url.pathname, source, transport:'ecommerce-chrome-cdp', cleanup, ...media,
+    ok:true, schemaVersion:1, operationId, status, itemId:offer.itemId, instance, container,
+    url:offer.url.origin + offer.url.pathname, source, transport:'native-ecom-background-page', cleanup, ...media,
   };
   writeNew(output, report);
-  return {ok:true, schemaVersion:report.schemaVersion, operationId:report.operationId, itemId:report.itemId,
-    status:report.status, source, cleanup, coverage:report.coverage, output};
+  return {ok:true, schemaVersion:report.schemaVersion, operationId, itemId:report.itemId,
+    status, instance, container, source, cleanup, coverage:report.coverage, output};
 }

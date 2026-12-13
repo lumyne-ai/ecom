@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import {parse} from '../lib/cli.mjs';
 import {
-  matchesCertificateRequest, normalizeOfferMedia, offerMediaOptions, parseCertificateResponse,
+  collectOfferMedia, normalizeOfferMedia, offerMediaOptions,
 } from '../lib/data/alibaba/offer-media.mjs';
 
 const itemId = '123456789012';
@@ -59,16 +62,34 @@ test('1688 distinguishes absent modules from rejected or unavailable sources', (
   assert.equal(report.coverage.description.status,'unavailable');
 });
 
-test('1688 certificate capture matches service plus offer identity and parses pure JSONP', () => {
-  const url = new URL('https://h5api.m.1688.com/h5/mtop.1688.mmga.offerdetail.service/1.0/');
-  url.searchParams.set('data',JSON.stringify({mmgaRequest:{serviceName:'pcOfferCertificateService',offerId:itemId}}));
-  const request = {url:url.href,method:'GET'};
-  assert.ok(matchesCertificateRequest(request,itemId));
-  assert.ok(!matchesCertificateRequest(request,'789'));
-  assert.ok(!matchesCertificateRequest({...request,method:'POST'},itemId));
-  const data = {offerId:itemId,certificates:[{name:'example'}]};
-  const body = 'mtopjsonp1(' + JSON.stringify({ret:['SUCCESS::调用成功'],data}) + ');';
-  assert.deepEqual(parseCertificateResponse(body,itemId),data);
-  assert.throws(() => parseCertificateResponse(body,'789'),{code:'1688_OFFER_ID_MISMATCH'});
-  assert.throws(() => parseCertificateResponse('{"ret":["FAIL"]}',itemId),{code:'1688_CERTIFICATES_UNAVAILABLE'});
+test('1688 reads the selected Ecom container through its native mailbox and writes the existing report schema', async t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ecom-offer-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const out=path.join(dir,'offer.json');
+  const container={id:'shop-id',name:'1688 sample',platform:'custom',homeUrl:'https://www.1688.com/'};
+  const connection={channel:'stable',endpoint:{instanceId:'browser-id',pid:42,alibaba1688OfferProtocol:1}};
+  const deps={
+    discover:()=>connection,
+    call:async (target, request)=>{
+      assert.equal(target,connection);
+      if(request.method==='shops.list')return {shops:[{id:'taobao',name:'Other',platform:'taobao'},container]};
+      assert.deepEqual(request,{method:'1688.offer.get',containerId:container.id,url:detailUrl});
+      return {containerId:container.id,itemId,operationId:'read-id',visibleTabsCreated:false,closeRequested:true,
+        offer:{mainImages:[photo],galleryImages:[photo],videoAbsent:true,skuAbsent:true,attributes:[],description:[]},
+        certificate:{data:{offerId:itemId,certificates:[{name:'sample'}]}}};
+    },
+  };
+  const receipt=await collectOfferMedia({'item-id':itemId,out},deps);
+  const report=JSON.parse(fs.readFileSync(out,'utf8'));
+  assert.equal(receipt.operationId,'read-id');
+  assert.equal(receipt.instance.channel,'stable');
+  assert.equal(report.transport,'native-ecom-background-page');
+  assert.deepEqual(report.certificates.response.certificates,[{name:'sample'}]);
+  await assert.rejects(collectOfferMedia({'item-id':itemId,out},deps),{code:'OUTPUT_EXISTS'});
+  const another=path.join(dir,'another.json');
+  await assert.rejects(collectOfferMedia({'item-id':itemId,out:another,container:'Other'},deps),{code:'1688_CONTAINER_REQUIRED'});
+  await assert.rejects(collectOfferMedia({'item-id':itemId,out:another},{
+    discover:()=>({endpoint:{}}),
+  }),{code:'BROWSER_UPGRADE_REQUIRED'});
+  assert.ok(!fs.existsSync(another));
 });
