@@ -377,7 +377,6 @@ class NativeSessionService final : public ProfileObserver {
     metadata.Set("restoreQueueProtocol", 1);
     metadata.Set("manualTabMemoryProtocol", 1);
     metadata.Set("urlRoutingProtocol", 1);
-    metadata.Set("itemMediaTargetProtocol", 1);
     metadata.Set("shopTaskProtocol", 1);
     metadata.Set("taobaoTaskPageProtocol", 1);
     metadata.Set("shopTaskPanelProtocol", 1);
@@ -556,6 +555,17 @@ class NativeSessionService final : public ProfileObserver {
     response.Set("instanceId", instance_);
     response.Set("operationId", id);
     auto text = base::WriteJson(response);
+    if (response.contains("productRead") &&
+        (!text || text->size() > 8 * 1024 * 1024)) {
+      text = base::WriteJson(base::DictValue()
+          .Set("schemaVersion", 1)
+          .Set("instanceId", instance_)
+          .Set("operationId", id)
+          .Set("ok", false)
+          .Set("error", base::DictValue()
+              .Set("code", "PRODUCT_RESPONSE_TOO_LARGE")
+              .Set("executed", true)));
+    }
     if (response.contains("offer") &&
         (!text || text->size() > 2 * 1024 * 1024)) {
       text = base::WriteJson(base::DictValue()
@@ -782,6 +792,12 @@ class NativeSessionService final : public ProfileObserver {
       }
       if (item_media) {
         const auto* title = request.FindString("searchTitle");
+        const auto* shop = profile_->GetPrefs()->GetDict(containers::prefs::kShopContainers).FindDict(*container_id);
+        const auto* platform = shop ? shop->FindString("platform") : nullptr;
+        if (!platform || *platform != "taobao") {
+          Fail(id,"CONTAINER_PLATFORM_MISMATCH");
+          return;
+        }
         if (GetTaobaoProductId(url).empty() || (title && title->size()>720)) {
           Fail(id,"INVALID_ARGUMENT");
           return;

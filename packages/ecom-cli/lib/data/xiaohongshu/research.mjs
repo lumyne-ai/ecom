@@ -1,3 +1,4 @@
+import {requireNativeRead} from '../native-product.mjs';
 import {randomInt,randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {callMailbox} from '../../browser/session.mjs';
@@ -10,6 +11,7 @@ const blockCodes = {
 };
 
 export async function withResearch(connection, container, query, run, deps = {}) {
+  requireNativeRead(connection);
   if (connection.endpoint.xhsResearchProtocol !== 1) {
     throw fail('BROWSER_UPGRADE_REQUIRED','Use Ecom with xhsResearchProtocol 1');
   }

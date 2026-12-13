@@ -8,16 +8,11 @@
 #include <string>
 
 #include "base/functional/callback.h"
+#include "base/memory/weak_ptr.h"
 #include "base/values.h"
+#include "brave/browser/ecom/native_read.h"
 
 class GURL;
-
-namespace content {
-class WebContents;
-}
-
-#include "brave/browser/ecom/native_read.h"
-#include "base/memory/weak_ptr.h"
 
 namespace ecom {
 std::string Alibaba1688OfferId(const GURL& url);

@@ -1,33 +1,33 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 1688 商品详情",
-  "summary": "用商品 ID 或详情链接获取商品素材链接、规格价格及页面详情，生成一份 JSON。",
-  "revision": 38,
+  "title": "Ecom CLI 原生后台取数",
+  "summary": "在选定账号中读取商品、经营指标及小红书内容，保留页面响应和完整性状态。",
+  "revision": 39,
   "status": "DELIVERED",
-  "input": "1688 商品 ID 或详情链接、目标 Ecom 账号，以及可选的新 JSON 文件路径。",
-  "output": "一个包含素材链接、SKU 价格、商品属性、资质证书和包装信息的 JSON 文件。",
+  "input": "目标实例、账号、商品或笔记标识、搜索词或统计日期。",
+  "output": "对应命令的结果、操作编号和完整性信息。",
   "steps": [
     {
-      "name": "固定商品与读取页面",
-      "input": "商品 ID 或详情链接，以及目标 Ecom 账号。",
-      "work": "在 Ecom 账号的隐藏页面打开精确商品，读取页面数据、详情 CDN 载荷及自然发起的资质响应。",
-      "handoff": "完成商品身份核对的页面数据。",
-      "method": "通过 Ecom 用户专属原生信箱定位实例和账号，由浏览器执行固定的取数逻辑。",
-      "evidence": "商品详情初始化数据、CDN 载荷和平台资质响应。",
-      "decision": "保留链接中的商品展示参数，核对页面和响应商品 ID。",
-      "exception": "平台要求登录或验证时，在同一 Ecom 账号中处理。版本缺少原生能力时，返回升级要求。",
-      "acceptance": "销毁隐藏页面，核对原有窗口与标签状态。"
+      "name": "核对账号与能力",
+      "input": "平台和查询条件。",
+      "work": "确认当前实例、账号和目标资源。",
+      "handoff": "已核对的查询及容器。",
+      "method": "通过原生信箱检查版本和账号，按命令校验参数。",
+      "evidence": "原生能力、容器标识和平台状态。",
+      "decision": "选择与任务相符的注册命令。",
+      "exception": "旧版提示升级，登录或验证在指定容器中完成。",
+      "acceptance": "查询归属唯一。"
     },
     {
-      "name": "生成并核对详情报告",
-      "input": "已核对商品的素材与属性数据。",
-      "work": "保存有序素材链接，关联 SKU 名称、图片、价格和包装信息。",
-      "handoff": "带类别覆盖状态的单个 JSON。",
-      "method": "保留平台金额精度及原始包装列名和单位，单独保存商品顶部展示价。",
-      "evidence": "截图样本及另一个实际含视频商品。",
-      "decision": "资质与包装按页面返回记录。",
-      "exception": "字段缺失或资质请求失败按来源标记。",
-      "acceptance": "核对主图、视频、SKU、属性、资质、包装和详情图。"
+      "name": "读取并核验结果",
+      "input": "已核对的查询及容器。",
+      "work": "由浏览器在隐藏页面读取任务需要的数据。",
+      "handoff": "业务结果与完整性状态。",
+      "method": "按平台检查原始响应、日期、标识、素材及分页。",
+      "evidence": "平台返回的数据、操作编号及清理结果。",
+      "decision": "区分完整、部分和未取得。",
+      "exception": "验证、限流或身份不符时停止，报告未取得的部分。",
+      "acceptance": "任务页关闭，原有标签及选中状态保持不变。"
     }
   ],
   "knowledgeDesign": {
@@ -36,12 +36,15 @@
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/1688-offer-media.md"
+      "references/topics/1688-offer-media.md",
+      "references/topics/qianniu-products.md",
+      "references/topics/pinduoduo-product-overview.md",
+      "references/topics/xiaohongshu-research.md"
     ]
   },
   "openDecisions": [],
-  "scope": "Ecom 在目标 1688 账号的隐藏页面读取商品，ecom-cli 输出报告和结构化回执。",
-  "verification": "macOS Ecom 普通窗口模式中，在同一 1688 账号核对视频和资质样本。关闭调试监听后复测资质、详情图及标签状态。",
+  "scope": "淘宝商品素材、1688 商品详情、千牛商品列表、拼多多商品概况、小红书登录状态、搜索和笔记详情。",
+  "verification": "逐项核对目标容器、响应内容、分页及任务前后的可见标签。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -385,6 +388,15 @@
       "change": "在 Ecom 账号的隐藏页面完成 1688 商品取数。",
       "reason": "商品页面和资质查询使用调用方选定的 Ecom 账号会话。",
       "validation": "macOS 实测视频、详情图和资质响应。关闭调试监听后复测商品资质、详情图与标签状态。CLI 回归测试通过。",
+      "skillVersion": "0.11.1"
+    },
+    {
+      "revision": 39,
+      "kind": "updated",
+      "date": "2026-12-13",
+      "change": "七项常用读取统一采用 Ecom 原生后台页面。",
+      "reason": "让已接入命令独立于调试端点运行。",
+      "validation": "覆盖旧版拒绝、容器归属、任务页清理、响应范围和缺项状态。",
       "skillVersion": "0.11.1"
     }
   ]

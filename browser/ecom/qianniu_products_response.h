@@ -13,10 +13,6 @@
 
 #include "base/values.h"
 
-namespace content {
-class WebContents;
-}
-
 namespace ecom {
 
 // A browser-owned client observes only the fixed list endpoints of this

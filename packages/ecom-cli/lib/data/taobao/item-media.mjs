@@ -1,13 +1,11 @@
 import path from 'node:path';
 import {setTimeout as pause} from 'node:timers/promises';
 import {callMailbox, discover, readMailbox, resolveContainer} from '../../browser/session.mjs';
-import {cdpCommand,withCdpTarget as withTarget} from '../../browser/cdp.mjs';
+import {requireNativeRead,readProduct} from '../native-product.mjs';
 import {exists, fail, writeNew} from '../../common.mjs';
 
-const detailPath = '/h5/mtop.taobao.detail.getdesc/7.0/';
 const blocked = /FAIL_SYS_USER_VALIDATE|RGV587|SESSION_EXPIRED|ILLEGAL_ACCESS|TOKEN_EXPIRED|TOKEN_EMPTY/;
 const productHosts = new Set(['item.taobao.com', 'detail.tmall.com']);
-const searchRedirectHosts = new Set(['click.simba.taobao.com', 'mclick.simba.taobao.com']);
 const storeTransitionDelayMs = 300;
 const domain = (host, suffix) => host === suffix || host.endsWith('.' + suffix);
 
@@ -37,39 +35,6 @@ function matchesItemUrl(value, itemId, hosts, pathname) {
         url.searchParams.getAll('id').length === 1 && url.searchParams.get('id') === itemId;
   } catch {
     return false;
-  }
-}
-
-function isSearchProductLink(value) {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
-    return productHosts.has(url.hostname) ? url.pathname === '/item.htm' :
-      searchRedirectHosts.has(url.hostname) && url.pathname === '/cc_im';
-  } catch {
-    return false;
-  }
-}
-
-export function firstSearchProductLink(links) {
-  return links.find(link => typeof link === 'string' && link.length <= 8192 && isSearchProductLink(link));
-}
-
-export function productUrlFromSearchLanding(value, targetUrl) {
-  try {
-    if (!isSearchProductLink(value)) return null;
-    const landing = new URL(value);
-    if (!productHosts.has(landing.hostname)) return null;
-    const tokens = landing.searchParams.getAll('mi_id');
-    if (tokens.length !== 1 || !tokens[0].trim()) return null;
-    const target = new URL(targetUrl);
-    const itemId = target.searchParams.get('id');
-    if (!/^\d{1,30}$/.test(itemId ?? '') || !isProductUrl(target.href, itemId)) return null;
-    target.search = '?id=' + itemId + '&mi_id=' + encodeURIComponent(tokens[0]);
-    target.hash = '';
-    return target.href;
-  } catch {
-    return null;
   }
 }
 
@@ -162,57 +127,6 @@ export function readDescription(text, itemId) {
   return {images, sourceComponent:[...new Set(nodes.map(node => node.key))].join(',')};
 }
 
-export function pageState(itemId) {
-  const text = document.body?.innerText ?? '';
-  const hosts = ['item.taobao.com', 'detail.tmall.com'];
-  if (hosts.includes(location.hostname) &&
-      new URL(location.href).searchParams.get('id') !== itemId) return {mismatch:true};
-  if (/安全验证|拖动滑块/.test(text)) return {blocked:true};
-  if (/^(login|passport)([.-]|$)/.test(location.hostname)) return {login:true};
-  if (!hosts.includes(location.hostname)) return null;
-  const result = window.__ICE_APP_CONTEXT__?.loaderData?.home?.data?.res;
-  const limited = /访问异常提示|当前访问存在异常/.test(text);
-  if (!result?.item) return {limited};
-  const pick = (source, names) => Object.fromEntries(names.map(name => [name, source?.[name]]));
-  const videos = result.componentsVO?.headImageVO?.videos;
-  const sku2info = result.skuCore?.sku2info;
-  const skuPrices = sku2info ? Object.fromEntries(Object.entries(sku2info).map(([skuId, info]) => {
-    const prices = [info?.subPrice, info?.price].filter(price => {
-      const value = typeof price?.priceText === 'string' ? price.priceText.trim() : '';
-      return value && !/^0+(?:\.0+)?$/.test(value);
-    });
-    const paid = prices.find(price => price.priceTitle === '到手价');
-    const quoted = prices.find(price => price.priceTitle !== '到手价');
-    return [skuId, {
-      paid: paid?.priceText ?? null,
-      quoted: quoted?.priceText ?? null,
-      quotedLabel: quoted?.priceTitle ?? null,
-    }];
-  })) : null;
-  return {
-    limited,
-    item: pick(result.item, ['itemId','title','images']),
-    shop: pick(result.seller, ['shopName','shopId']),
-    props: result.skuBase?.props?.map(p => ({...pick(p,['pid','name']), values:p.values?.map(v=>pick(v,['vid','name','image']))})),
-    skus: result.skuBase?.skus?.map(sku=>pick(sku,['skuId','propPath'])),
-    skuPrices,
-    videos: Array.isArray(videos) ? videos.map(v => typeof v === 'string' ? v :
-      pick(v,['url','videoUrl','videoPlayUrl','playUrl','videoThumbnailURL','coverUrl','videoCover','cover','picUrl'])) : null,
-  };
-}
-
-function matchingDescription(request, itemId) {
-  try {
-    const url = new URL(request.url);
-    if (url.protocol !== 'https:' || !(domain(url.hostname, 'taobao.com') || domain(url.hostname, 'tmall.com')) ||
-        url.pathname !== detailPath) return false;
-    const data = JSON.parse(url.searchParams.get('data') ?? new URLSearchParams(request.postData).get('data'));
-    return String(data.itemId ?? data.auctionNumId ?? data.id) === itemId;
-  } catch {
-    return false;
-  }
-}
-
 function coverage(report) {
   const skuCount = report.detail?.properties?.flatMap(property => property.values).filter(value => value.imageUrl).length ?? 0;
   const mainCount = report.detail?.mainImages.length ?? 0;
@@ -222,109 +136,6 @@ function coverage(report) {
     descriptionImages: {status:report.description ? 'captured' : 'unavailable', count:report.description?.images.length ?? 0},
     skuImages: {status:!report.detail?.properties ? 'unavailable' : skuCount ? 'captured' : 'absent', count:skuCount},
   };
-}
-
-async function capture(endpoint, binding, report, url) {
-  const watched = new Set();
-  let descriptionError;
-  const event = ({method, params}, request) => {
-    if (method === 'Network.requestWillBeSent') {
-      watched.delete(params.requestId);
-      if (matchingDescription(params.request, report.itemId)) watched.add(params.requestId);
-    }
-    if (method === 'Network.loadingFailed') watched.delete(params.requestId);
-    if (method !== 'Network.loadingFinished' || !watched.delete(params.requestId)) return;
-    if (params.encodedDataLength > 4 * 1024 * 1024) return;
-    request('Network.getResponseBody', {requestId:params.requestId}).then(({body, base64Encoded}) => {
-      if (body.length > 6 * 1024 * 1024) throw fail('DESCRIPTION_TOO_LARGE', 'Description response exceeds the capture limit');
-      report.description ??= readDescription(base64Encoded ? Buffer.from(body,'base64').toString('utf8') : body, report.itemId);
-    }).catch(error => { descriptionError = error; });
-  };
-  await withTarget(endpoint.httpUrl.replace('http:', 'ws:') + '/devtools/page/' + binding.targetId, event, async request => {
-    await request('Page.enable');
-    await request('Network.enable', {maxTotalBufferSize:8 * 1024 * 1024, maxResourceBufferSize:4 * 1024 * 1024});
-    const nav = await request('Page.navigate', {url});
-    if (nav.errorText) throw fail('ITEM_NAVIGATION_FAILED', 'The product page could not be opened');
-    const deadline = Date.now() + 26000;
-    let detailsDeadline = deadline;
-    let limited = false;
-    do {
-      if (descriptionError?.code === 'TAOBAO_ACCESS_RESTRICTED' || descriptionError?.code === 'ITEM_ID_MISMATCH') throw descriptionError;
-      const response = await request('Runtime.evaluate', {expression:'(' + pageState.toString() + ')(' + JSON.stringify(report.itemId) + ')', returnByValue:true});
-      const state = response.result?.value;
-      if (state?.mismatch) throw fail('ITEM_ID_MISMATCH', 'The bound tab moved to another product');
-      if (state?.blocked) throw fail('TAOBAO_ACCESS_RESTRICTED', 'Taobao displays an access restriction in the selected container');
-      if (state?.login) throw fail('TAOBAO_LOGIN_REQUIRED', 'Sign in manually in the selected container');
-      limited = Boolean(state?.limited);
-      if (state?.item && !report.detail) {
-        Object.assign(report, normalizeItemMedia(state, report.itemId));
-        detailsDeadline = Math.min(deadline, Date.now() + 10000);
-      }
-      if (limited && report.detail) break;
-      if (report.detail && report.description) return;
-      await pause(250);
-    } while (Date.now() < detailsDeadline);
-    if (descriptionError?.code === 'TAOBAO_ACCESS_RESTRICTED' || descriptionError?.code === 'ITEM_ID_MISMATCH') throw descriptionError;
-    if (limited) throw fail('TAOBAO_LIMITED_PRODUCT_PAGE', 'Taobao loaded a product page with an abnormal-access notice');
-    if (!report.detail) throw fail('DETAIL_STATE_UNAVAILABLE', 'The bound item page did not expose product data');
-    if (descriptionError) throw fail(descriptionError.code ?? 'DESCRIPTION_RESPONSE_INVALID', 'The description response could not be read');
-  });
-}
-
-async function readStorePageState(request, read = () => []) {
-  const response = await request('Runtime.evaluate', {expression:`(() => {
-    const text = document.body?.innerText ?? '';
-    if (/^(login|passport)([.-]|$)/.test(location.hostname)) return {login:true};
-    if (/安全验证|拖动滑块/.test(text) || document.querySelector('#baxia-punish #nocaptcha')) return {blocked:true};
-    return {url:location.href, links:(${read.toString()})()};
-  })()`, returnByValue:true});
-  const state = response.result?.value;
-  if (state?.login) throw fail('TAOBAO_LOGIN_REQUIRED', 'Sign in manually in the selected container');
-  if (state?.blocked) throw fail('TAOBAO_ACCESS_RESTRICTED', 'Taobao requires verification in the selected container');
-  return state;
-}
-
-export async function waitForStoreTransition(request) {
-  await pause(storeTransitionDelayMs);
-  const state = await readStorePageState(request);
-  if (!state?.url) throw fail('ITEM_STORE_PAGE_UNAVAILABLE', 'The current page could not be checked before navigation');
-}
-
-export function titleSearchUrl(title) {
-  // Match native Ecom search: Taobao treats a literal plus as part of the keyword.
-  return 'https://s.taobao.com/search?q=' + encodeURIComponent(title.trim());
-}
-
-const readSearchLinks = () => Array.from(document.querySelectorAll('a[class*="CardWrapper"][href]'))
-  .slice(0, 100).map(card => card.href);
-
-async function findSearchProductLink(endpoint, binding, title, targetUrl) {
-  const url = titleSearchUrl(title);
-  return withTarget(endpoint.httpUrl.replace('http:', 'ws:') + '/devtools/page/' + binding.targetId, () => {}, async request => {
-    await waitForStoreTransition(request);
-    const nav = await request('Page.navigate', {url});
-    if (nav.errorText) throw fail('ITEM_STORE_SEARCH_NAVIGATION_FAILED', 'The Taobao search could not be opened');
-    const searchDeadline = Date.now() + 15000;
-    let link;
-    do {
-      const state = await readStorePageState(request, readSearchLinks);
-      if (state?.url?.startsWith('https://s.taobao.com/search?')) link = firstSearchProductLink(state.links ?? []);
-      if (link) break;
-      await pause(300);
-    } while (Date.now() < searchDeadline);
-    if (!link) throw fail('ITEM_STORE_PRODUCT_NOT_FOUND', 'The search results did not expose a product link');
-    const opened = await request('Page.navigate', {url: link});
-    if (opened.errorText)
-      throw fail('ITEM_STORE_NAVIGATION_FAILED', 'The first search result could not be opened');
-    const landingDeadline = Date.now() + 15000;
-    do {
-      const state = await readStorePageState(request);
-      const product = state?.url && productUrlFromSearchLanding(state.url, targetUrl);
-      if (product) return product;
-      await pause(300);
-    } while (Date.now() < landingDeadline);
-    throw fail('ITEM_SEARCH_MI_ID_NOT_FOUND', 'The first search result did not expose mi_id on its product page');
-  });
 }
 
 const known = status => status === 'captured' || status === 'absent';
@@ -351,10 +162,17 @@ const mediaError = error => ({
   message:error.code ? error.message : 'Media collection stopped',
 });
 
-async function captureAttempt(endpoint, binding, itemId, url) {
+async function captureAttempt(connection, container, itemId, url, searchTitle) {
   const report = {itemId};
+  const {productRead,operationId}=await readProduct(connection,container,{
+    method:'taobao.item.media',url,...(searchTitle ? {searchTitle} : {}),
+  });
+  report.operationId=operationId;
   try {
-    await capture(endpoint, binding, report, url);
+    if (productRead.state?.item) Object.assign(report,normalizeItemMedia(productRead.state,itemId));
+    if (productRead.errorCode) throw fail(productRead.errorCode,'Ecom could not complete the requested product read');
+    if (!report.detail) throw fail('DETAIL_STATE_UNAVAILABLE','Missing product detail');
+    if (productRead.description) report.description=readDescription(productRead.description,itemId);
   } catch (error) {
     report.error = mediaError(error);
   }
@@ -362,47 +180,27 @@ async function captureAttempt(endpoint, binding, itemId, url) {
   return report;
 }
 
-async function closeCaptureTab(endpoint, targetId) {
-  try {
-    return await withTarget(endpoint.webSocketDebuggerUrl, () => {}, async request => {
-      try {
-        await request('Target.closeTarget', {targetId});
-      } catch {
-        // The user or site may already have closed the tab.
-      }
-      const deadline = Date.now() + 3000;
-      do {
-        const {targetInfos} = await request('Target.getTargets');
-        if (!targetInfos.some(target => target.targetId === targetId)) return {status:'closed'};
-        await pause(100);
-      } while (Date.now() < deadline);
-      throw fail('ITEM_TAB_CLOSE_FAILED', 'The capture tab is still open');
-    });
-  } catch (error) {
-    return {status:'unconfirmed', error:mediaError(error)};
-  }
-}
-
-async function collectAttempts(endpoint, binding, itemId, url, explicitUrl) {
-  let selected = await captureAttempt(endpoint, binding, itemId, url);
+async function collectAttempts(connection, container, itemId, url, explicitUrl) {
+  let selected = await captureAttempt(connection, container, itemId, url);
   let source = explicitUrl ? 'explicit-url' : 'short-url';
-  const attempts = [{source, coverage:selected.coverage, error:selected.error}];
+  const attempts = [{source,operationId:selected.operationId,coverage:selected.coverage,error:selected.error}];
   if (shouldSearch(selected, explicitUrl)) {
     const fallback = {source:'search-first-result'};
     attempts.push(fallback);
     try {
-      const link = await findSearchProductLink(endpoint, binding, selected.detail.title, url);
-      const candidate = await captureAttempt(endpoint, binding, itemId, link);
-      Object.assign(fallback, {itemId, coverage:candidate.coverage, error:candidate.error});
-      if (!candidate.error && improvesCoverage(selected, candidate)) {
-        selected = candidate;
-        source = fallback.source;
+      await pause(storeTransitionDelayMs);
+      const candidate = await captureAttempt(connection, container, itemId, url,selected.detail.title.trim());
+      Object.assign(fallback,{itemId,operationId:candidate.operationId,coverage:candidate.coverage,error:candidate.error});
+      if (!candidate.error && improvesCoverage(selected,candidate)) {
+        selected=candidate;
+        source=fallback.source;
       }
     } catch (error) {
-      fallback.error = mediaError(error);
+      if (error.executed==='unknown'||error.code==='PROTOCOL_MISMATCH') throw error;
+      fallback.error=mediaError(error);
     }
   }
-  return {...selected, source, attempts};
+  return {...selected,source,attempts};
 }
 
 export async function collectItemMedia(options) {
@@ -410,11 +208,8 @@ export async function collectItemMedia(options) {
   const url = itemUrl(options);
   const output = path.resolve(options.out);
   if (exists(output)) throw fail('OUTPUT_EXISTS', 'Use a new JSON output path');
-  const connection = discover(options, {allowFixedDevCdp:true});
-  if (connection.endpoint.itemMediaTargetProtocol !== 1) {
-    throw fail('BROWSER_UPGRADE_REQUIRED', 'Ecom must support native container-to-CDP target binding');
-  }
-  const endpoint = await cdpCommand('endpoint', {profile:connection.endpoint.userDataDir});
+  const connection = discover(options);
+  requireNativeRead(connection);
   const listed = await readMailbox(connection);
   const container = resolveContainer(listed.containers, options.container);
   if (connection.endpoint.urlRoutingProtocol === 1) {
@@ -422,28 +217,17 @@ export async function collectItemMedia(options) {
     if (resolution?.matched && (!resolution.available || resolution.containerId !== container.id))
       throw fail('URL_CONTAINER_CONFLICT','The product URL rule selects another container; inspect routing test before choosing the account',{executed:false});
   }
-  const binding = await callMailbox(connection, {method:'shops.open', service:'item-media', containerId:container.id});
-  if (binding.containerId !== container.id || binding.service !== 'item-media' ||
-      binding.navigation !== 'started' || binding.requestedUrl !== 'about:blank' ||
-      !/^[a-f\d]{32}$/i.test(binding.targetId ?? '')) {
-    throw fail('PROTOCOL_MISMATCH', 'Ecom did not return a bound capture tab', {operationId:binding.operationId, executed:'unknown'});
-  }
   const itemId = options['item-id'];
   const startedAt = new Date().toISOString();
-  let collected;
-  let cleanup;
-  try {
-    collected = await collectAttempts(endpoint, binding, itemId, url, options.url);
-  } finally {
-    cleanup = await closeCaptureTab(endpoint, binding.targetId);
-  }
-  const report = {schemaVersion:1, ...collected, container, targetId:binding.targetId, cleanup,
-    operationId:binding.operationId, requestedUrl:new URL(url).origin + '/item.htm?id=' + itemId, startedAt, transport:'container-cdp'};
+  const collected = await collectAttempts(connection,container,itemId,url,options.url);
+  const cleanup='closed';
+  const report = {schemaVersion:1,...collected,container,cleanup,instanceId:connection.endpoint.instanceId,
+    requestedUrl:new URL(url).origin + '/item.htm?id=' + itemId,startedAt,transport:'native-ecom-background-page'};
   report.status = !report.error && Object.values(report.coverage).every(entry => known(entry.status))
     ? 'completed' : 'partial';
   report.finishedAt = new Date().toISOString();
   writeNew(output, report);
-  return {ok:!report.error, status:report.status, output, container, targetId:binding.targetId,
+  return {ok:!report.error, status:report.status, output, container, operationId:report.operationId,
     itemId:report.itemId, source:report.source, attempts:report.attempts, coverage:report.coverage, cleanup,
     ...(report.error ? {error:report.error} : {})};
 }

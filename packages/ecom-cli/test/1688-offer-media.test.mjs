@@ -67,7 +67,7 @@ test('1688 reads the selected Ecom container through its native mailbox and writ
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const out=path.join(dir,'offer.json');
   const container={id:'shop-id',name:'1688 sample',platform:'custom',homeUrl:'https://www.1688.com/'};
-  const connection={channel:'stable',endpoint:{instanceId:'browser-id',pid:42,alibaba1688OfferProtocol:1}};
+  const connection={channel:'stable',endpoint:{instanceId:'browser-id',pid:42,nativeReadProtocol:1,alibaba1688OfferProtocol:1}};
   const deps={
     discover:()=>connection,
     call:async (target, request)=>{

@@ -1,3 +1,4 @@
+import {requireNativeRead} from '../native-product.mjs';
 import {readMemoryInConnection} from '../../browser/memory.mjs';
 import {callMailbox,discover,inspectInConnection,instanceOf} from '../../browser/session.mjs';
 import {fail} from '../../common.mjs';
@@ -79,7 +80,8 @@ function tabState(snapshot) {
 
 export async function qianniuProducts(options) {
   const input=qianniuProductsOptions(options);
-  const connection=discover(options,{allowFixedDevCdp:true});
+  const connection=discover(options);
+  requireNativeRead(connection);
   if(connection.endpoint.qianniuProductsRawProtocol!==1)
     throw fail('BROWSER_UPGRADE_REQUIRED','The selected Ecom build does not support complete My Products responses');
   const {container}=await inspectInConnection(connection,options.container);

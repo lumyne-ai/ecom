@@ -203,7 +203,8 @@ export async function callMailbox({folder,endpoint},payload,timeoutMs=10000) {
     if(exists(response)) {
       checkMailboxPath(response);
       const raw=fs.readFileSync(response,'utf8');
-      const limit=payload.method==='qianniu.products.raw'?24*1024*1024:
+      const limit=['taobao.item.media','pinduoduo.overview'].includes(payload.method)?8*1024*1024:
+        payload.method==='qianniu.products.raw'?24*1024*1024:
         payload.method==='xhs.research.step'?4*1024*1024:
         ['session.get','business.read','qianniu.products','1688.offer.get'].includes(payload.method)?2*1024*1024+65536:1024*1024;
       if(Buffer.byteLength(raw)>limit) throw fail('PROTOCOL_MISMATCH','Oversized response',{operationId:id,executed:'unknown'});

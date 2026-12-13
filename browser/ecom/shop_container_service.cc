@@ -1152,14 +1152,7 @@ class ShopService final : public base::SupportsUserData::Data,
       std::string url;
       const auto* metadata = Metadata().FindDict(id);
       const auto platform_id = Field(*metadata, "platform");
-      if (service == "item-media") {
-        if (platform_id != "taobao") {
-          Send(std::move(callback), Error("SERVICE_UNSUPPORTED"));
-          return;
-        }
-        Send(std::move(callback), OpenItemMediaTab(id));
-        return;
-      } else if (service == "buyer-login") {
+      if (service == "buyer-login") {
         if (!UsesBuyerVerification(*metadata)) {
           Send(std::move(callback), Error("SERVICE_UNSUPPORTED"));
           return;
@@ -2810,23 +2803,6 @@ class ShopService final : public base::SupportsUserData::Data,
       error = "CONTAINER_NAVIGATION_FAILED";
     }
     return page;
-  }
-
-  base::DictValue OpenItemMediaTab(const std::string& id) {
-    std::string error;
-    auto page = CreateBackgroundContainerTab(
-        id, GURL("https://item.taobao.com/"), error);
-    if (!page) {
-      return Error(std::move(error));
-    }
-    return base::DictValue()
-        .Set("ok", true)
-        .Set("containerId", id)
-        .Set("service", "item-media")
-        .Set("requestedUrl", "about:blank")
-        .Set("navigation", "started")
-        .Set("targetId", content::DevToolsAgentHost::GetOrCreateFor(page.get())
-                             ->GetId());
   }
 
   void MigrateLegacyPlatformPresets() {

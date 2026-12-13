@@ -110,6 +110,7 @@ void NativeRead::Read(std::string expression, base::OnceCallback<void(base::Valu
     std::move(done).Run(base::Value());
     return;
   }
+  // A same-document navigation can reuse a document without the start hook.
   const auto script = base::UTF16ToUTF8(kObserve) +
       ";(async()=>{const value=await (" + expression +
       ");return {value,batch:window.__ecomReadBatch?.()}})()";

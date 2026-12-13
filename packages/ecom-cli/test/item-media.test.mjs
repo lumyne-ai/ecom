@@ -2,57 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {parse} from '../lib/cli.mjs';
-import {firstSearchProductLink, improvesCoverage, isProductUrl, normalizeItemMedia, pageState, productUrlFromSearchLanding, readDescription, shouldSearch, titleSearchUrl, waitForStoreTransition} from '../lib/data/taobao/item-media.mjs';
+import {readFileSync} from 'node:fs';
+import {improvesCoverage, isProductUrl, normalizeItemMedia, readDescription, shouldSearch} from '../lib/data/taobao/item-media.mjs';
 
 const itemId = '100000000001';
 const image = n => 'https://img.alicdn.com/' + n + '.jpg';
 
-test('search fallback takes the first product card without matching the item ID', () => {
-  const direct = 'https://item.taobao.com/item.htm?id=' + itemId;
-  const tmall = 'https://detail.tmall.com/item.htm?id=2&mi_id=3';
-  const redirect = 'https://mclick.simba.taobao.com/cc_im?id=3&spm=sample';
-  assert.equal(firstSearchProductLink(['https://s.taobao.com/search?q=x', direct, tmall]), direct);
-  assert.equal(firstSearchProductLink([redirect, direct]), redirect);
-  assert.equal(firstSearchProductLink(['https://s.taobao.com/search?q=x']), undefined);
-  assert.equal(firstSearchProductLink([{}, 'not a url', 'https://other.example/item.htm?id=1']), undefined);
-  assert.equal(isProductUrl(redirect, itemId), false);
-});
-
-test('search landing contributes mi_id while the requested product keeps its ID and host', () => {
-  const target = 'https://item.taobao.com/item.htm?id=' + itemId;
-  const landing = 'https://detail.tmall.com/item.htm?spm=sample&id=2&mi_id=a%2Bb%26c&ns=1';
-  assert.equal(productUrlFromSearchLanding(landing, target), target + '&mi_id=a%2Bb%26c');
-  assert.equal(productUrlFromSearchLanding(landing, target + '&spm=old#details'), target + '&mi_id=a%2Bb%26c');
-  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc', target),
-    target + '&mi_id=abc');
-  for (const invalid of [
-    'https://item.taobao.com/item.htm?id=2',
-    'https://detail.tmall.com/item.htm?id=2&mi_id=',
-    'https://detail.tmall.com/item.htm?id=2&mi_id=abc&mi_id=def',
-    'https://mclick.simba.taobao.com/cc_im?id=2&mi_id=abc',
-    'https://other.example/item.htm?id=2&mi_id=abc',
-  ]) {
-    assert.equal(productUrlFromSearchLanding(invalid, target), null);
-  }
-  assert.equal(productUrlFromSearchLanding(landing, target + '&id=2'), null);
-});
-
-test('title search encodes spaces, literal plus and ampersand separately', () => {
-  const url = titleSearchUrl('  Jacket & vest + hood  ');
-  assert.match(url, /[?&]q=Jacket%20%26%20vest%20%2B%20hood$/);
-  assert.equal(new URL(url).searchParams.get('q'), 'Jacket & vest + hood');
-});
-
-test('store transition waits and stops when the current page asks for verification', async () => {
-  const methods = [];
-  const transition = waitForStoreTransition(async method => {
-    methods.push(method);
-    return {result:{value:{blocked:true}}};
-  });
-  assert.deepEqual(methods, []);
-  await assert.rejects(transition, {code:'TAOBAO_ACCESS_RESTRICTED'});
-  assert.deepEqual(methods, ['Runtime.evaluate']);
-});
+// Test the browser's actual extractor rather than a CLI copy.
+const native=readFileSync(new URL('../../../browser/ecom/product_read.h',import.meta.url),'utf8');
+const pageState=native.match(/function pageState\(itemId\) \{[\s\S]*?\n\}/)[0];
 
 test('item media searches incomplete short-link results and only accepts exact product URLs', () => {
   const first = {detail:{title:'Sample product', shop:{shopName:'Sample store'}}, coverage:{mainImages:{status:'captured', count:3}}};

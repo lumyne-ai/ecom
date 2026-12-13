@@ -26,8 +26,12 @@
           "type": "string",
           "description": "1688 account name or stable ID. A sole 1688 account is selected when omitted."
         },
-        "--profile": {"type":"string"},
-        "--instance": {"type":"string"},
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
         "--out": {
           "type": "string",
           "description": "New private JSON report path, defaults to 1688-<OFFER_ID>.json in the working directory"
@@ -38,7 +42,8 @@
       },
       "requires": {
         "transport": "native Ecom mailbox and hidden container page",
-        "alibaba1688OfferProtocol": 1
+        "alibaba1688OfferProtocol": 1,
+        "nativeReadProtocol": 1
       },
       "sideEffects": "local-write",
       "authorization": "Read one exact 1688 offer in the selected Ecom account's hidden page and write a new private JSON report",
@@ -177,17 +182,17 @@
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Open and close a fresh background capture tab in the selected Taobao container of a compatible Ecom browser and write a new private JSON media report",
+      "authorization": "Read a product in the selected container on a hidden page and write a new private media report",
       "requires": {
-        "itemMediaTargetProtocol": 1,
-        "transport": "local Ecom CDP with native container-to-tab binding",
-        "verifiedPlatform": "macOS"
+        "transport": "native Ecom mailbox and hidden container page",
+        "verifiedPlatform": "macOS",
+        "nativeReadProtocol": 1
       },
       "output": {
         "status": "completed or partial",
         "coverage": "Counts and coverage for main images, videos, description images, and SKU images",
-        "targetId": "Native CDP target bound to the selected container",
-        "output": "New private JSON report. Each detail.skus entry includes price (displayed price text) and priceLabel (its platform title or null) when a displayed price is observed, and paidPrice (price text titled 到手价) when observed. Unobserved prices are omitted."
+        "output": "New private JSON report. Each detail.skus entry includes price (displayed price text) and priceLabel (its platform title or null) when a displayed price is observed, and paidPrice (price text titled 到手价) when observed. Unobserved prices are omitted.",
+        "operationId": "Native operation ID of selected attempt"
       }
     },
     "cdp endpoint": {
@@ -1458,7 +1463,8 @@
         }
       },
       "requires": {
-        "qianniuProductsRawProtocol": 1
+        "qianniuProductsRawProtocol": 1,
+        "nativeReadProtocol": 1
       },
       "sideEffects": "read",
       "browserEffects": "Reads the shop page in a browser-owned background context without creating tabs",
@@ -1496,12 +1502,19 @@
         }
       },
       "requires": {
-        "browser": "Ecom Dev with its configured local CDP endpoint and native tab snapshots",
-        "ocr": "Tesseract with English data"
+        "browser": "Ecom with native background reads",
+        "ocr": "Tesseract with English data",
+        "nativeReadProtocol": 1
       },
       "sideEffects": "read",
-      "browserEffects": "Creates and closes a temporary foreground tab",
-      "authorization": "Open and close a new tab in the selected Pinduoduo container and use the merchant page's date filters. Read the displayed cards and the page's normal trend response."
+      "browserEffects": "Creates and destroys one hidden page in the selected container",
+      "authorization": "Use native page filters and read merchant overview cards and trend responses",
+      "output": {
+        "responses": "Full matching trend and overview responses, with sensitive fields redacted",
+        "summary": "Rendered metric values and units",
+        "trend": "Hourly or daily rows",
+        "businessStatus": "success or partial"
+      }
     },
     "data routes": {
       "description": "List signed read definitions shipped by the CLI.",
@@ -2844,7 +2857,10 @@
         "state": "logged_in, login_required, verification_required, access_restricted, or unknown",
         "evidence": "Observed storefront signal"
       },
-      "compatibility": "Requires xhsResearchProtocol 1"
+      "compatibility": "Requires xhsResearchProtocol 1",
+      "requires": {
+        "nativeReadProtocol": 1
+      }
     },
     "xhs search": {
       "options": {
@@ -2952,7 +2968,10 @@
         "pagination": "mode, requested pages returned, pageSize=20, hasMore (null if platform evidence is unavailable)",
         "source": "Platform response pages with credential fields redacted, when using hidden-page-network"
       },
-      "compatibility": "Requires xhsResearchProtocol 1 for platform pagination and filters. xhsPageSearchProtocol 1 supplies a first-page DOM fallback."
+      "compatibility": "Requires xhsResearchProtocol 1 for platform pagination and filters. xhsPageSearchProtocol 1 supplies a first-page DOM fallback.",
+      "requires": {
+        "nativeReadProtocol": 1
+      }
     },
     "memory status": {
       "options": {
@@ -3411,7 +3430,10 @@
         "XHS_MEDIA_DOWNLOAD_INCOMPLETE",
         "PROTOCOL_MISMATCH"
       ],
-      "compatibility": "Requires Ecom with xhsResearchProtocol 1. xhsNoteReadProtocol 1 supplies a DOM fallback with --comments none."
+      "compatibility": "Requires Ecom with xhsResearchProtocol 1. xhsNoteReadProtocol 1 supplies a DOM fallback with --comments none.",
+      "requires": {
+        "nativeReadProtocol": 1
+      }
     },
     "xhs note preflight": {
       "options": {

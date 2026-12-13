@@ -1,3 +1,4 @@
+import {requireNativeRead} from '../native-product.mjs';
 import path from 'node:path';
 import {callMailbox, discover, instanceOf, resolveContainer} from '../../browser/session.mjs';
 import {exists, fail, writeNew} from '../../common.mjs';
@@ -153,6 +154,7 @@ async function readEcomOffer(offer, options, deps) {
   const connect = deps.discover ?? discover;
   const call = deps.call ?? callMailbox;
   const connection = connect(options);
+  requireNativeRead(connection);
   if (connection.endpoint.alibaba1688OfferProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native 1688 offer reading support');
   const {shops} = await call(connection, {method:'shops.list'});

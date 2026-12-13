@@ -169,7 +169,8 @@ class PageRead {
       }
       const GURL product = TaobaoProductUrlFromSearchLanding(current);
       std::string token;
-      if (product.is_valid() && net::GetValueForKeyInQuery(product, "mi_id", &token)) {
+      if (IsTaobaoProductPage(current) && product.is_valid() &&
+          net::GetValueForKeyInQuery(product, "mi_id", &token)) {
         landing_ = false;
         search_url_ = GURL();
         page_->GetController().LoadURLWithParams(content::NavigationController::LoadURLParams(
