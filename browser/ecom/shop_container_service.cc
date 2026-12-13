@@ -115,6 +115,7 @@
 #include "third_party/boringssl/src/include/openssl/md5.h"
 #include "third_party/blink/public/common/input/web_mouse_event.h"
 #include "ui/accessibility/ax_mode.h"
+#include "ui/accessibility/ax_node.h"
 #include "ui/accessibility/ax_tree.h"
 #include "ui/accessibility/ax_tree_update.h"
 #include "ui/base/base_window.h"
@@ -1533,8 +1534,9 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(std::move(receipt));
       return;
     }
-    if (method == "task.dev-buyer-login" && !from_panel) {
-      ProbeBuyerLogin(id, task, request, std::move(reply));
+    if ((method == "task.dev-buyer-login" || method == "task.dev-seller-login") &&
+        !from_panel) {
+      ProbeTaskLogin(id, task, request, std::move(reply));
       return;
     }
     if (method == "task.taobao-page") {
@@ -2349,7 +2351,7 @@ class ShopService final : public base::SupportsUserData::Data,
 
   // Development test only. Never accept caller-supplied input, coordinates,
   // credentials or selectors. Only inspect a dedicated login task.
-  void ProbeBuyerLogin(const std::string& id,
+  void ProbeTaskLogin(const std::string& id,
                        PageTask& task,
                        const base::DictValue& request,
                        TaskReply reply) {
@@ -2357,13 +2359,17 @@ class ShopService final : public base::SupportsUserData::Data,
     const bool fixture = initial.SchemeIs("http") &&
                          initial.host() == "127.0.0.1" &&
                          initial.path() == "/ecom-login-fixture";
-    const bool buyer =
+    const bool seller = Field(request, "method") == "task.dev-seller-login";
+    const bool buyer = !seller &&
         initial == GURL("https://login.taobao.com/member/login.jhtml") &&
         IsTaobaoBuyerContainer(profile_, task.container_id);
     if (base::CommandLine::ForCurrentProcess()->GetProgram().BaseName()
             .AsUTF8Unsafe() != "Ecom Dev" ||
         profile_->GetPath().DirName().BaseName().AsUTF8Unsafe() != "Ecom-Dev" ||
-        (!fixture && !buyer) || !TaskTabMatches(task) ||
+        (seller ? (!fixture && (initial != GURL("https://myseller.taobao.com/") ||
+                                !IsTaobaoMerchantContainer(profile_, task.container_id)))
+                : (!fixture && !buyer)) ||
+        !TaskTabMatches(task) ||
         task.tab_id != request.FindInt("tabId") ||
         Field(request, "containerId") != task.container_id ||
         task.window->GetWindow()->IsVisible() || !task.other_tabs.empty()) {
@@ -2371,7 +2377,8 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     const bool agree = request.FindBool("acceptBuyerAgreement").value_or(false);
-    if (task.login_dispatched != agree || task.agreement_dispatched) {
+    if ((seller && agree) || task.login_dispatched != agree ||
+        task.agreement_dispatched) {
       std::move(reply).Run(TaskError("LOGIN_ALREADY_DISPATCHED"));
       return;
     }
@@ -2394,7 +2401,32 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     // The buyer entry redirects to the first-party Havana login page.
     // Keep the exact landing URL pinned across the asynchronous AX read.
-    if (landing != initial &&
+    content::WeakDocumentPtr seller_document;
+    if (seller) {
+      if (!fixture && (frame->GetLastCommittedOrigin().Serialize() !=
+                           "https://loginmyseller.taobao.com" ||
+                       landing.path() != "/")) {
+        std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
+        return;
+      }
+      int matches = 0;
+      frame->ForEachRenderFrameHost([&](content::RenderFrameHost* child) {
+        if (child->GetParent() != frame || TaskFrameBlocker(*child, *frame)) {
+          return;
+        }
+        const auto& origin = child->GetLastCommittedOrigin();
+        if (fixture ? origin.IsSameOriginWith(frame->GetLastCommittedOrigin())
+                    : origin.Serialize() == "https://havanalogin.taobao.com") {
+          ++matches;
+          seller_document = child->GetWeakDocumentPtr();
+        }
+      });
+      if (matches != 1) {
+        std::move(reply).Run(TaskError(matches ? "LOGIN_FRAME_AMBIGUOUS"
+                                              : "TASK_PAGE_NOT_READY"));
+        return;
+      }
+    } else if (landing != initial &&
         !(buyer && landing == GURL("https://login.taobao.com/havanaone/"
                                    "login/login.htm?bizName=taobao"))) {
       std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
@@ -2402,16 +2434,19 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     task.busy = true;
     task.page->RequestAXTreeSnapshot(
-        base::BindOnce(&ShopService::BuyerLoginSnapshot, weak_.GetWeakPtr(),
+        base::BindOnce(&ShopService::TaskLoginSnapshot, weak_.GetWeakPtr(),
                        id, frame->GetWeakDocumentPtr(), landing,
-                       focus, submit, agree, std::move(reply)),
+                       seller, seller_document, focus, submit, agree, std::move(reply)),
         ui::kAXModeWebContentsOnly, 1500, base::Seconds(2),
-        content::WebContents::AXTreeSnapshotPolicy::kSameOriginDirectDescendants);
+        seller ? content::WebContents::AXTreeSnapshotPolicy::kAll
+               : content::WebContents::AXTreeSnapshotPolicy::kSameOriginDirectDescendants);
   }
 
-  void BuyerLoginSnapshot(std::string id,
+  void TaskLoginSnapshot(std::string id,
                           content::WeakDocumentPtr document,
                           GURL landing,
+                          bool seller,
+                          content::WeakDocumentPtr seller_document,
                           bool focus,
                           bool submit,
                           bool agree,
@@ -2439,6 +2474,42 @@ class ShopService final : public base::SupportsUserData::Data,
                                .Set("tabId", task.tab_id)
                                .Set("taskId", id));
     };
+    ui::AXTree tree;
+    ui::AXNode* login_root = nullptr;
+    if (seller) {
+      auto* child = seller_document.AsRenderFrameHostIfValid();
+      if (!child || child->GetParent() != frame || TaskFrameBlocker(*child, *frame)) {
+        finish("frame-changed");
+        return;
+      }
+      // Combined AX trees link a child document to its iframe, but leave
+      // its offset container unset. Anchor only the pinned login frame.
+      std::map<ui::AXNodeID, ui::AXNodeID> parents;
+      for (const auto& node : update.nodes) {
+        for (auto child_id : node.child_ids) {
+          parents[child_id] = node.id;
+        }
+      }
+      ui::AXNodeID root_id = 0;
+      for (auto& node : update.nodes) {
+        if (node.role != ax::mojom::Role::kRootWebArea ||
+            node.GetStringAttribute(ax::mojom::StringAttribute::kUrl) !=
+                child->GetLastCommittedURL().spec()) {
+          continue;
+        }
+        if (root_id || !parents.contains(node.id)) {
+          finish("frame-ambiguous");
+          return;
+        }
+        root_id = node.id;
+        node.relative_bounds.offset_container_id = parents.at(node.id);
+      }
+      if (!root_id || !tree.Unserialize(update) ||
+          !(login_root = tree.GetFromId(root_id))) {
+        finish("frame-unavailable");
+        return;
+      }
+    }
     int accounts = 0;
     int passwords = 0;
     int buttons = 0;
@@ -2465,6 +2536,15 @@ class ShopService final : public base::SupportsUserData::Data,
           (node.role == ax::mojom::Role::kDialog && (!agree || ++dialogs > 1))) {
         finish("verification-required");
         return;
+      }
+      if (seller) {
+        auto* owner = tree.GetFromId(node.id);
+        while (owner && owner->GetRole() != ax::mojom::Role::kRootWebArea) {
+          owner = owner->GetParent();
+        }
+        if (owner != login_root) {
+          continue;
+        }
       }
       if (agree) {
         if (node.role == ax::mojom::Role::kLink) {
@@ -2512,9 +2592,8 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     const auto target = agree ? accept : (focus ? account : button);
-    ui::AXTree tree;
     auto* view = task.page->GetRenderWidgetHostView();
-    if (!view || !tree.Unserialize(update) || !tree.GetFromId(target) ||
+    if (!view || (!seller && !tree.Unserialize(update)) || !tree.GetFromId(target) ||
         !tree.root()) {
       finish("layout-unavailable");
       return;
@@ -2528,8 +2607,20 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     rect.Scale(size.width() / root.width(), size.height() / root.height());
-    const auto point = rect.CenterPoint();
-    if (!gfx::RectF(gfx::Rect(size)).Contains(point)) {
+    auto point = rect.CenterPoint();
+    if (seller) {
+      auto* child_view = seller_document.AsRenderFrameHostIfValid()->GetView();
+      if (!child_view || !tree.GetTreeBounds(login_root->GetParent()).Contains(
+                             tree.GetTreeBounds(tree.GetFromId(target)).CenterPoint())) {
+        finish("frame-layout-unavailable");
+        return;
+      }
+      if (child_view != view) {
+        point = child_view->TransformRootPointToViewCoordSpace(point);
+        view = child_view;
+      }
+    }
+    if (!gfx::RectF(gfx::Rect(view->GetViewBounds().size())).Contains(point)) {
       finish("layout-unavailable");
       return;
     }
