@@ -1689,6 +1689,8 @@ class ShopService final : public base::SupportsUserData::Data,
     bool busy = false;
     bool account_clicked = false;
     bool session_login = false;
+    bool switched_account_mode = false;
+    bool merchant_terms_clicked = false;
     bool login_dispatched = false;
     bool agreement_dispatched = false;
     content::WeakDocumentPtr login_document;
@@ -2408,6 +2410,9 @@ class ShopService final : public base::SupportsUserData::Data,
     const auto* shop = profile_->GetPrefs()
                            ->GetDict(containers::prefs::kShopContainers)
                            .FindDict(task.container_id);
+    const bool red = native && shop &&
+        GetXiaohongshuSurface(*shop) == XiaohongshuSurface::kMerchant &&
+        initial == GURL(kXiaohongshuMerchantOrigin);
     const bool wholesale = native && shop && UsesAlibaba1688Verification(*shop) &&
         initial == GURL("https://login.1688.com/member/signin.htm");
     const bool pdd = native && shop && Field(*shop, "platform") == "pinduoduo" &&
@@ -2419,7 +2424,7 @@ class ShopService final : public base::SupportsUserData::Data,
     if ((native ? (!task.session_login || fixture) : (!dev || !fixture)) ||
         (seller ? (!fixture && (initial != GURL("https://myseller.taobao.com/") ||
                                 !IsTaobaoMerchantContainer(profile_, task.container_id)))
-                : (!fixture && !buyer && !wholesale && !pdd)) ||
+                : (!fixture && !buyer && !wholesale && !pdd && !red)) ||
         !TaskTabMatches(task) ||
         task.tab_id != request.FindInt("tabId") ||
         Field(request, "containerId") != task.container_id ||
@@ -2428,14 +2433,19 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     const bool agree = request.FindBool("acceptBuyerAgreement").value_or(false);
-    if (((seller || wholesale || pdd) && agree) || task.login_dispatched != agree ||
+    if (((seller || wholesale || pdd || red) && agree) || task.login_dispatched != agree ||
         task.agreement_dispatched) {
       std::move(reply).Run(TaskError("LOGIN_ALREADY_DISPATCHED"));
       return;
     }
     const bool focus = request.FindBool("focusAccount").value_or(false);
     const bool submit = request.FindBool("submit").value_or(false);
-    if ((focus && (submit || task.account_clicked)) ||
+    const bool mode = request.FindBool("selectAccountMode").value_or(false);
+    const bool terms = request.FindBool("acceptMerchantTerms").value_or(false);
+    if (((mode || terms) && (!red || focus || submit || agree)) ||
+        (mode && (terms || task.switched_account_mode)) ||
+        (terms && task.merchant_terms_clicked) ||
+        (focus && (submit || task.account_clicked)) ||
         (agree && (focus || submit))) {
       std::move(reply).Run(TaskError("LOGIN_FOCUS_UNAVAILABLE"));
       return;
@@ -2477,6 +2487,21 @@ class ShopService final : public base::SupportsUserData::Data,
                                               : "TASK_PAGE_NOT_READY"));
         return;
       }
+    } else if (red) {
+      net::QueryIterator it(landing);
+      bool service = !it.IsAtEnd() && it.GetKey() == "service" &&
+                     GURL(it.GetUnescapedValue()) ==
+                         GURL("https://ark.xiaohongshu.com/ark");
+      if (service) {
+        it.Advance();
+      }
+      if (!service || !it.IsAtEnd() || landing.has_username() ||
+          landing.has_password() || landing.path() != "/login" ||
+          frame->GetLastCommittedOrigin().Serialize() !=
+              "https://customer.xiaohongshu.com") {
+        std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
+        return;
+      }
     } else if (wholesale || pdd) {
       if (landing.has_username() || landing.has_password() ||
           (wholesale ? !Is1688SignInLanding(landing)
@@ -2494,7 +2519,8 @@ class ShopService final : public base::SupportsUserData::Data,
     task.page->RequestAXTreeSnapshot(
         base::BindOnce(&ShopService::TaskLoginSnapshot, weak_.GetWeakPtr(),
                        id, frame->GetWeakDocumentPtr(), landing,
-                       seller, seller_document, focus, submit, agree, std::move(reply)),
+                       seller, seller_document, focus, submit, agree,
+                       red, mode, terms, std::move(reply)),
         ui::kAXModeWebContentsOnly, 1500, base::Seconds(2),
         seller ? content::WebContents::AXTreeSnapshotPolicy::kAll
                : content::WebContents::AXTreeSnapshotPolicy::kSameOriginDirectDescendants);
@@ -2508,6 +2534,9 @@ class ShopService final : public base::SupportsUserData::Data,
                           bool focus,
                           bool submit,
                           bool agree,
+                          bool red,
+                          bool mode,
+                          bool terms,
                           TaskReply reply,
                           ui::AXTreeUpdate& update) {
     auto it = tasks_.find(id);
@@ -2568,6 +2597,13 @@ class ShopService final : public base::SupportsUserData::Data,
         return;
       }
     }
+    int switches = 0;
+    int sms_tabs = 0;
+    int boxes = 0;
+    int consent_labels = 0;
+    ui::AXNodeID switch_id = 0;
+    ui::AXNodeID box_id = 0;
+    auto checked = ax::mojom::CheckedState::kNone;
     int accounts = 0;
     int passwords = 0;
     int buttons = 0;
@@ -2590,7 +2626,9 @@ class ShopService final : public base::SupportsUserData::Data,
       if (name.find("安全验证") != std::string::npos ||
           name.find("滑块") != std::string::npos ||
           name.find("请完成验证") != std::string::npos ||
-          name.find("验证码") != std::string::npos ||
+          (name.find("验证码") != std::string::npos &&
+           !(red && (name == "验证码" || name == "收不到验证码" ||
+                     name == "发送验证码"))) ||
           (node.role == ax::mojom::Role::kDialog && (!agree || ++dialogs > 1))) {
         finish("verification-required");
         return;
@@ -2620,6 +2658,27 @@ class ShopService final : public base::SupportsUserData::Data,
         }
         continue;
       }
+      if (red) {
+        if (node.role == ax::mojom::Role::kStaticText) {
+          if (name == "账号登录") {
+            ++switches;
+            switch_id = node.id;
+          }
+          sms_tabs += name == "短信登录";
+          consent_labels += name == "登录即代表同意";
+          agreements += name == "用户协议";
+          policies += name == "隐私政策";
+        }
+        if (node.role == ax::mojom::Role::kCheckBox &&
+            node.GetRestriction() == ax::mojom::Restriction::kNone) {
+          ++boxes;
+          box_id = node.id;
+          checked = node.GetCheckedState();
+        }
+        if (name == "请选择选项") {
+          continue;
+        }
+      }
       if (node.IsTextField()) {
         if (node.HasState(ax::mojom::State::kProtected)) {
           ++passwords;
@@ -2641,15 +2700,33 @@ class ShopService final : public base::SupportsUserData::Data,
       finish("agreement-unavailable");
       return;
     }
-    if (!agree && (accounts != 1 || passwords != 1 || buttons != 1)) {
+    const bool switchable = red && !passwords && switches == 1 && sms_tabs == 1;
+    if (mode != switchable) {
+      finish(switchable ? "account-mode-required" : "form-unavailable");
+      return;
+    }
+    if (!mode && !agree && (accounts != 1 || passwords != 1 || buttons != 1)) {
       finish("form-unavailable");
       return;
     }
-    if (!agree && (filled ? !submit : !focus)) {
+    if (red && !mode && filled) {
+      if (boxes != 1 || agreements != 1 || policies != 1 || consent_labels != 1 ||
+          (checked != ax::mojom::CheckedState::kTrue &&
+           checked != ax::mojom::CheckedState::kFalse)) {
+        finish("terms-unavailable");
+        return;
+      }
+      if (terms != (checked == ax::mojom::CheckedState::kFalse)) {
+        finish(terms ? "terms-changed" : "merchant-terms-required");
+        return;
+      }
+    }
+    if (!mode && !agree && !(terms && filled) && (filled ? !submit : !focus)) {
       finish(filled ? "ready" : "prefill-required");
       return;
     }
-    const auto target = agree ? accept : (focus ? account : button);
+    const auto target = mode ? switch_id : terms ? box_id :
+                        agree ? accept : focus ? account : button;
     auto* view = task.page->GetRenderWidgetHostView();
     if (!view || (!seller && !tree.Unserialize(update)) || !tree.GetFromId(target) ||
         !tree.root()) {
@@ -2682,7 +2759,11 @@ class ShopService final : public base::SupportsUserData::Data,
       finish("layout-unavailable");
       return;
     }
-    if (focus) {
+    if (mode) {
+      task.switched_account_mode = true;
+    } else if (terms) {
+      task.merchant_terms_clicked = true;
+    } else if (focus) {
       task.account_clicked = true;
     } else if (agree) {
       task.agreement_dispatched = true;
@@ -2699,7 +2780,8 @@ class ShopService final : public base::SupportsUserData::Data,
           type, point, point, Event::Button::kLeft, 1, flags,
           base::TimeTicks::Now()));
     }
-    finish(agree ? "agreement-dispatched" :
+    finish(mode ? "mode-selected" : terms ? "terms-clicked" :
+           agree ? "agreement-dispatched" :
                    (focus ? "account-clicked" : "dispatched"));
   }
 
