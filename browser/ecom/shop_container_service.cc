@@ -2628,7 +2628,7 @@ class ShopService final : public base::SupportsUserData::Data,
           name.find("请完成验证") != std::string::npos ||
           (name.find("验证码") != std::string::npos &&
            !(red && (name == "验证码" || name == "收不到验证码" ||
-                     name == "发送验证码"))) ||
+                     name == "收不到验证码？" || name == "发送验证码"))) ||
           (node.role == ax::mojom::Role::kDialog && (!agree || ++dialogs > 1))) {
         finish("verification-required");
         return;
