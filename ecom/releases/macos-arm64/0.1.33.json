@@ -35,7 +35,7 @@
   "nativeSmokeTest": true,
   "localUpdateRecoveryVerified": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "legacyMigrationVerified": true,
   "tarballBytes": 132977617,
   "integrity": "sha512-9OUUd9Q7PiwebJ403AR3NrExhF1MFaGKaS7fy86tzgd4GyIb3LXk+VSLLruwOK8gh3ws1obM0aYFJQS5nuH1YQ==",
@@ -44,5 +44,7 @@
     "verified": true,
     "sourceRevision": "a8b4e11a0010828e1c9f484541a7954e540b1cd0",
     "evidencePath": "docs/ecom/release-evidence/dev-0.1.33.md"
-  }
+  },
+  "publicInstallVerified": true,
+  "publishedAt": "2026-12-13T16:06:10.346Z"
 }
