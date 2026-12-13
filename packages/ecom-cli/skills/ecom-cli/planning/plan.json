@@ -2,21 +2,21 @@
   "language": "zh-CN",
   "title": "Ecom CLI 1688 商品详情",
   "summary": "用商品 ID 或详情链接获取商品素材链接、规格价格及页面详情，生成一份 JSON。",
-  "revision": 37,
+  "revision": 38,
   "status": "DELIVERED",
-  "input": "1688 商品 ID 或商品详情链接，以及可选的新 JSON 文件路径。",
+  "input": "1688 商品 ID 或详情链接、目标 Ecom 账号，以及可选的新 JSON 文件路径。",
   "output": "一个包含素材链接、SKU 价格、商品属性、资质证书和包装信息的 JSON 文件。",
   "steps": [
     {
       "name": "固定商品与读取页面",
-      "input": "商品 ID 或详情链接",
-      "work": "在电商 Chrome 后台打开精确商品，读取页面初始化字段、详情 CDN 载荷和资质响应。",
+      "input": "商品 ID 或详情链接，以及目标 Ecom 账号。",
+      "work": "在 Ecom 账号的隐藏页面打开精确商品，读取页面数据、详情 CDN 载荷及自然发起的资质响应。",
       "handoff": "完成商品身份核对的页面数据。",
-      "method": "复用 9223 电商 Chrome 会话，监听该次页面加载中的资质查询。",
+      "method": "通过 Ecom 用户专属原生信箱定位实例和账号，由浏览器执行固定的取数逻辑。",
       "evidence": "商品详情初始化数据、CDN 载荷和平台资质响应。",
       "decision": "保留链接中的商品展示参数，核对页面和响应商品 ID。",
-      "exception": "平台要求登录或验证时，在对应 Chrome 处理。",
-      "acceptance": "读取后关闭本次标签，核对原有页面列表。"
+      "exception": "平台要求登录或验证时，在同一 Ecom 账号中处理。版本缺少原生能力时，返回升级要求。",
+      "acceptance": "销毁隐藏页面，核对原有窗口与标签状态。"
     },
     {
       "name": "生成并核对详情报告",
@@ -40,8 +40,8 @@
     ]
   },
   "openDecisions": [],
-  "scope": "1688 容器化能力由现有 9223 Chrome 会话承载，ecom-cli 输出报告和结构化回执。",
-  "verification": "在 macOS 中用链接和商品 ID 分别验收，覆盖有视频及无视频的商品，核对 JSON 权限和后台标签清理。",
+  "scope": "Ecom 在目标 1688 账号的隐藏页面读取商品，ecom-cli 输出报告和结构化回执。",
+  "verification": "macOS Ecom 普通窗口模式中，在同一 1688 账号核对视频和资质样本。关闭调试监听后复测资质、详情图及标签状态。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -377,6 +377,15 @@
       "reason": "将商品页面素材链接和对应规格、属性、资质、包装信息汇集到同一文件。",
       "validation": "macOS 电商 Chrome 已实测链接和商品 ID 两类输入，核对了有视频及无视频样本、SKU 价格、资质响应、包装和后台标签清理。",
       "skillVersion": "0.10.0"
+    },
+    {
+      "revision": 38,
+      "kind": "updated",
+      "date": "2026-12-13",
+      "change": "在 Ecom 账号的隐藏页面完成 1688 商品取数。",
+      "reason": "商品页面和资质查询使用调用方选定的 Ecom 账号会话。",
+      "validation": "macOS 实测视频、详情图和资质响应。关闭调试监听后复测商品资质、详情图与标签状态。CLI 回归测试通过。",
+      "skillVersion": "0.11.1"
     }
   ]
 }
