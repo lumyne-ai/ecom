@@ -259,6 +259,19 @@ std::string EffectiveContainerPasswordOrigin(Profile* profile,
       IsTaobaoBuyerContainer(profile, id)) {
     return kTaobaoBuyerLoginOrigin;
   }
+  // Ark redirects its merchant sign-in to the B-side identity service.
+  // Never apply this binding to a personal account or a custom platform.
+  if (saved_origin == "https://ark.xiaohongshu.com" &&
+      url::Origin::Create(GetShopHomepage(profile, std::string(id)))
+              .Serialize() == saved_origin) {
+    const auto* shop = profile->GetPrefs()
+                           ->GetDict(containers::prefs::kShopContainers)
+                           .FindDict(id);
+    const auto* platform = shop ? shop->FindString("platform") : nullptr;
+    if (platform && *platform == "xiaohongshu") {
+      return "https://customer.xiaohongshu.com";
+    }
+  }
   // The 1688 presets use Taobao's HTTPS login page. Migrate only the
   // credential binding that matches the container's configured homepage.
   if ((saved_origin == "https://www.1688.com" ||
