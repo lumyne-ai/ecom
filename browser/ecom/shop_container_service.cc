@@ -1659,6 +1659,8 @@ class ShopService final : public base::SupportsUserData::Data,
     bool busy = false;
     bool account_clicked = false;
     bool login_dispatched = false;
+    bool agreement_dispatched = false;
+    content::WeakDocumentPtr login_document;
     bool archived = false;
     bool downloads_truncated = false;
     std::vector<TaskTab> other_tabs;
@@ -2368,13 +2370,15 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("LOGIN_TARGET_UNAVAILABLE"));
       return;
     }
-    if (task.login_dispatched) {
+    const bool agree = request.FindBool("acceptBuyerAgreement").value_or(false);
+    if (task.login_dispatched != agree || task.agreement_dispatched) {
       std::move(reply).Run(TaskError("LOGIN_ALREADY_DISPATCHED"));
       return;
     }
     const bool focus = request.FindBool("focusAccount").value_or(false);
     const bool submit = request.FindBool("submit").value_or(false);
-    if (focus && (submit || task.account_clicked)) {
+    if ((focus && (submit || task.account_clicked)) ||
+        (agree && (focus || submit))) {
       std::move(reply).Run(TaskError("LOGIN_FOCUS_UNAVAILABLE"));
       return;
     }
@@ -2384,6 +2388,10 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     const auto& landing = frame->GetLastCommittedURL();
+    if (agree && task.login_document.AsRenderFrameHostIfValid() != frame) {
+      std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
+      return;
+    }
     // The buyer entry redirects to the first-party Havana login page.
     // Keep the exact landing URL pinned across the asynchronous AX read.
     if (landing != initial &&
@@ -2396,7 +2404,7 @@ class ShopService final : public base::SupportsUserData::Data,
     task.page->RequestAXTreeSnapshot(
         base::BindOnce(&ShopService::BuyerLoginSnapshot, weak_.GetWeakPtr(),
                        id, frame->GetWeakDocumentPtr(), landing,
-                       focus, submit, std::move(reply)),
+                       focus, submit, agree, std::move(reply)),
         ui::kAXModeWebContentsOnly, 1500, base::Seconds(2),
         content::WebContents::AXTreeSnapshotPolicy::kSameOriginDirectDescendants);
   }
@@ -2406,6 +2414,7 @@ class ShopService final : public base::SupportsUserData::Data,
                           GURL landing,
                           bool focus,
                           bool submit,
+                          bool agree,
                           TaskReply reply,
                           ui::AXTreeUpdate& update) {
     auto it = tasks_.find(id);
@@ -2418,7 +2427,8 @@ class ShopService final : public base::SupportsUserData::Data,
     auto* frame = document.AsRenderFrameHostIfValid();
     if (!frame || !TaskTabMatches(task) || TaskMainFrame(task) != frame ||
         frame->GetLastCommittedURL() != landing ||
-        task.control != TaskControl::kAgent || task.login_dispatched ||
+        task.control != TaskControl::kAgent || task.login_dispatched != agree ||
+        task.agreement_dispatched ||
         task.window->GetWindow()->IsVisible() || !task.other_tabs.empty()) {
       std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
       return;
@@ -2432,6 +2442,13 @@ class ShopService final : public base::SupportsUserData::Data,
     int accounts = 0;
     int passwords = 0;
     int buttons = 0;
+    int accepts = 0;
+    int declines = 0;
+    int agreements = 0;
+    int policies = 0;
+    int client_terms = 0;
+    int dialogs = 0;
+    ui::AXNodeID accept = 0;
     bool filled = true;
     ui::AXNodeID account = 0;
     ui::AXNodeID button = 0;
@@ -2445,9 +2462,25 @@ class ShopService final : public base::SupportsUserData::Data,
           name.find("滑块") != std::string::npos ||
           name.find("请完成验证") != std::string::npos ||
           name.find("验证码") != std::string::npos ||
-          node.role == ax::mojom::Role::kDialog) {
+          (node.role == ax::mojom::Role::kDialog && (!agree || ++dialogs > 1))) {
         finish("verification-required");
         return;
+      }
+      if (agree) {
+        if (node.role == ax::mojom::Role::kLink) {
+          agreements += name == "《淘宝平台服务协议》";
+          policies += name == "《隐私权政策》";
+          client_terms += name == "《支付宝及客户端服务协议》";
+        }
+        if (node.role == ax::mojom::Role::kButton &&
+            node.GetRestriction() == ax::mojom::Restriction::kNone) {
+          declines += name == "不同意";
+          if (name == "同意") {
+            ++accepts;
+            accept = node.id;
+          }
+        }
+        continue;
       }
       if (node.IsTextField()) {
         if (node.HasState(ax::mojom::State::kProtected)) {
@@ -2465,15 +2498,20 @@ class ShopService final : public base::SupportsUserData::Data,
         button = node.id;
       }
     }
-    if (accounts != 1 || passwords != 1 || buttons != 1) {
+    if (agree && (accepts != 1 || declines != 1 || agreements != 1 ||
+                  policies != 1 || client_terms != 1)) {
+      finish("agreement-unavailable");
+      return;
+    }
+    if (!agree && (accounts != 1 || passwords != 1 || buttons != 1)) {
       finish("form-unavailable");
       return;
     }
-    if (filled ? !submit : !focus) {
+    if (!agree && (filled ? !submit : !focus)) {
       finish(filled ? "ready" : "prefill-required");
       return;
     }
-    const auto target = focus ? account : button;
+    const auto target = agree ? accept : (focus ? account : button);
     ui::AXTree tree;
     auto* view = task.page->GetRenderWidgetHostView();
     if (!view || !tree.Unserialize(update) || !tree.GetFromId(target) ||
@@ -2497,8 +2535,11 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     if (focus) {
       task.account_clicked = true;
+    } else if (agree) {
+      task.agreement_dispatched = true;
     } else {
       task.login_dispatched = true;
+      task.login_document = frame->GetWeakDocumentPtr();
     }
     using Event = blink::WebMouseEvent;
     for (auto type : {Event::Type::kMouseDown, Event::Type::kMouseUp}) {
@@ -2509,7 +2550,8 @@ class ShopService final : public base::SupportsUserData::Data,
           type, point, point, Event::Button::kLeft, 1, flags,
           base::TimeTicks::Now()));
     }
-    finish(focus ? "account-clicked" : "dispatched");
+    finish(agree ? "agreement-dispatched" :
+                   (focus ? "account-clicked" : "dispatched"));
   }
 
   void ReadTaobaoTaskPage(const std::string& id,
