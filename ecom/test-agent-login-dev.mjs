@@ -28,11 +28,11 @@ async function start(containerId, url, taskId) {
   return {containerId, taskId, tabId:task.tabId};
 }
 
-async function inspect(target, waitForForm = false) {
+async function inspect(target, waitForForm = false, method = 'task.dev-buyer-login') {
   for (let n = 0; n < 8; n++) {
     await delay(500);
     try {
-      const result = await call('task.dev-buyer-login', target);
+      const result = await call(method, target);
       if (n < 7 && (result.loginProbe === 'prefill-required' ||
           (waitForForm && result.loginProbe === 'form-unavailable'))) continue;
       return result.loginProbe;
@@ -61,6 +61,13 @@ async function fixture() {
     }
     if (url.pathname !== '/ecom-login-fixture') return res.writeHead(404).end();
     res.writeHead(200, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+    if (mode === 'seller') {
+      res.end(`<!doctype html><title>Seller login fixture</title>
+        <button onclick="fetch('/clicked?mode=wrong')">登录</button>
+        <iframe style="display:block;border:none;margin:65px 100px;width:510px;height:420px"
+          src="/ecom-login-fixture?mode=embedded"></iframe>`);
+      return;
+    }
     res.end(`<!doctype html><title>Local sign-in fixture</title>
       <main style="margin:10vh auto;width:320px">
       <label>测试账号<input value="demo" autocomplete="off"></label>
@@ -127,6 +134,25 @@ async function fixture() {
         await delay(350);
       }
     }
+    events.length = 0;
+    const taskId = randomUUID();
+    try {
+      const target = await start(containerId,
+        'http://127.0.0.1:' + server.address().port + '/ecom-login-fixture?mode=seller', taskId);
+      const method = 'task.dev-seller-login';
+      assert.equal(await inspect(target, true, method), 'ready');
+      await assert.rejects(call(method, {...target, acceptBuyerAgreement:true}));
+      const dispatch = () => call(method, {...target, submit:true});
+      assert.equal((await dispatch()).loginProbe, 'dispatched');
+      await assert.rejects(dispatch(), {code:'LOGIN_ALREADY_DISPATCHED'});
+      for (let n=0; n<20 && !events.length; n++) await delay(100);
+      assert.deepEqual(events, ['filled']);
+      assert.equal(front(), original);
+      console.log('Seller iframe received one click, top page received none');
+    } finally {
+      await call('task.close', {taskId}).catch(e => { if (e.code !== 'TASK_NOT_FOUND') throw e; });
+      await delay(350);
+    }
   } finally {
     server.close();
     server.closeAllConnections();
@@ -168,19 +194,19 @@ async function buyer(containerId, taskId, allowAgreement) {
   }
 }
 
-async function attemptLogin(target, verify, allowAgreement) {
-  let state = await inspect(target, true);
+async function attemptLogin(target, verify, allowAgreement, method = 'task.dev-buyer-login') {
+  let state = await inspect(target, true, method);
   console.log('Preflight:', state, 'tab', target.tabId);
   if (state === 'prefill-required') {
     const original = front();
-    state = (await call('task.dev-buyer-login', {...target, focusAccount:true})).loginProbe;
+    state = (await call(method, {...target, focusAccount:true})).loginProbe;
     console.log('Account field:', state, 'same foreground app:', front() === original);
-    if (state === 'account-clicked') state = await inspect(target);
+    if (state === 'account-clicked') state = await inspect(target, false, method);
     console.log('Prefill check:', state);
   }
   if (state === 'ready') {
     const original = front();
-    state = (await call('task.dev-buyer-login', {...target, submit:true})).loginProbe;
+    state = (await call(method, {...target, submit:true})).loginProbe;
     console.log('Native input:', state, 'same foreground app:', front() === original);
     if (state === 'dispatched') {
       if (allowAgreement) {
@@ -201,9 +227,44 @@ async function attemptLogin(target, verify, allowAgreement) {
   return state;
 }
 
+async function seller(containerId, taskId) {
+  const {container} = await inspectInConnection(connection, containerId);
+  assert.ok(container.id === containerId && container.platform === 'taobao' &&
+    container.login.service === 'sycm' && container.login.identityBound);
+  const target = await start(containerId, 'https://myseller.taobao.com/', taskId);
+  console.log('Seller task', taskId, 'tab', target.tabId);
+  const status = () => call('shops.login-status', {containerId, service:'qianniu'});
+  const verify = async () => {
+    const page = await status();
+    console.log('Qianniu:', page.status);
+    if (page.status !== 'backend-page') return {authenticationState:page.status};
+    const {container: checked} = await verifyInConnection(connection, containerId);
+    console.log('Bound identity confirmed:', checked.login.identityConfirmed);
+    return {authenticationState:checked.login.identityConfirmed ? 'authenticated' : 'identity-unconfirmed'};
+  };
+  let state;
+  try {
+    await delay(3500);
+    const page = await status();
+    console.log('Initial:', page.status);
+    state = page.status === 'login-page'
+      ? await attemptLogin(target, verify, false, 'task.dev-seller-login')
+      : (await verify()).authenticationState;
+    console.log('Seller result:', state);
+  } finally {
+    if (state === 'authenticated') {
+      await call('task.finish', {taskId});
+      await call('task.close', {taskId});
+    } else {
+      await call('task.handoff', {taskId, deferActivation:true});
+    }
+  }
+}
+
 const args = process.argv.slice(2);
 if (!args.length) await fixture();
+else if (args.length === 3 && args[0] === '--seller-once') await seller(args[1], args[2]);
 else if (args[0] === '--submit-once' && (args.length === 3 ||
     (args.length === 4 && args[3] === '--accept-buyer-agreement'))) {
   await buyer(args[1], args[2], args.length === 4);
-} else throw new Error('Use no arguments for local fixtures or --submit-once BUYER_ID NEW_TASK_UUID [--accept-buyer-agreement] with explicit consent.');
+} else throw new Error('Use no arguments for local fixtures. With explicit consent, use --seller-once SELLER_ID NEW_TASK_UUID or --submit-once BUYER_ID NEW_TASK_UUID [--accept-buyer-agreement].');
