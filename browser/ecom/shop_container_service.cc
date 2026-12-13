@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "base/base64.h"
+#include "base/command_line.h"
 #include "base/feature_list.h"
 #include "base/functional/bind.h"
 #include "base/hash/hash.h"
@@ -80,6 +81,7 @@
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_handle_user_data.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/security_principal.h"
 #include "content/public/browser/site_instance.h"
@@ -111,6 +113,10 @@
 #include "services/network/public/mojom/web_sandbox_flags.mojom.h"
 #include "third_party/re2/src/re2/re2.h"
 #include "third_party/boringssl/src/include/openssl/md5.h"
+#include "third_party/blink/public/common/input/web_mouse_event.h"
+#include "ui/accessibility/ax_mode.h"
+#include "ui/accessibility/ax_tree.h"
+#include "ui/accessibility/ax_tree_update.h"
 #include "ui/base/base_window.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/webui/web_ui_util.h"
@@ -1527,6 +1533,10 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(std::move(receipt));
       return;
     }
+    if (method == "task.dev-buyer-login" && !from_panel) {
+      ProbeBuyerLogin(id, task, request, std::move(reply));
+      return;
+    }
     if (method == "task.taobao-page") {
       ReadTaobaoTaskPage(id, task, request, std::move(reply));
       return;
@@ -1647,6 +1657,7 @@ class ShopService final : public base::SupportsUserData::Data,
     TaskReply script_reply;
     TaskControl control = TaskControl::kAgent;
     bool busy = false;
+    bool login_dispatched = false;
     bool archived = false;
     bool downloads_truncated = false;
     std::vector<TaskTab> other_tabs;
@@ -2331,6 +2342,154 @@ class ShopService final : public base::SupportsUserData::Data,
     page->GetController().LoadURL(url, content::Referrer(),
                                   ui::PAGE_TRANSITION_FROM_API, {});
     return TaskReceipt(id, it->second);
+  }
+
+  // Development test only. Never accept caller-supplied input, coordinates,
+  // credentials or selectors. Only inspect a dedicated login task.
+  void ProbeBuyerLogin(const std::string& id,
+                       PageTask& task,
+                       const base::DictValue& request,
+                       TaskReply reply) {
+    const auto& initial = task.initial_url;
+    const bool fixture = initial.SchemeIs("http") &&
+                         initial.host() == "127.0.0.1" &&
+                         initial.path() == "/ecom-login-fixture";
+    const bool buyer =
+        initial == GURL("https://login.taobao.com/member/login.jhtml") &&
+        IsTaobaoBuyerContainer(profile_, task.container_id);
+    if (base::CommandLine::ForCurrentProcess()->GetProgram().BaseName()
+            .AsUTF8Unsafe() != "Ecom Dev" ||
+        profile_->GetPath().DirName().BaseName().AsUTF8Unsafe() != "Ecom-Dev" ||
+        (!fixture && !buyer) || !TaskTabMatches(task) ||
+        task.tab_id != request.FindInt("tabId") ||
+        Field(request, "containerId") != task.container_id ||
+        task.window->GetWindow()->IsVisible() || !task.other_tabs.empty()) {
+      std::move(reply).Run(TaskError("LOGIN_TARGET_UNAVAILABLE"));
+      return;
+    }
+    if (task.login_dispatched) {
+      std::move(reply).Run(TaskError("LOGIN_ALREADY_DISPATCHED"));
+      return;
+    }
+    auto* frame = TaskMainFrame(task);
+    if (!frame || task.page->IsLoading()) {
+      std::move(reply).Run(TaskError("TASK_PAGE_NOT_READY"));
+      return;
+    }
+    if (frame->GetLastCommittedURL() != initial) {
+      std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
+      return;
+    }
+    task.busy = true;
+    task.page->RequestAXTreeSnapshot(
+        base::BindOnce(&ShopService::BuyerLoginSnapshot, weak_.GetWeakPtr(),
+                       id, frame->GetWeakDocumentPtr(),
+                       request.FindBool("submit").value_or(false),
+                       std::move(reply)),
+        ui::kAXModeWebContentsOnly, 1500, base::Seconds(2),
+        content::WebContents::AXTreeSnapshotPolicy::kSameOriginDirectDescendants);
+  }
+
+  void BuyerLoginSnapshot(std::string id,
+                          content::WeakDocumentPtr document,
+                          bool submit,
+                          TaskReply reply,
+                          ui::AXTreeUpdate& update) {
+    auto it = tasks_.find(id);
+    if (it == tasks_.end()) {
+      std::move(reply).Run(TaskError("TASK_NOT_FOUND"));
+      return;
+    }
+    auto& task = it->second;
+    task.busy = false;
+    auto* frame = document.AsRenderFrameHostIfValid();
+    if (!frame || !TaskTabMatches(task) || TaskMainFrame(task) != frame ||
+        frame->GetLastCommittedURL() != task.initial_url ||
+        task.control != TaskControl::kAgent || task.login_dispatched ||
+        task.window->GetWindow()->IsVisible() || !task.other_tabs.empty()) {
+      std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
+      return;
+    }
+    auto finish = [&](std::string state) {
+      std::move(reply).Run(base::DictValue().Set("ok", true)
+                               .Set("loginProbe", state)
+                               .Set("tabId", task.tab_id)
+                               .Set("taskId", id));
+    };
+    int accounts = 0;
+    int passwords = 0;
+    int buttons = 0;
+    bool filled = true;
+    ui::AXNodeID button = 0;
+    for (const auto& node : update.nodes) {
+      if (node.IsInvisibleOrIgnored()) {
+        continue;
+      }
+      auto name = node.GetStringAttribute(ax::mojom::StringAttribute::kName);
+      base::RemoveChars(name, " \t\n", &name);
+      if (name.find("安全验证") != std::string::npos ||
+          name.find("滑块") != std::string::npos ||
+          name.find("请完成验证") != std::string::npos ||
+          name.find("验证码") != std::string::npos ||
+          node.role == ax::mojom::Role::kDialog) {
+        finish("verification-required");
+        return;
+      }
+      if (node.IsTextField()) {
+        if (node.HasState(ax::mojom::State::kProtected)) {
+          ++passwords;
+        } else {
+          ++accounts;
+        }
+        filled &= !node.GetStringAttribute(
+                          ax::mojom::StringAttribute::kValue).empty();
+      }
+      if (node.role == ax::mojom::Role::kButton && name == "登录" &&
+          node.GetRestriction() == ax::mojom::Restriction::kNone) {
+        ++buttons;
+        button = node.id;
+      }
+    }
+    if (accounts != 1 || passwords != 1 || buttons != 1) {
+      finish("form-unavailable");
+      return;
+    }
+    if (!filled || !submit) {
+      finish(filled ? "ready" : "prefill-required");
+      return;
+    }
+    ui::AXTree tree;
+    auto* view = task.page->GetRenderWidgetHostView();
+    if (!view || !tree.Unserialize(update) || !tree.GetFromId(button) ||
+        !tree.root()) {
+      finish("layout-unavailable");
+      return;
+    }
+    bool offscreen = false;
+    auto rect = tree.GetTreeBounds(tree.GetFromId(button), &offscreen);
+    const auto size = view->GetViewBounds().size();
+    const auto root = tree.GetTreeBounds(tree.root());
+    if (offscreen || rect.IsEmpty() || size.IsEmpty() || root.IsEmpty()) {
+      finish("layout-unavailable");
+      return;
+    }
+    rect.Scale(size.width() / root.width(), size.height() / root.height());
+    const auto point = rect.CenterPoint();
+    if (!gfx::RectF(gfx::Rect(size)).Contains(point)) {
+      finish("layout-unavailable");
+      return;
+    }
+    task.login_dispatched = true;
+    using Event = blink::WebMouseEvent;
+    for (auto type : {Event::Type::kMouseDown, Event::Type::kMouseUp}) {
+      const int flags = type == Event::Type::kMouseDown
+                            ? blink::WebInputEvent::kLeftButtonDown
+                            : 0;
+      view->GetRenderWidgetHost()->ForwardMouseEvent(Event(
+          type, point, point, Event::Button::kLeft, 1, flags,
+          base::TimeTicks::Now()));
+    }
+    finish("dispatched");
   }
 
   void ReadTaobaoTaskPage(const std::string& id,
