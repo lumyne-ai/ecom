@@ -43,35 +43,49 @@ constexpr char16_t kObserve[] = uR"JS((() => {
     } catch {}
   }
   function record(req,status,url,body,postData){
-    if (url && url!==req.url) return;
+    if (url && url!==req.url) {
+      const actual=identify(req.method,url);
+      if (!actual || new URL(actual.url).pathname!==new URL(req.url).pathname) return;
+      req=actual;
+    }
     if (typeof body!=='string') body=JSON.stringify(body??null);
     if (queue.length>=40 || body.length>4194304 || (bytes+=body.length)>8388608) {overflow=true;return;}
     queue.push({...req,status,body,postData:typeof postData==='string'?postData.slice(0,16384):''});
   }
+  const text=data=>typeof data==='string'?data:data instanceof URLSearchParams?data.toString():
+    data instanceof ArrayBuffer || ArrayBuffer.isView(data)?new TextDecoder().decode(data):'';
   const proto=XMLHttpRequest.prototype, open=proto.open, send=proto.send;
   proto.open=function(method,url,...rest){
-    requests.set(this,identify(method,url));
+    requests.set(this,{method,req:identify(method,url)});
     return open.call(this,method,url,...rest);
   };
   proto.send=function(data){
-    const req=requests.get(this);
-    if (req) {
-      ++pending;
-      this.addEventListener('loadend',()=>{
-        --pending;
-        record(req,this.status,this.responseURL,this.response,data instanceof URLSearchParams?String(data):data);
-      },{once:true});
-    }
+    const {req,method}=requests.get(this)??{};
+    if (req) ++pending;
+    const complete=()=>{
+      if(this.readyState!==4)return;
+      this.removeEventListener('readystatechange',complete,true);
+      if(req)--pending;
+      try {
+        const match=req??identify(method,this.responseURL);
+        if(match)record(match,this.status,this.responseURL,
+            this.responseType==='arraybuffer'?text(this.response):this.response,text(data));
+      }catch{}
+    };
+    this.addEventListener('readystatechange',complete,true);
     return send.apply(this,arguments);
   };
   const original=window.fetch;
   window.fetch=function(input,init){
     const req=identify(init?.method??input?.method??'GET',input?.url??input);
-    const data=req && input instanceof Request && !init?.body?input.clone().text().catch(()=>''):init?.body;
+    let data=init?.body;
+    if(req && input instanceof Request && !data && req.method==='POST'){
+      try{data=input.clone().text().catch(()=>'');}catch{}
+    }
     const promise=original.apply(this,arguments);
     if(req){
       ++pending;
-      promise.then(async r=>record(req,r.status,r.url,await r.clone().text(),await data))
+      promise.then(async r=>record(req,r.status,r.url,await r.clone().text(),text(await data)))
         .catch(()=>record(req,0,'','',null)).finally(()=>--pending);
     }
     return promise;

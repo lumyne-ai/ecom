@@ -163,6 +163,10 @@ class PageRead {
       return;
     }
     if (landing_) {
+      if (base::TimeTicks::Now() - started_ > base::Seconds(35)) {
+        Fail("ITEM_SEARCH_MI_ID_NOT_FOUND");
+        return;
+      }
       const GURL product = TaobaoProductUrlFromSearchLanding(current);
       std::string token;
       if (product.is_valid() && net::GetValueForKeyInQuery(product, "mi_id", &token)) {
@@ -218,6 +222,10 @@ class PageRead {
       return;
     }
     if (qianniu_result_) {
+      if (++missing_batches_ > 20) {
+        Fail("QIANNIU_RAW_RESPONSE_MISSING");
+        return;
+      }
       FinishQianniuIfReady();
       return;
     }
@@ -742,6 +750,7 @@ class PageRead {
   std::unique_ptr<NativeRead> reader_;
   GURL search_url_;
   bool landing_ = false;
+  int missing_batches_ = 0;
   std::unique_ptr<QianniuProductsResponse> qianniu_response_;
   std::unique_ptr<Alibaba1688OfferCapture> alibaba_capture_;
   std::optional<base::DictValue> alibaba_state_;

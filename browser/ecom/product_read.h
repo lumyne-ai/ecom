@@ -69,7 +69,7 @@ inline constexpr char kItemMedia[] = R"JS((async ({itemId,search})=>{
     }
     if(current?.mismatch)return error('ITEM_ID_MISMATCH');
     if(current?.item && !state){state=current;end=Math.min(limit,Date.now()+10000);}
-    if(current?.limited)return {state:current,errorCode:'TAOBAO_LIMITED_PRODUCT_PAGE'};
+    if(current?.limited && current.item)return {state:current,errorCode:'TAOBAO_LIMITED_PRODUCT_PAGE'};
     const batch=window.__ecomReadBatch?.();
     if(batch?.overflow)return error('DESCRIPTION_TOO_LARGE');
     for(const event of batch?.events??[]){

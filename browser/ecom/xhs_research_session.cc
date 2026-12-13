@@ -231,6 +231,11 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
     }
     auto* value = dict ? dict->FindDict("value") : nullptr;
     auto response = value ? std::move(*value) : base::DictValue().Set("state","waiting");
+    if (dict && dict->contains("batch")) {
+      response.Set("readerReady", true);
+      if (const auto* batch = dict->FindListByDottedPath("batch.events"))
+        response.Set("observedCount", static_cast<int>(batch->size()));
+    }
     response.Set("ok",true);
     response.Set("containerId",container_);
     response.Set("events",std::exchange(events_,base::ListValue()));
