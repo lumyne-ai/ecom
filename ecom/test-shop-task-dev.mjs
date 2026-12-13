@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {lstat, mkdtemp, readFile, rmdir, unlink} from 'node:fs/promises';
+import {lstat, mkdtemp, readFile, rmdir, unlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {createServer} from 'node:http';
 import path from 'node:path';
@@ -10,7 +10,10 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mjs';
 
-const [profile, ...args] = process.argv.slice(2);
+const verifyAgentWindow = process.argv.includes('--agent-window');
+const revealAgentWindow = process.argv.includes('--reveal-agent');
+const [profile, ...args] = process.argv.slice(2).filter(arg => !['--agent-window', '--reveal-agent'].includes(arg));
+assert.ok(!revealAgentWindow || verifyAgentWindow);
 const verifyClickChecks = args.includes('--click-checks');
 const verifyWait = args.includes('--wait');
 const verifyMultitab = args.includes('--multitab');
@@ -223,6 +226,27 @@ const fixture = createServer((req, res) => {
       </script>`);
     return;
   }
+  if (fixtureUrl.pathname === '/window-demo') {
+    const first = fixtureUrl.searchParams.get('shop') === 'A';
+    const title = first ? '理发器关键词分析' : '类目关键词分析';
+    const words = first ? ['家用理发器', '静音理发器', '充电理发器', '便携理发器'] :
+      ['电动理发器', '理发推剪', '理发套装', '电推剪'];
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(`<!doctype html><title>${title}</title><style>
+      body{margin:0;background:#f4f6fa;color:#18243c;font:24px system-ui}
+      header{padding:24px 6%;background:${first ? '#2769cb' : '#126d67'};color:white}
+      main{margin:3% 6%;padding:2% 4%;background:white;border-radius:16px}
+      p{display:grid;grid-template-columns:25% 1fr 12%;align-items:center;padding:14px;border-bottom:1px solid #eee}
+      i{height:18px;border-radius:4px;background:${first ? '#6497ef' : '#46b5a6'}}
+      button,input{font:inherit;padding:10px}</style>
+      <header>ECOM　/　模拟店铺 ${first ? 'A' : 'B'}　　·　　本地测试数据</header>
+      <main><h1>${title}</h1><p>搜索词<span>搜索热度</span>指数</p>
+      ${words.map((word, i) => `<p>${word}<i style="width:${88-i*16}%"></i>${880-i*160}</p>`).join('')}
+      <label>Task note <input id="note"></label>
+      <button onclick="document.querySelector('output').textContent='Applied: '+document.querySelector('input').value">Apply note</button>
+      <output>Pending</output></main>`);
+    return;
+  }
   const seeded = req.url === '/seed';
   const sawSeed = req.headers.cookie?.includes(cookieName + '=yes');
   if (seeded) res.setHeader('Set-Cookie', cookieName + '=yes; Path=/; HttpOnly');
@@ -254,7 +278,7 @@ async function run(...args) {
 }
 
 async function createContainer(label = 'Ecom task fixture') {
-  const name = label + ' ' + randomUUID();
+  const name = label + ' ' + (verifyAgentWindow ? randomUUID().slice(0, 6) : randomUUID());
   const {createdContainerId} = await callMailbox(connection, {
     method:'shops.create', name, platform:'custom', customPlatformName:'Ecom fixture',
     entryUrl:'https://example.com/',
@@ -333,7 +357,7 @@ function panelRow(task, state, tabOpen = true, queryProgress) {
       ), {code:'PANEL_LOADING'});
     }
     assert.equal(row.cells[0], task.shopName);
-    assert.ok(row.cells[1].includes('Ecom task fixture'));
+    assert.ok(row.cells[1].includes(verifyAgentWindow ? '关键词分析' : 'Ecom task fixture'));
     assert.ok(row.cells[1].includes('#'+task.tabId));
     const agent = await run('task', 'status', '--task-id', task.taskId);
     assert.equal(agent.taskId, task.taskId);
@@ -537,7 +561,8 @@ async function verifyTaskToolbar(origin) {
   };
   const app = 'Ecom Dev';
   const windows = await desktop('list-windows', '--app', app);
-  const [window] = windows.filter(window => window.visible && !window.minimized);
+  const [window] = windows.filter(window => window.visible && !window.minimized)
+    .sort((a, b) => b.bounds.height - a.bounds.height);
   assert.ok(window, 'Ecom Dev must have a visible window');
   const front = async () => (await execute('/usr/bin/lsappinfo', ['front'])).stdout.trim();
   const selected = async () => {
@@ -565,7 +590,7 @@ async function verifyTaskToolbar(origin) {
   assert.ok((await desktop('list-windows', '--app', app)).every(window => !window.is_focused),
     'Ecom Dev must be in the background during the focus check');
   const originalSelection = await selected();
-  assert.ok(!originalSelection.includes(first.tabId) && !originalSelection.includes(second.tabId));
+  assert.ok(originalSelection.includes(first.tabId) && originalSelection.includes(second.tabId));
   await toolbar(baseline);
 
   async function submitFilter(task, step) {
@@ -841,7 +866,8 @@ async function verifyTasks() {
   const beforeHandoff = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
   const fixtureTabs = beforeHandoff.tabs.filter(tab => temporaryContainers.includes(tab.containerId));
   assert.equal(fixtureTabs.length, 2);
-  assert.ok(fixtureTabs.every(tab => !tab.selected));
+  assert.equal(new Set(fixtureTabs.map(tab => tab.windowId)).size, 2);
+  assert.equal(fixtureTabs.filter(tab => tab.selected).length, 2);
   assert.ok(!snap.result.entries.some(entry =>
     ['Secret field', 'Fixture secret', 'One-time code'].includes(entry.name)));
   await assert.rejects(action(first, 'click', secondSnapshot, find(secondSnapshot, 'Apply note')),
@@ -975,7 +1001,7 @@ async function verifyTaskDownloads() {
   await sampleFocus();
   assert.ok(!foreground.has(devSerial), 'Ecom Dev must be in the background');
   const originalTabs = await selectedTabs();
-  assert.ok(!originalTabs.includes(first.tabId) && !originalTabs.includes(second.tabId));
+  assert.ok(originalTabs.includes(first.tabId) && originalTabs.includes(second.tabId));
   let focusMonitorError;
   fixtureFocusMonitor = setInterval(() => {
     sampleFocus().catch(error => { focusMonitorError = error; });
@@ -1304,8 +1330,116 @@ async function verifyTaskDialogs() {
   console.log('Two shops: alert accepted, confirm dismissed and prompt filled. Source tabs and panel receipts matched, cross-task and stale responses were refused, and manual takeover and return worked.');
 }
 
+async function verifyIsolatedWindow() {
+  const inventory = async () => (await callMailbox(connection, {method:'memory.snapshot'}, 15000)).tabs;
+  const ordinary = tabs => tabs.filter(t => !temporaryContainers.includes(t.containerId))
+    .map(t => [t.windowId, t.tabId, t.selected]).sort();
+  const baseline = ordinary(await inventory());
+  assert.ok(baseline.length);
+  const front = async () => (await execute('/usr/bin/lsappinfo', ['front'])).stdout.trim();
+  const initial = await front();
+  assert.ok(initial);
+  const observed = new Set();
+  let monitorError;
+  fixtureFocusMonitor = setInterval(() => {
+    front().then(value => observed.add(value)).catch(error => { monitorError = error; });
+  }, 150);
+  const a = await createContainer('模拟店铺 A');
+  const b = await createContainer('模拟店铺 B');
+  const pair = await Promise.all([open(a, origin + '/window-demo?shop=A'), open(b, origin + '/window-demo?shop=B')]);
+  const check = async () => {
+    const tabs = await inventory();
+    assert.deepEqual(ordinary(tabs), baseline);
+    const members = pair.map(task => tabs.find(tab => tab.tabId === task.tabId));
+    assert.deepEqual(members.map(tab => tab.containerId), [a, b]);
+    assert.notEqual(members[0].windowId, members[1].windowId);
+    assert.ok(members.every(tab => !baseline.some(([id]) => id === tab.windowId)));
+    assert.equal(members.filter(t => t.selected).length, 2);
+    return members.map(t => t.windowId);
+  };
+  const id = await check();
+  await Promise.all(pair.map(async (task, index) => {
+    const snap = await snapshot(task);
+    const value = 'Agent ' + index;
+    await action(task, 'fill', snap, find(snap, 'Task note'), '--params-json', JSON.stringify({value}));
+    const next = await snapshot(task);
+    await action(task, 'click', next, find(next, 'Apply note'));
+    find(await snapshot(task), 'Applied: ' + value);
+  }));
+  const waiting = await run('task', 'handoff', '--task-id', pair[0].taskId, '--defer');
+  assert.equal(waiting.tabActivated, false);
+  await assert.rejects(snapshot(pair[0]), {code:'TASK_HUMAN_CONTROL'});
+  await snapshot(pair[1]);
+  await run('task', 'resume', '--task-id', pair[0].taskId);
+  await snapshot(pair[0]);
+  assert.deepEqual(await check(), id);
+  clearInterval(fixtureFocusMonitor);
+  if (monitorError) throw monitorError;
+  assert.deepEqual([...observed], [initial]);
+  console.log('Agent windows', id, 'isolated from', baseline.length, 'existing tabs. Parallel fill/click, deferred handoff, resume and foreground checks passed.');
+  if (revealAgentWindow) {
+    const desktop = async (...args) => JSON.parse((await execute('agent-desktop',
+      [...args, '--app', 'Ecom Dev'])).stdout).data;
+    const windows = () => desktop('list-windows');
+    const before = new Set((await windows()).filter(w => w.visible).map(w => w.id));
+    const shown = await run('task', 'show', '--task-id', pair[1].taskId);
+    assert.equal(shown.tabActivated, true);
+    const target = await eventually(async () => {
+      const match = (await windows()).find(w => !before.has(w.id) && w.visible &&
+        /Ecom Agent|Ecom task fixture/.test(w.title));
+      if (!match) throw Object.assign(new Error('Waiting for task window'), {code:'NOT_VISIBLE'});
+      return match;
+    }, ['NOT_VISIBLE']);
+    assert.equal(target.title, 'Ecom Agent');
+    await desktop('minimize', '--window-id', String(target.id)).catch(error => {
+      if (!error.stdout || JSON.parse(error.stdout).error?.disposition?.delivery !== 'delivered_unverified')
+        throw error;
+    });
+    const minimized = async () => {
+      if (!(await windows()).some(w => w.id === target.id && w.minimized))
+        throw Object.assign(new Error('Expected minimized Ecom Agent window'), {code:'MINIMIZING'});
+    };
+    await eventually(minimized, ['MINIMIZING']);
+    await snapshot(pair[0]);
+    await snapshot(pair[1]);
+    assert.deepEqual(await check(), id);
+    await minimized();
+    console.log('Explicit locate and minimized task reads passed.');
+    await run('task', 'finish', '--task-id', pair[1].taskId);
+    panel = (await browserCall('Target.createTarget', {
+      url:'chrome://shops/tasks.html', newWindow:true,
+    })).result;
+    await call(panel, 'Page.bringToFront');
+    await panelRow(pair[0], 'running');
+    await panelRow(pair[1], 'completed');
+    await eventually(async () => {
+      const count = await evaluatePanel(`[...document.querySelectorAll('.window-card')].filter(card =>
+        card.textContent.includes('模拟店铺') && ['running','completed'].includes(card.dataset.state) &&
+        card.querySelector('img').naturalWidth === 480 && !card.querySelector('img').hidden).length`);
+      if (count !== 2) throw Object.assign(new Error('Expected two task thumbnails, got ' + count), {code:'PREVIEW_PENDING'});
+    }, ['PREVIEW_PENDING']);
+    const output = process.env.ECOM_FIXTURE_PREVIEW;
+    if (output) {
+      await assert.rejects(lstat(output), {code:'ENOENT'});
+      const clip = await evaluatePanel(`(() => {
+        const cards = [...document.querySelectorAll('.window-card')];
+        if (cards.length !== 2 || !cards.every(c => c.textContent.includes('模拟店铺'))) return null;
+        const a = document.querySelector('#windows').getBoundingClientRect();
+        return {x:a.x-4, y:a.y-4, width:Math.min(694, a.width), height:a.height+4, scale:1};
+      })()`);
+      assert.ok(clip);
+      const shot = await call(panel, 'Page.captureScreenshot', {format:'png', clip});
+      await writeFile(output, Buffer.from(shot.result.data, 'base64'), {flag:'wx', mode:0o600});
+      assert.ok((await lstat(output)).size > 1000);
+    }
+    await clickPanel('.window-card[data-state="running"]');
+    console.log('Two live 480px previews rendered and the window card was clicked.');
+  }
+}
+
 try {
-  if (verifyDialogs) await verifyTaskDialogs();
+  if (verifyAgentWindow) await verifyIsolatedWindow();
+  else if (verifyDialogs) await verifyTaskDialogs();
   else if (verifyFrames) await verifyTaskFrames();
   else if (verifyDownloads) await verifyTaskDownloads();
   else if (verifyToolbar) await verifyTaskToolbar(origin);
