@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "skills": [
     "ecom-cli"
   ],
@@ -80,14 +80,17 @@
       "requires": {
         "taobaoTaskPageProtocol": 1
       },
-      "sideEffects": "browser-operation",
+      "sideEffects": "local-write",
       "output": {
         "navigation": "ready or reused",
         "tabId": "Native tab identifier",
         "targetId": "DevTools target identifier",
         "url": "Observed product URL",
         "mainImageCount": "Observed gallery image count"
-      }
+      },
+      "operationEffect": "browser-operation",
+      "externalSideEffects": "navigation",
+      "authorization": "Open or reuse a readable Taobao or Tmall product tab in the selected buyer container"
     },
     "shop search": {
       "description": "Find exact Taobao shop names using the buyer search page in one selected container",
@@ -113,11 +116,14 @@
       "requires": {
         "taobaoTaskPageProtocol": 1
       },
-      "sideEffects": "browser-operation",
+      "sideEffects": "local-write",
       "output": {
         "matches": "Exact-name shop records with shopId, name and url",
         "noExactMatch": "True when the loaded page contains no exact shop result"
-      }
+      },
+      "operationEffect": "browser-operation",
+      "externalSideEffects": "navigation",
+      "authorization": "Find exact Taobao shop names using the buyer search page in one selected container"
     },
     "shop open": {
       "description": "Open or reuse an exact Taobao or Tmall shop tab after confirming its product shelf is ready",
@@ -143,14 +149,17 @@
       "requires": {
         "taobaoTaskPageProtocol": 1
       },
-      "sideEffects": "browser-operation",
+      "sideEffects": "local-write",
       "output": {
         "navigation": "ready or reused",
         "tabId": "Native tab identifier",
         "targetId": "DevTools target identifier",
         "url": "Observed final shop URL",
         "itemCount": "Observed shelf item count"
-      }
+      },
+      "operationEffect": "browser-operation",
+      "externalSideEffects": "navigation",
+      "authorization": "Open or reuse an exact Taobao or Tmall shop tab after confirming its product shelf is ready"
     },
     "item media": {
       "description": "Collect ordered product media and any observed SKU prices. With an item ID alone, try the short URL first. If coverage is incomplete, search Taobao with the product title, open the first product card, and retry the requested item using mi_id from the landing page.",
@@ -265,8 +274,10 @@
           "type": "string"
         }
       },
-      "sideEffects": "browser-operation",
-      "authorization": "Run one CDP command on an explicit target or the browser endpoint in an explicitly enabled local Ecom Dev profile"
+      "sideEffects": "local-write",
+      "authorization": "Run one CDP command on an explicit target or the browser endpoint in an explicitly enabled local Ecom Dev profile",
+      "operationEffect": "browser-operation",
+      "externalSideEffects": "external-write"
     },
     "task open": {
       "description": "Open a task tab in the storage partition of one selected container",
@@ -385,7 +396,7 @@
           "description": "Optional {value} for an accepted prompt, at most 1024 UTF-8 bytes"
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Submit the explicitly authorized response to the selected dialog",
       "requires": {
         "shopTaskProtocol": 1,
@@ -395,7 +406,9 @@
         "taskId": "Browser-owned task UUID",
         "containerId": "Bound shop container UUID",
         "dialogs": "Task dialog receipts including source tab and terminal status"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "task frames": {
       "description": "List subframes of the selected task tab with browser frame IDs, origins and availability",
@@ -503,7 +516,7 @@
           "required": true
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Click the explicitly selected element",
       "requires": {
         "shopTaskProtocol": 1
@@ -525,7 +538,9 @@
         "tabOpen": "Whether the bound tab remains open",
         "panelState": "running, waiting, human or completed",
         "updatedAt": "State change time in epoch milliseconds"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "task fill": {
       "description": "Fill an ordinary field by ref from the latest task snapshot",
@@ -561,7 +576,7 @@
           "description": "Object with one value string of at most 4096 UTF-8 bytes"
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Set the supplied text on the explicitly selected field",
       "requires": {
         "shopTaskProtocol": 1
@@ -583,7 +598,9 @@
         "tabOpen": "Whether the bound tab remains open",
         "panelState": "running, waiting, human or completed",
         "updatedAt": "State change time in epoch milliseconds"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "task query": {
       "description": "Click a query control from the latest task snapshot and wait for a fresh result, explicit empty state or login marker in the original page",
@@ -614,7 +631,7 @@
           "type": "boolean"
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Click the explicitly selected query control once and observe the specified page signals in its existing shop context",
       "requires": {
         "shopTaskProtocol": 1,
@@ -636,7 +653,9 @@
         "step": "Label shown on the task panel",
         "queryStatus": "Latest query outcome shown on the task panel",
         "result": "Outcome and a bounded text excerpt for results or empty state"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "task wait": {
       "description": "Observe an element condition in the existing task document without dispatching an action",
@@ -1010,8 +1029,10 @@
           "type": "boolean"
         }
       },
-      "sideEffects": "navigation",
-      "authorization": "Open the saved homepage or explicit Qianniu entry in a foreground tab in the selected container"
+      "sideEffects": "local-write",
+      "authorization": "Open the saved homepage or explicit Qianniu entry in a foreground tab in the selected container",
+      "operationEffect": "navigation",
+      "externalSideEffects": "navigation"
     },
     "shops open-login": {
       "description": "Open the exact Ecom account, confirm a recognized login agreement when necessary, and submit the password form via agent-desktop.",
@@ -1718,7 +1739,7 @@
           "description": "Comma-separated product IDs. Omit to select all products."
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Creates one non-updating temporary platform report in the selected shop.",
       "requires": {
         "sycmRoiReportProtocol": 1
@@ -1730,7 +1751,9 @@
         "sourceShopId": "Decimal string from the authorized Shengyicanmou source used to create the report. Browser container identity is container.id.",
         "requestedPeriod": "Inclusive calendar dates",
         "itemIds": "Empty array for all products"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "sycm item-roi read": {
       "description": "Retrieve one platform workbook and deliver the original Excel file, decoded JSON, or both. Resume from a retained receipt without contacting the platform.",
@@ -1765,7 +1788,7 @@
           "description": "Resume a saved operation using its local workbook and receipt. Supply --out or --xlsx-out."
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "A live read triggers platform report-file generation. A receipt-based read accesses local files. Writes outputs to new paths and retains downloaded originals on conversion failure.",
       "output": {
         "reportId": "Platform report identity",
@@ -1779,7 +1802,9 @@
         "xlsxOutput": "Optional original Excel path, byte count and SHA-256.",
         "completeness": "When unverified, partial is true. The available data and local recovery paths are still returned.",
         "recovery": "Local workbook and receipt paths for resuming without platform access."
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "sycm item-roi cleanup": {
       "description": "Remove a temporary ROI report created by this running Ecom instance in the same container.",
@@ -1802,7 +1827,7 @@
           "required": true
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Deletes only the temporary report owned by the selected native instance and container.",
       "requires": {
         "sycmRoiReportProtocol": 1
@@ -1810,7 +1835,9 @@
       "output": {
         "reportId": "Report identity",
         "temporaryReportDeleted": "True on successful deletion"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "sycm item-report list": {
       "description": "List the supported 商品 reports and exact platform paths.",
@@ -1970,7 +1997,7 @@
           "description": "Object with live enum filter keys and arrays of selected value codes."
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Creates one non-updating temporary platform report in the selected shop.",
       "requires": {
         "sycmItemTableReportProtocol": 1
@@ -1984,7 +2011,9 @@
         "itemIds": "Empty array for all products",
         "dateType": "Selected platform time grain",
         "device": "The platform terminal scope: overall, pc or wireless"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "sycm item-report read": {
       "description": "Retrieve one platform workbook and deliver the original Excel file, decoded JSON, or both. Resume from a retained receipt without contacting the platform.",
@@ -2040,7 +2069,7 @@
           "description": "Resume a saved operation using its local workbook and receipt. Supply --out or --xlsx-out."
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "A live read triggers platform report-file generation. A receipt-based read accesses local files. Writes outputs to new paths and retains downloaded originals on conversion failure.",
       "output": {
         "reportId": "Platform report identity",
@@ -2059,7 +2088,9 @@
       },
       "requires": {
         "sycmItemTableReportProtocol": 1
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "sycm item-report cleanup": {
       "description": "Remove a temporary 商品 report created by this instance and verify deletion.",
@@ -2103,7 +2134,7 @@
           ]
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Deletes only the temporary report owned by the selected native instance and container.",
       "requires": {
         "sycmItemTableReportProtocol": 1
@@ -2111,7 +2142,9 @@
       "output": {
         "reportId": "Report identity",
         "temporaryReportDeleted": "True on successful deletion"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "sycm item-overall catalog": {
       "description": "Read the live date grains, date window, authorized shop, product statuses and terminal fields for 商品-整体.",
@@ -2214,7 +2247,7 @@
           "default": "overall"
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Creates one non-updating temporary platform report in the selected shop.",
       "requires": {
         "sycmItemOverallReportProtocol": 1
@@ -2228,7 +2261,9 @@
         "itemIds": "Empty array for all products",
         "dateType": "Selected platform time grain",
         "device": "The platform terminal scope: overall, pc or wireless"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "dmp competitor-report": {
       "description": "Read DMP product growth path and all five audience dimensions for one competitor product.",
@@ -2561,7 +2596,7 @@
           "description": "Resume a saved operation using its local workbook and receipt. Supply --out or --xlsx-out."
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "A live read triggers platform report-file generation. A receipt-based read accesses local files. Writes outputs to new paths and retains downloaded originals on conversion failure.",
       "output": {
         "reportId": "Platform report identity",
@@ -2579,7 +2614,9 @@
       },
       "requires": {
         "sycmItemOverallReportProtocol": 1
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "sycm item-overall cleanup": {
       "description": "Remove only a 商品-整体 report created by the same Ecom instance and container.",
@@ -2602,7 +2639,7 @@
           "required": true
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Deletes only the temporary report owned by the selected native instance and container.",
       "requires": {
         "sycmItemOverallReportProtocol": 1
@@ -2610,7 +2647,9 @@
       "output": {
         "reportId": "Report identity",
         "temporaryReportDeleted": "True on successful deletion"
-      }
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "sycm run": {
       "options": {
@@ -3149,7 +3188,7 @@
           "required": true
         }
       },
-      "sideEffects": "page-discard",
+      "sideEffects": "local-write",
       "authorization": "Explicitly selected page runtime release or background reload in the original container; persistent account data remains browser-owned. Shared native protections are rechecked immediately before action.",
       "output": {
         "operationId": "UUID; use memory operation after unknown outcomes",
@@ -3172,7 +3211,8 @@
         "TARGET_CHANGED_AFTER_ACTION",
         "DISCARD_STATE_UNKNOWN",
         "OPERATION_TIMEOUT"
-      ]
+      ],
+      "operationEffect": "page-discard"
     },
     "tabs wake": {
       "options": {
@@ -3199,7 +3239,7 @@
           "required": true
         }
       },
-      "sideEffects": "background-navigation",
+      "sideEffects": "local-write",
       "authorization": "Explicitly selected page runtime release or background reload in the original container; persistent account data remains browser-owned. Shared native protections are rechecked immediately before action.",
       "output": {
         "operationId": "UUID; use memory operation after unknown outcomes",
@@ -3225,7 +3265,9 @@
         "OPERATION_TIMEOUT",
         "RESTORE_QUEUE_BUSY",
         "RESTORE_QUEUE_FULL"
-      ]
+      ],
+      "operationEffect": "background-navigation",
+      "externalSideEffects": "navigation"
     },
     "memory operation": {
       "options": {
@@ -3299,8 +3341,9 @@
           "required": true
         }
       },
-      "sideEffects": "browser-settings",
-      "authorization": "Explicitly enable or disable persistent automatic sleep with an idle threshold; recheck native task, edit and media protections before each discard"
+      "sideEffects": "local-write",
+      "authorization": "Explicitly enable or disable persistent automatic sleep with an idle threshold; recheck native task, edit and media protections before each discard",
+      "operationEffect": "browser-settings"
     },
     "tabs protect": {
       "options": {
@@ -3335,8 +3378,9 @@
           "required": true
         }
       },
-      "sideEffects": "browser-settings",
-      "authorization": "Set a run-scoped keep-running exception on the exact tab/container/page; does not wake an already discarded tab"
+      "sideEffects": "local-write",
+      "authorization": "Set a run-scoped keep-running exception on the exact tab/container/page; does not wake an already discarded tab",
+      "operationEffect": "browser-settings"
     },
     "memory restore status": {
       "options": {
@@ -3379,8 +3423,9 @@
           "required": true
         }
       },
-      "sideEffects": "browser-settings",
-      "authorization": "Persist next-session lazy startup and the background restoration admission limit; user-selected tabs load immediately; do not interrupt admitted loads"
+      "sideEffects": "local-write",
+      "authorization": "Persist next-session lazy startup and the background restoration admission limit; user-selected tabs load immediately; do not interrupt admitted loads",
+      "operationEffect": "browser-settings"
     },
     "xhs note get": {
       "options": {
@@ -3486,7 +3531,7 @@
           "type": "string"
         }
       },
-      "sideEffects": "navigation",
+      "sideEffects": "local-write",
       "authorization": "Open a new background creator tab in the selected Xiaohongshu container; local loopback fixture only when specified",
       "output": "opening, login-required, verification-required, account-unverified, account-ready, unsupported-form",
       "compatibility": "Requires xhsNoteProtocol 1 in Ecom on macOS. Loopback fixtures require Ecom Dev.",
@@ -3495,7 +3540,9 @@
         "BROWSER_UPGRADE_REQUIRED",
         "PROTOCOL_MISMATCH",
         "XHS_FIXTURE_DEV_REQUIRED"
-      ]
+      ],
+      "operationEffect": "navigation",
+      "externalSideEffects": "navigation"
     },
     "xhs note status": {
       "options": {
@@ -3570,7 +3617,7 @@
           "required": true
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Upload ordered image bytes and fill a blank composer; may create platform draft state; never clicks Publish",
       "output": "uploading, form-ready with confirmation, or specific unavailable/changed state",
       "compatibility": "Requires xhsNoteProtocol 1 in Ecom on macOS. Loopback fixtures require Ecom Dev.",
@@ -3587,7 +3634,9 @@
         "XHS_MEDIA_INVALID",
         "XHS_FORM_UNAVAILABLE",
         "XHS_FIXTURE_DEV_REQUIRED"
-      ]
+      ],
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "xhs note submit": {
       "options": {
@@ -3621,7 +3670,7 @@
           "required": true
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Explicitly publish the reviewed ordinary image note once; unknown results require status or creator note management review",
       "output": "not-submitted, submitted, published with note ID, or submission-unknown",
       "compatibility": "Requires xhsNoteProtocol 1 in Ecom on macOS. Loopback fixtures require Ecom Dev.",
@@ -3638,7 +3687,9 @@
         "XHS_SUBMISSION_ALREADY_ATTEMPTED",
         "OPERATION_TIMEOUT",
         "XHS_FIXTURE_DEV_REQUIRED"
-      ]
+      ],
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "taobao search": {
       "options": {
@@ -3773,7 +3824,7 @@
           "required": true
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Upload ordered images to a blank creator page for human review",
       "output": "images-ready with image count, or upload progress",
       "compatibility": "Requires xhsNoteReviewProtocol 1 on macOS",
@@ -3791,7 +3842,9 @@
         "XHS_FORM_UNAVAILABLE",
         "XHS_FIXTURE_DEV_REQUIRED",
         "XHS_REVIEW_INPUT_MISMATCH"
-      ]
+      ],
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "xhs note fill": {
       "options": {
@@ -3829,7 +3882,7 @@
           "required": true
         }
       },
-      "sideEffects": "external-write",
+      "sideEffects": "local-write",
       "authorization": "Fill missing title and body fields on the pinned uploaded note; preserve different existing values",
       "output": "review-ready or review-incomplete with separate image, title, body and publish-control checks",
       "compatibility": "Requires xhsNoteReviewProtocol 1 on macOS",
@@ -3847,7 +3900,9 @@
         "XHS_FORM_UNAVAILABLE",
         "XHS_FIXTURE_DEV_REQUIRED",
         "XHS_REVIEW_INPUT_MISMATCH"
-      ]
+      ],
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
     },
     "xhs note verify": {
       "options": {
@@ -4308,6 +4363,11 @@
         "{skill}",
         "--json"
       ]
+    },
+    "effectFields": {
+      "sideEffects": "Local runtime access class. local-write includes browser control.",
+      "operationEffect": "Specific action performed by a browser command.",
+      "externalSideEffects": "Possible platform effects. Evaluate together with authorization before invoking a command."
     }
   },
   "maintenanceContract": {
