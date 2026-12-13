@@ -79,6 +79,7 @@
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_handle_user_data.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/security_principal.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/storage_partition.h"
@@ -111,6 +112,7 @@
 #include "third_party/boringssl/src/include/openssl/md5.h"
 #include "ui/base/base_window.h"
 #include "ui/base/page_transition_types.h"
+#include "ui/base/webui/web_ui_util.h"
 #include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -1353,6 +1355,10 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("TASK_STATE_CHANGED"));
       return;
     }
+    if (method == "task.preview" && from_panel) {
+      PreviewTask(task, request, std::move(reply));
+      return;
+    }
     if (method == "task.status") {
       std::move(reply).Run(TaskReceipt(id, task));
       return;
@@ -1391,7 +1397,7 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     if (method == "task.show") {
-      if (!requested_page || !ShowTaskTab(requested_page)) {
+      if (!requested_page || !ShowTaskTab(task, requested_page)) {
         std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
         return;
       }
@@ -1454,7 +1460,7 @@ class ShopService final : public base::SupportsUserData::Data,
         SetTaskControl(task, TaskControl::kWaiting);
       }
       task.snapshot_id.clear();
-      const bool shown = !defer && ShowTaskTab(task.page.get());
+      const bool shown = !defer && ShowTaskTab(task, task.page.get());
       if (shown) {
         SetTaskControl(task, TaskControl::kHuman);
       }
@@ -1554,7 +1560,7 @@ class ShopService final : public base::SupportsUserData::Data,
                            ? source->GetLastCommittedURL()
                            : target_url;
       const bool loopback = url.SchemeIs("http") && url.host() == "127.0.0.1";
-      if (!InAgentWindow(source) || popup->GetBrowserContext() != profile_ ||
+      if (!InAgentWindow(task, source) || popup->GetBrowserContext() != profile_ ||
           containers::GetContainerIdFromStoragePartitionConfig(config) !=
               task.container_id ||
           task.other_tabs.size() + 1 >= kTaskTabLimit ||
@@ -1611,6 +1617,7 @@ class ShopService final : public base::SupportsUserData::Data,
   };
 
   struct PageTask {
+    base::WeakPtr<BrowserWindowInterface> window;
     base::WeakPtr<content::WebContents> page;
     GURL page_url;
     std::string container_id;
@@ -1834,14 +1841,14 @@ class ShopService final : public base::SupportsUserData::Data,
     task.updated_at = base::Time::Now();
   }
 
-  bool InAgentWindow(content::WebContents* page) const {
+  bool InAgentWindow(const PageTask& task, content::WebContents* page) const {
     auto* tab = page ? tabs::TabInterface::MaybeGetFromContents(page) : nullptr;
-    return tab && agent_window_ && !agent_window_->IsDeleteScheduled() &&
-           tab->GetBrowserWindowInterface() == agent_window_.get();
+    return tab && task.window && !task.window->IsDeleteScheduled() &&
+           tab->GetBrowserWindowInterface() == task.window.get();
   }
 
   bool TaskTabMatches(const PageTask& task) const {
-    return InAgentWindow(task.page.get()) &&
+    return InAgentWindow(task, task.page.get()) &&
            containers::GetContainerIdForWebContents(task.page.get()) ==
                task.container_id;
   }
@@ -1961,7 +1968,7 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     for (const auto& member : task.other_tabs) {
       auto* page = member.page.get();
-      if (InAgentWindow(page) && TaskTabId(page) == id &&
+      if (InAgentWindow(task, page) && TaskTabId(page) == id &&
           containers::GetContainerIdForWebContents(page) == task.container_id) {
         return page;
       }
@@ -2197,17 +2204,69 @@ class ShopService final : public base::SupportsUserData::Data,
     return base::DictValue().Set("ok", true).Set("tasks", std::move(list));
   }
 
-  bool ShowTaskTab(content::WebContents* page) {
-    if (!InAgentWindow(page)) {
+  // Only the local task panel can request a thumbnail. Do not store pixels
+  // in task history or expose them over the CLI mailbox.
+  void PreviewTask(const PageTask& task,
+                   const base::DictValue& request,
+                   TaskReply reply) {
+    if (!TaskTabMatches(task) || request.FindInt("tabId") != task.tab_id ||
+        !task.page->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
+      std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
+      return;
+    }
+    auto capture = task.page->IncrementCapturerCount(
+        gfx::Size(), /*stay_hidden=*/true, /*stay_awake=*/false,
+        /*is_activity=*/false);
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(&ShopService::CopyTaskPreview, weak_.GetWeakPtr(),
+                       Field(request, "taskId"), task.tab_id,
+                       std::move(capture), std::move(reply)),
+        base::Milliseconds(200));
+  }
+
+  void CopyTaskPreview(std::string id,
+                       int tab_id,
+                       base::ScopedClosureRunner capture,
+                       TaskReply reply) {
+    auto it = tasks_.find(id);
+    if (it == tasks_.end() || !TaskTabMatches(it->second) ||
+        it->second.tab_id != tab_id ||
+        !it->second.page->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
+      std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
+      return;
+    }
+    auto* view = it->second.page->GetRenderWidgetHostView();
+    if (!view || !view->IsSurfaceAvailableForCopy()) {
+      std::move(reply).Run(TaskError("TASK_PAGE_NOT_READY"));
+      return;
+    }
+    view->CopyFromSurface(
+        gfx::Rect(), gfx::Size(480, 280), base::Seconds(1),
+        base::BindOnce(
+            [](base::ScopedClosureRunner keep_alive, TaskReply done,
+               const content::CopyFromSurfaceResult& result) {
+              base::DictValue response;
+              response.Set("ok", result.has_value());
+              if (result.has_value()) {
+                response.Set("image", webui::GetBitmapDataUrl(result->bitmap));
+              }
+              std::move(done).Run(std::move(response));
+            },
+            std::move(capture), std::move(reply)));
+  }
+
+  bool ShowTaskTab(const PageTask& task, content::WebContents* page) {
+    if (!InAgentWindow(task, page)) {
       return false;
     }
-    auto* tabs = agent_window_->GetTabStripModel();
+    auto* tabs = task.window->GetTabStripModel();
     const int index = tabs->GetIndexOfWebContents(page);
     if (index == TabStripModel::kNoTab) {
       return false;
     }
     tabs->ActivateTabAt(index);
-    auto* window = agent_window_->GetWindow();
+    auto* window = task.window->GetWindow();
     if (window->IsMinimized()) {
       window->Restore();
     }
@@ -2250,12 +2309,14 @@ class ShopService final : public base::SupportsUserData::Data,
       return TaskError("URL_CONTAINER_CONFLICT");
     }
     std::string error;
-    auto page = CreateBackgroundContainerTab(container_id, url, error);
+    base::WeakPtr<BrowserWindowInterface> window;
+    auto page = CreateBackgroundContainerTab(container_id, url, window, error);
     if (!page) {
       return TaskError(std::move(error));
     }
     auto it = tasks_.emplace(
-        id, PageTask{.page = page,
+        id, PageTask{.window = window,
+                     .page = page,
                      .page_url = url,
                      .container_id = container_id,
                      .shop_name = container->name,
@@ -2766,6 +2827,7 @@ class ShopService final : public base::SupportsUserData::Data,
   base::WeakPtr<content::WebContents> CreateBackgroundContainerTab(
       const std::string& id,
       const GURL& site,
+      base::WeakPtr<BrowserWindowInterface>& window,
       std::string& error) {
     // Bind the empty tab to the account before the CLI navigates it.
     const auto config = content::StoragePartitionConfig::Create(
@@ -2785,24 +2847,22 @@ class ShopService final : public base::SupportsUserData::Data,
     auto page = contents->GetWeakPtr();
     // A normal tab strip preserves container and popup semantics. Keep its
     // native window hidden until an explicit locate or takeover request.
-    if (!agent_window_ || agent_window_->IsDeleteScheduled()) {
-      if (GetBrowserWindowCreationStatusForProfile(*profile_) !=
-          BrowserWindowInterface::CreationStatus::kOk) {
-        error = "BROWSER_WINDOW_REQUIRED";
-        return {};
-      }
-      BrowserWindowCreateParams window_params(*profile_, false);
-      window_params.user_title = "Ecom Agent";
-      window_params.omit_from_session_restore = true;
-      window_params.should_trigger_session_restore = false;
-      auto* browser = CreateBrowserWindow(std::move(window_params));
-      if (!browser) {
-        error = "BROWSER_WINDOW_REQUIRED";
-        return {};
-      }
-      agent_window_ = browser->GetWeakPtr();
+    if (GetBrowserWindowCreationStatusForProfile(*profile_) !=
+        BrowserWindowInterface::CreationStatus::kOk) {
+      error = "BROWSER_WINDOW_REQUIRED";
+      return {};
     }
-    auto* tabs = agent_window_->GetTabStripModel();
+    BrowserWindowCreateParams window_params(*profile_, false);
+    window_params.user_title = "Ecom Agent";
+    window_params.omit_from_session_restore = true;
+    window_params.should_trigger_session_restore = false;
+    auto* browser = CreateBrowserWindow(std::move(window_params));
+    if (!browser) {
+      error = "BROWSER_WINDOW_REQUIRED";
+      return {};
+    }
+    window = browser->GetWeakPtr();
+    auto* tabs = browser->GetTabStripModel();
     tabs->AddWebContents(std::move(contents), TabStripModel::kNoTab,
                          ui::PAGE_TRANSITION_FROM_API, ADD_NONE);
     if (!page) {
@@ -3974,7 +4034,6 @@ class ShopService final : public base::SupportsUserData::Data,
   };
   std::map<std::string, PendingCheck> loaders_;
   std::map<std::string, DeletePlan> delete_plans_;
-  base::WeakPtr<BrowserWindowInterface> agent_window_;
   std::map<std::string, PageTask> tasks_;
   base::ScopedObservation<content::DownloadManager,
                           content::DownloadManager::Observer>

@@ -98,7 +98,8 @@ class MemoryHandler final : public content::WebUIMessageHandler {
         base::JSONReader::ReadDict(args[1].GetString(), base::JSON_PARSE_RFC);
     const auto* method = request ? request->FindString("method") : nullptr;
     AllowJavascript();
-    if (!method || (*method != "task.list" && *method != "task.show" &&
+    if (!method || (*method != "task.list" && *method != "task.preview" &&
+                    *method != "task.show" &&
                     *method != "task.handoff" && *method != "task.resume" &&
                     *method != "task.dialog-takeover" &&
                     *method != "task.dialog-respond")) {

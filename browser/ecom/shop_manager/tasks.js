@@ -8,6 +8,7 @@ document.documentElement.lang = zh ? 'zh-CN' : 'en'
 const t = (cn, en) => zh ? cn : en
 const $ = id => document.getElementById(id)
 const labels = {
+  'window-heading': t('任务窗口', 'Task windows'),
   back: t('返回账号管理', 'Back to accounts'),
   heading: t('Agent 任务', 'Agent tasks'),
   refresh: t('刷新', 'Refresh'),
@@ -130,7 +131,87 @@ function message(text, error = false) {
   $('status').classList.toggle('error', error)
 }
 
+// Keep cards stable during polling so changing task progress never moves a
+// window out from under the pointer. Only render visible previews on demand.
+const cards = new Map()
+function renderWindows() {
+  const open = current.filter(task => task.tabOpen && !task.archived)
+  for (const [id, card] of cards) {
+    if (!open.some(task => task.taskId === id && task.tabId === card.task.tabId)) {
+      card.button.remove()
+      cards.delete(id)
+    }
+  }
+  $('windows').hidden = !open.length
+  for (const task of open) {
+    let card = cards.get(task.taskId)
+    if (!card) {
+      const button = node('button')
+      button.type = 'button'
+      button.className = 'window-card'
+      const screen = node('span')
+      screen.className = 'window-screen'
+      const image = node('img')
+      image.alt = ''
+      image.hidden = true
+      const placeholder = node('span', t('查看窗口', 'View window'))
+      screen.append(placeholder, image)
+      const caption = node('span')
+      caption.className = 'window-caption'
+      const badge = node('span')
+      const title = node('bdi')
+      const shop = node('bdi')
+      caption.append(badge, title)
+      button.append(screen, caption, shop)
+      card = {button, image, badge, title, shop, placeholder, next: 0}
+      button.addEventListener('click', () => act(card.task, 'show', card.task.tabId))
+      cards.set(task.taskId, card)
+      $('window-strip').append(button)
+    }
+    card.task = task
+    card.button.dataset.state = task.panelState
+    card.title.textContent = task.step || task.tabTitle || task.shopName
+    card.badge.textContent = states[task.panelState]
+    card.shop.textContent = task.shopName + ' · #' + task.tabId
+    card.button.title = t('定位窗口', 'Show window') + ' · ' + card.title.textContent
+  }
+  updatePreviews()
+}
+
+let capturing = false
+async function updatePreviews() {
+  if (document.hidden || capturing || !cards.size) return
+  const strip = $('window-strip').getBoundingClientRect()
+  if (strip.bottom <= 0 || strip.top >= innerHeight) return
+  capturing = true
+  try {
+    for (const card of cards.values()) {
+      if (document.hidden) return
+      const bounds = card.button.getBoundingClientRect()
+      if (bounds.right <= strip.left || bounds.left >= strip.right || card.next > Date.now()) continue
+      const {taskId, tabId} = card.task
+      card.next = Date.now() + 4000
+      const result = await command({method: 'task.preview', taskId, tabId}).catch(() => null)
+      if (!card.button.isConnected) continue
+      if (result?.ok && result.image?.startsWith('data:image/png;base64,')) {
+        card.image.src = result.image
+        card.image.hidden = false
+        card.placeholder.hidden = true
+      } else {
+        card.image.hidden = true
+        card.image.removeAttribute('src')
+        card.placeholder.hidden = false
+      }
+    }
+  } finally {
+    capturing = false
+  }
+}
+$('window-strip').addEventListener('scroll', updatePreviews)
+setInterval(updatePreviews, 1500)
+
 function render() {
+  renderWindows()
   const focused = document.activeElement?.dataset
   const pending = current.filter(task => task.panelState === 'waiting').length
   $('pending-summary').textContent = t(`${pending} 项待接管`, `${pending} waiting for takeover`)
