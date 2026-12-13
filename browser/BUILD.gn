@@ -113,6 +113,8 @@ source_set("core") {
       "ecom/memory_restore.h",
       "ecom/native_session_service.cc",
       "ecom/native_session_service.h",
+      "ecom/alibaba1688_offer_capture.cc",
+      "ecom/alibaba1688_offer_capture.h",
       "ecom/xhs_research_session.cc",
       "ecom/xhs_research_session.h",
       "ecom/qianniu_products_response.cc",
