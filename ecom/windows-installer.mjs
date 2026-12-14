@@ -18,12 +18,16 @@ export function releaseSource(record) {
     '\n} }\n';
 }
 
+export function websiteInstallerName(record) {
+  return 'Ecom-' + validateWindowsRelease(record).version + '-windows-x64.exe';
+}
+
 export async function buildWebsiteInstaller(sourceRoot, source, output, record) {
   const constants = releaseSource(record);
   if (fs.statSync(source).size !== record.archiveBytes || await sha256(source) !== record.archiveSha256 ||
       verifyWindowsRelease(source) !== record.authenticode.thumbprint)
     throw new Error('Unexpected signed installer');
-  const installer = 'Ecom-'+record.version+'-windows-x64-wizard.exe';
+  const installer = websiteInstallerName(record);
   const target = path.join(output, installer);
   if (fs.existsSync(target)) throw new Error('Installer already exists');
   const work = fs.mkdtempSync(path.join(path.dirname(output),'wizard-'));

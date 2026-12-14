@@ -1,5 +1,7 @@
 # Windows 官网安装向导
 
+官网首装包使用标准文件名 `Ecom-<版本>-windows-x64.exe`。指定 `--with-installer` 时构建流程自动封装并签署向导。默认构建只生成应用更新载荷。
+
 在 peter-new 的已同步 main 上执行 `node ecom/build-windows.mjs --with-installer`。官网使用回执中的 `installer`、`installerBytes` 和 `installerSha256`。npm 分片与更新器使用内层 EcomSetup.exe 和 `archiveSha256`。两个 EXE 分别签名、加时间戳和验签。
 
 为当前已发布版本单独制作向导时执行 `node ecom/build-windows.mjs --with-installer --installer-from <原始签名安装器路径>`。构建会比对已发布记录、长度、散列及证书，输出 website-receipt.json。向导在签名前后通过 `--verify-payload` 读取内嵌文件并验证 SHA-256。
