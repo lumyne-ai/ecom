@@ -99,7 +99,7 @@ class MemoryHandler final : public content::WebUIMessageHandler {
     const auto* method = request ? request->FindString("method") : nullptr;
     AllowJavascript();
     if (!method || (*method != "task.list" && *method != "task.preview" &&
-                    *method != "task.show" &&
+                    *method != "task.show" && *method != "task.stop" &&
                     *method != "task.handoff" && *method != "task.resume" &&
                     *method != "task.dialog-takeover" &&
                     *method != "task.dialog-respond")) {

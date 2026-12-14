@@ -1462,6 +1462,36 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("TASK_BUSY"));
       return;
     }
+    if (from_panel && method == "task.stop") {
+      if (!expected || !tab_id || *tab_id != task.tab_id || !TaskTabMatches(task)) {
+        std::move(reply).Run(TaskError("TASK_STATE_CHANGED"));
+        return;
+      }
+      std::vector<base::WeakPtr<content::WebContents>> pages{task.page};
+      for (const auto& member : task.other_tabs) {
+        if (member.page && FindTaskTab(task, TaskTabId(member.page.get()))) {
+          pages.push_back(member.page);
+        }
+      }
+      if (!IsTerminal(task.control)) {
+        task.finished_title = TaskTabTitle(task);
+        task.failure_reason = "Stopped by user";
+        task.snapshot_id.clear();
+        SetTaskControl(task, TaskControl::kFailed);
+        task.keep_awake.RunAndReset();
+        for (auto& member : task.other_tabs) {
+          member.keep_awake.RunAndReset();
+        }
+      }
+      auto receipt = TaskReceipt(id, task);
+      for (auto& page : pages) {
+        if (page) {
+          page->ClosePage();
+        }
+      }
+      std::move(reply).Run(std::move(receipt));
+      return;
+    }
     if (method == "task.close" && requested_page &&
         (IsTerminal(task.control) || task.control == TaskControl::kAgent)) {
       auto receipt = TaskReceipt(id, task).Set("state", "close-requested");
@@ -1509,6 +1539,9 @@ class ShopService final : public base::SupportsUserData::Data,
       if (task.control == TaskControl::kAgent) {
         std::move(reply).Run(TaskError("TASK_HANDOFF_REQUIRED"));
         return;
+      }
+      if (task.window && task.window->GetWindow()) {
+        task.window->GetWindow()->Hide();
       }
       SetTaskControl(task, TaskControl::kAgent);
       if (task.query_status == "login-required" || task.query_status == "interrupted") {
@@ -1615,6 +1648,14 @@ class ShopService final : public base::SupportsUserData::Data,
       return ShopTaskPopup::kBackground;
     }
     return ShopTaskPopup::kUnmanaged;
+  }
+
+  bool HasLiveTaskWindow(BrowserWindowInterface* window) const {
+    return std::ranges::any_of(tasks_, [&](const auto& entry) {
+      const auto& task = entry.second;
+      return task.window.get() == window && !IsTerminal(task.control) &&
+             TaskTabMatches(task);
+    });
   }
 
   int PendingTaskTakeoverCount() const {
@@ -2269,12 +2310,14 @@ class ShopService final : public base::SupportsUserData::Data,
         FROM_HERE,
         base::BindOnce(&ShopService::CopyTaskPreview, weak_.GetWeakPtr(),
                        Field(request, "taskId"), task.tab_id,
+                       request.FindBool("expanded").value_or(false),
                        std::move(capture), std::move(reply)),
         base::Milliseconds(200));
   }
 
   void CopyTaskPreview(std::string id,
                        int tab_id,
+                       bool expanded,
                        base::ScopedClosureRunner capture,
                        TaskReply reply) {
     auto it = tasks_.find(id);
@@ -2290,7 +2333,8 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     view->CopyFromSurface(
-        gfx::Rect(), gfx::Size(480, 280), base::Seconds(1),
+        gfx::Rect(), expanded ? gfx::Size(1440, 840) : gfx::Size(480, 280),
+        base::Seconds(1),
         base::BindOnce(
             [](base::ScopedClosureRunner keep_alive, TaskReply done,
                const content::CopyFromSurfaceResult& result) {
@@ -4869,6 +4913,12 @@ content::JavaScriptDialogManager* GetShopTaskDialogManager(
   auto* profile = Profile::FromBrowserContext(source->GetBrowserContext());
   auto* service = static_cast<ShopService*>(profile->GetUserData(kServiceKey));
   return service && service->OwnsDialogPage(source) ? service : nullptr;
+}
+
+bool IsLiveShopTaskWindow(BrowserWindowInterface* window) {
+  const auto* service = static_cast<const ShopService*>(
+      window->GetProfile()->GetUserData(kServiceKey));
+  return service && service->HasLiveTaskWindow(window);
 }
 
 int GetShopTaskPendingTakeoverCount(Profile* profile) {

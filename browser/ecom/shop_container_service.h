@@ -7,6 +7,7 @@
 
 #include "base/functional/callback_forward.h"
 
+class BrowserWindowInterface;
 class GURL;
 class Profile;
 namespace base {
@@ -36,6 +37,7 @@ void RunShopTaskCommand(Profile* profile,
 content::JavaScriptDialogManager* GetShopTaskDialogManager(
     content::WebContents* source);
 int GetShopTaskPendingTakeoverCount(Profile* profile);
+bool IsLiveShopTaskWindow(BrowserWindowInterface* window);
 enum class ShopTaskPopup { kUnmanaged, kBackground, kBlocked };
 ShopTaskPopup PrepareShopTaskPopup(content::WebContents* source,
                                    content::WebContents* popup,

@@ -729,6 +729,7 @@ async function verifyTaskToolbar(origin) {
     const progress = status => verifyMultitab ? undefined : ({step, status, wait:verifyWait && task === second});
     const target = verifyMultitab ? {...task, ...popups.get(task)} : task;
     await clickPanel(row + ' [data-action="show"]' + popupSelector(task));
+    if (!verifyMultitab) await clickPanel('#preview-close');
     assert.ok((await selected()).includes(target.tabId));
     await panelRow(task, 'waiting', true, progress('login-required'));
     await assertCount(pending);
@@ -769,6 +770,7 @@ async function verifyTaskToolbar(origin) {
       assert.ok(!legacy.tasks.some(item => item.taskId === task.taskId));
       await assertCount(pending);
       await clickPanel(row + ' [data-action="show"]');
+      await clickPanel('#preview-close');
       assert.ok((await selected()).includes(task.tabId));
       console.log('Failed task: retained step and reason, preserved inspection and other shop’s pending count, and blocked further actions.');
       continue;
@@ -1419,8 +1421,46 @@ async function verifyIsolatedWindow() {
       await writeFile(output, Buffer.from(shot.result.data, 'base64'), {flag:'wx', mode:0o600});
       assert.ok((await lstat(output)).size > 1000);
     }
-    await clickPanel('.window-card[data-state="running"]');
-    console.log('Two live 480px previews rendered and the window card was clicked.');
+    assert.equal(visibleBefore, 0, 'Run the reveal test without other visible Agent windows');
+    const card = '.window-card[data-fixture-preview]';
+    assert.equal(await evaluatePanel(`(() => {
+      const match = [...document.querySelectorAll('.window-card')].find(c =>
+        c.dataset.state === 'running' && c.textContent.endsWith(' · #${pair[0].tabId}'));
+      if (match) match.dataset.fixturePreview = '1';
+      return Boolean(match);
+    })()`), true);
+    await clickPanel(card);
+    await eventually(async () => {
+      if (!await evaluatePanel("document.querySelector('#preview').open && document.querySelector('#preview-image').naturalWidth === 1440"))
+        throw Object.assign(new Error('Waiting for enlarged preview'), {code:'PREVIEW_PENDING'});
+    }, ['PREVIEW_PENDING']);
+    assert.equal(await visibleAgentWindows(), 0);
+    await snapshot(pair[0]);
+    await clickPanel('#preview-close');
+    assert.equal(await evaluatePanel("document.querySelector('#preview').open"), false);
+    await clickPanel(card);
+    for (const type of ['keyDown','keyUp']) {
+      await call(panel, 'Input.dispatchKeyEvent', {type, key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+    }
+    assert.equal(await evaluatePanel("document.querySelector('#preview').open"), false);
+    await snapshot(pair[0]);
+    await clickPanel(card);
+    await clickPanel('#preview-control');
+    await panelRow(pair[0], 'human');
+    await assert.rejects(snapshot(pair[0]), {code:'TASK_HUMAN_CONTROL'});
+    await execute('/usr/bin/swift', [fileURLToPath(new URL('./task-toolbar-mac.swift',import.meta.url)),
+      String(connection.endpoint.pid),'0','dismiss-fixture']);
+    assert.equal(await visibleAgentWindows(), 0);
+    const retained = await run('task', 'status', '--task-id', pair[0].taskId);
+    assert.equal(retained.tabId, pair[0].tabId);
+    assert.equal(retained.panelState, 'human');
+    assert.equal(retained.tabOpen, true);
+    await clickPanel(card);
+    await clickPanel('#preview-control');
+    await panelRow(pair[0], 'running');
+    await snapshot(pair[0]);
+    assert.equal(await visibleAgentWindows(), 0);
+    console.log('Panel preview, Esc, takeover, native dismissal and same-tab resume passed.');
   }
 }
 

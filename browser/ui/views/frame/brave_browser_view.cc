@@ -20,7 +20,10 @@
 #include "brave/browser/brave_browser_features.h"
 #include "brave/browser/sparkle_buildflags.h"
 #include "brave/browser/translate/brave_translate_utils.h"
+#include "brave/browser/ecom/shop_container_service.h"
 #include "brave/browser/ui/brave_browser.h"
+#include "chrome/browser/lifetime/browser_shutdown.h"
+#include "chrome/browser/ui/unload_controller.h"
 #include "brave/browser/ui/color/brave_color_id.h"
 #include "brave/browser/ui/commands/accelerator_service.h"
 #include "brave/browser/ui/commands/accelerator_service_factory.h"
@@ -886,6 +889,13 @@ void BraveBrowserView::OnTabStripModelChanged(
 }
 
 views::CloseRequestResult BraveBrowserView::OnWindowCloseRequested() {
+  // Dismiss a revealed task without destroying its tabs or changing ownership.
+  if (!browser_shutdown::IsTryingToQuit() && GetWidget()->IsVisible() &&
+      ecom::IsLiveShopTaskWindow(browser()) &&
+      !UnloadController::From(browser())->is_attempting_to_close_browser()) {
+    GetWidget()->Hide();
+    return views::CloseRequestResult::kCannotClose;
+  }
   if (GetBraveBrowser()->ShouldAskForBrowserClosingBeforeHandlers()) {
     if (!closing_confirm_dialog_activated_) {
       WindowClosingConfirmDialogView::Show(

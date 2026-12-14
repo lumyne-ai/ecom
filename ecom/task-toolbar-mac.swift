@@ -25,6 +25,19 @@ func find(_ node: AXUIElement, _ depth: Int) -> AXUIElement? {
     return nil
 }
 let windows = read(AXUIElementCreateApplication(pid),"AXWindows") as? [AXUIElement] ?? []
+if args[3] == "dismiss-fixture" {
+    let matches = windows.filter {
+        read($0,"AXTitle") as? String == "Ecom Agent" &&
+        read($0,"AXMinimized") as? Bool == false
+    }
+    guard matches.count == 1, let window = matches.first,
+          read(window,"AXMain") as? Bool == true,
+          let button = read(window,"AXCloseButton"),
+          CFGetTypeID(button) == AXUIElementGetTypeID(),
+          AXUIElementPerformAction(button as! AXUIElement,kAXPressAction as CFString) == .success
+          else { exit(4) }
+    exit(0)
+}
 if args[3] == "visible-agents" {
     print(windows.filter {
         read($0,"AXTitle") as? String == "Ecom Agent" &&

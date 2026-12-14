@@ -38,5 +38,21 @@
         <p id="empty" hidden></p>
       </section>
     </main>
+    <dialog id="preview" aria-labelledby="preview-title">
+      <header>
+        <bdi id="preview-title"></bdi>
+        <span id="preview-state"></span>
+        <button id="preview-control" type="button" hidden></button>
+        <button id="preview-close" type="button" autofocus>收起预览</button>
+      </header>
+      <div class="preview-screen">
+        <img id="preview-image" alt="" hidden>
+        <span id="preview-loading" role="status"></span>
+      </div>
+      <footer>
+        <span id="preview-hint"></span>
+        <button id="preview-stop" type="button">终止任务</button>
+      </footer>
+    </dialog>
   </body>
 </html>

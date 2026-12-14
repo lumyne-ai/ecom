@@ -175,3 +175,35 @@
 [data-state="failed"] .window-caption span { background: var(--panel); color: var(--danger); }
 .window-card bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .window-card > bdi { color: var(--muted); font-size: 12px; font-weight: 400; }
+#preview {
+  width: min(96vw, 1440px, calc((94dvh - 120px) * 12 / 7));
+  min-width: min(92vw, 440px);
+  max-width: 96vw;
+  max-height: 96dvh;
+  padding: 0;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+#preview::backdrop { background: rgb(8 16 30 / 65%); }
+#preview header, #preview footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  gap: 10px;
+}
+#preview-title, #preview-hint { flex: 1 1 100px; min-width: 0; }
+#preview-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+#preview-hint { color: var(--muted); font-size: 13px; }
+#preview-state { color: var(--accent); }
+#preview-stop { color: var(--danger); }
+.preview-screen {
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  aspect-ratio: 12 / 7;
+  color: var(--muted);
+}
+#preview-image { width: 100%; height: 100%; object-fit: contain; }

@@ -134,6 +134,83 @@ function message(text, error = false) {
 // Keep cards stable during polling so changing task progress never moves a
 // window out from under the pointer. Only render visible previews on demand.
 const cards = new Map()
+const preview = $('preview')
+const image = $('preview-image')
+const control = $('preview-control')
+const stopTask = $('preview-stop')
+let expanded
+let previewGeneration = 0
+let previewTimer
+$('preview-close').textContent = t('收起预览', 'Close preview')
+$('preview-close').onclick = () => preview.close()
+preview.addEventListener('close', () => {
+  if (preview.open) return
+  clearTimeout(previewTimer)
+  expanded = undefined
+  image.removeAttribute('src')
+  image.hidden = true
+  updatePreviews()
+})
+
+function syncPreview() {
+  if (!preview.open) return
+  if (cards.get(expanded.task.taskId) !== expanded) {
+    preview.close()
+    return
+  }
+  const task = expanded.task
+  const human = task.panelState === 'human'
+  const terminal = ['completed', 'failed'].includes(task.panelState)
+  const blocked = task.busy || task.dialogs?.some(d => d.status === 'pending')
+  $('preview-title').textContent = task.shopName + ' · #' + task.tabId + ' · ' + expanded.title.textContent
+  $('preview-state').textContent = states[task.panelState]
+  $('preview-hint').textContent = human
+    ? t('收起窗口后仍由你控制，交回后 Agent 可继续。', 'You retain control until you return it.')
+    : t('只读预览 · 按 Esc 收起，不影响任务', 'Read-only preview · Esc dismisses without interrupting the task')
+  control.hidden = terminal
+  control.disabled = Boolean(blocked)
+  control.textContent = human ? t('交回 Agent', 'Return control') : t('接管操作', 'Take over')
+  control.onclick = () => {
+    preview.close()
+    act(task, human ? 'resume' : 'handoff', task.tabId)
+  }
+  stopTask.disabled = Boolean(blocked)
+  stopTask.textContent = terminal ? t('关闭任务窗口', 'Close task window') : t('终止任务', 'Stop task')
+  stopTask.onclick = () => {
+    if (!confirm(t('关闭该任务的所有页面？未保存的内容将丢失。', 'Close all pages in this task? Unsaved changes will be lost.'))) return
+    preview.close()
+    act(task, 'stop', task.tabId)
+  }
+}
+
+async function openPreview(card) {
+  if (preview.open || !card.button.isConnected) return
+  expanded = card
+  const generation = ++previewGeneration
+  image.hidden = true
+  const {taskId, tabId} = card.task
+  const loading = $('preview-loading')
+  loading.hidden = false
+  loading.textContent = t('正在读取预览…', 'Loading preview…')
+  preview.showModal()
+  syncPreview()
+  const active = () => generation === previewGeneration && preview.open && expanded === card && card.button.isConnected
+  async function capture() {
+    if (!active()) return
+    if (!document.hidden) {
+      const result = await command({method: 'task.preview', taskId, tabId, expanded: true}).catch(() => null)
+      if (!active()) return
+      const ok = result?.ok && result.image?.startsWith('data:image/png;base64,')
+      if (ok) image.src = result.image
+      else loading.textContent = t('画面暂不可用，正在重试…', 'Preview unavailable, retrying…')
+      image.hidden = !ok
+      loading.hidden = Boolean(ok)
+    }
+    previewTimer = setTimeout(capture, 1000)
+  }
+  await capture()
+}
+
 function renderWindows() {
   const open = current.filter(task => task.tabOpen && !task.archived)
   for (const [id, card] of cards) {
@@ -164,7 +241,7 @@ function renderWindows() {
       caption.append(badge, title)
       button.append(screen, caption, shop)
       card = {button, image, badge, title, shop, placeholder, next: 0}
-      button.addEventListener('click', () => act(card.task, 'show', card.task.tabId))
+      button.addEventListener('click', () => openPreview(card))
       cards.set(task.taskId, card)
       $('window-strip').append(button)
     }
@@ -173,20 +250,21 @@ function renderWindows() {
     card.title.textContent = task.step || task.tabTitle || task.shopName
     card.badge.textContent = states[task.panelState]
     card.shop.textContent = task.shopName + ' · #' + task.tabId
-    card.button.title = t('定位窗口', 'Show window') + ' · ' + card.title.textContent
+    card.button.title = t('放大预览', 'Enlarge preview') + ' · ' + card.title.textContent
   }
+  syncPreview()
   updatePreviews()
 }
 
 let capturing = false
 async function updatePreviews() {
-  if (document.hidden || capturing || !cards.size) return
+  if (document.hidden || preview.open || capturing || !cards.size) return
   const strip = $('window-strip').getBoundingClientRect()
   if (strip.bottom <= 0 || strip.top >= innerHeight) return
   capturing = true
   try {
     for (const card of cards.values()) {
-      if (document.hidden) return
+      if (document.hidden || preview.open) return
       const bounds = card.button.getBoundingClientRect()
       if (bounds.right <= strip.left || bounds.left >= strip.right || card.next > Date.now()) continue
       const {taskId, tabId} = card.task
@@ -375,13 +453,20 @@ function render() {
       button.dataset.taskId = task.taskId
       if (tabId !== undefined) button.dataset.tabId = String(tabId)
       button.disabled = disabled
-      button.addEventListener('click', () => act(task, action, tabId))
+      button.addEventListener('click', () => {
+        const card = cards.get(task.taskId)
+        if (action === 'show' && tabId === undefined && card && task.panelState !== 'human') {
+          openPreview(card)
+        } else {
+          act(task, action, tabId)
+        }
+      })
       if (focused?.taskId === task.taskId && focused.action === action &&
           focused.tabId === button.dataset.tabId) focusReplacement = button
       actions.append(button)
     }
     if (task.tabOpen) {
-      addAction('show', waiting ? t('定位标签', 'Locate tab') : t('查看标签', 'Show tab'), false)
+      addAction('show', task.panelState === 'human' ? t('打开操作窗口', 'Show window') : t('放大预览', 'Enlarge preview'), false)
     }
     if (task.panelState === 'human') {
       addAction('resume', t('交回控制', 'Return control'), task.busy || hasDialog)
