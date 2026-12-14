@@ -10,8 +10,10 @@
 
 ## 独立源码与版本
 
-- [lumyne-ai/ecom](https://github.com/lumyne-ai/ecom) 是 Ecom 唯一的公开源码仓库。开发、编译和发布统一以 `origin/main` 为基线，分支、PR、版本标签及历史下载均在此管理。
-- 开发、构建或继续发布前重读本文件，核对 `git remote -v` 与 `git ls-remote origin refs/heads/main`。已有克隆通过 `git remote set-url origin git@github.com:lumyne-ai/ecom.git` 或等效 HTTPS 地址连接，核对独立推送地址。保留本地分支、工作树、账号配置和增量编译缓存。
+- **唯一 GitHub 仓库为 [lumyne-ai/ecom](https://github.com/lumyne-ai/ecom)，集成分支为 `main`。** 浏览器、更新器、安装器、ecom-cli、配套 Skill、文档和发布记录统一在这里开发、提交和推送。分支、PR、版本标签及历史下载也在这里管理。
+- 原仓库 `lumyne-ai/ecom-dev` 已停用。Ecom Dev 仅表示本机开发版应用和独立的用户数据目录。旧克隆、历史记录或脚本中出现的旧仓库地址不得用于拉取、推送或发布。
+- Mac 和 peter-new 的主工作区及 `.brave-build/src/brave` 构建工作树均使用同一个 `origin`。开发、构建和发布前分别运行 `git remote get-url --all origin` 和 `git remote get-url --push --all origin`，确认所有地址均为 `git@github.com:lumyne-ai/ecom.git` 或 `https://github.com/lumyne-ai/ecom.git`。若发现旧地址，先备份 Git 配置，再用 `git remote set-url origin <正确地址>` 修正，并核对单独设置的 `pushurl`。保留分支、工作树、账号配置和增量编译缓存。
+- 本地修改验收后提交并推送到该仓库。用 `git ls-remote origin refs/heads/main` 核对远端提交，发布前确认构建提交已经包含在远端 `main` 中。连接或认证失败时检查当前地址和权限，保持唯一仓库配置。
 - 提交前检查公开范围，凭据、私有配置、个人路径和真实业务数据留在仓库外。发布前确认目标提交已同步到公开 main，npm 仓库链接指向 `lumyne-ai/ecom`。按版本保留对应源码、许可证及第三方声明，向接收者说明获取方式并验证匿名访问。
 - 沿用本机 npm 发布、签名、公证及官网分发流程。GitHub 推送权限与 npm 发布认证分别核验。
 
