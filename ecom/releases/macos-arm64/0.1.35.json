@@ -35,7 +35,7 @@
   "nativeSmokeTest": false,
   "localUpdateRecoveryVerified": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.35.md",
   "devValidation": {
     "verified": true,
@@ -43,5 +43,8 @@
     "evidencePath": "docs/ecom/release-evidence/dev-0.1.35.md"
   },
   "legacyMigrationVerified": true,
-  "tarballBytes": 132965303
+  "tarballBytes": 132965303,
+  "publishedAt": "2026-12-14T08:45:11.204Z",
+  "integrity": "sha512-cVU1i3wrRQh1WBU65ZhlfEup9xxrC92kq6EAlgy8eTOMZPp6YVith7VJ+m6DuRG6+aQVfG+s5uI77bCAMuzugw==",
+  "publicPayloadVerified": true
 }

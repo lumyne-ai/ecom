@@ -87,11 +87,14 @@
   "localUpdateRecoveryVerified": false,
   "updateRoundTripVerified": false,
   "rollbackRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "evidencePath": "docs/ecom/release-evidence/windows-x64-0.1.35.md",
   "devValidation": {
     "verified": true,
     "sourceRevision": "ccf14c7b1dc9e12ac61bca0f7f037526ecfec734",
     "evidencePath": "docs/ecom/release-evidence/dev-0.1.35.md"
-  }
+  },
+  "publishedAt": "2026-12-14T08:53:44.480Z",
+  "publicPayloadVerified": true,
+  "installedUpgradeVerified": false
 }
