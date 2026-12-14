@@ -38,7 +38,7 @@ Use `1688 media <OFFER_ID|DETAIL_URL> --json` with an Ecom browser supporting na
 
 ## Taobao buyer pages
 
-Use the explicitly selected buyer container on an Ecom build with native Taobao task page protocol 1. Use `shop search --container ID --keyword NAME --json` for exact shop-name results, `item open --container ID --item-id ID --json` for a retained product tab, and `shop open --container ID --target SHOP --json` for a retained shop shelf tab. Reference the command help for accepted input forms. Verify the command reports `ready` or `reused` with the observed URL and tab identity. Keep the same browser instance and container for later reads. Treat a login or verification status as a manual handoff and a shelf timeout as an unverified page.
+Use the explicitly selected buyer container on an Ecom build with native Taobao task page protocol 1. Use `shop search --container ID --keyword NAME --json` for exact shop-name results, `item open --container ID --item-id ID --json` for a retained product tab, and `shop open --container ID --target SHOP --json` for a retained shop shelf tab. Reference the command help for accepted input forms. Verify the command reports `ready` or `reused` with the observed URL and tab identity. On browsers with shopTaskLifetimeProtocol 1, item and shop opens finish automatically after verification. Check panelState=completed. The background preview remains available for five minutes. Start a fresh read for a later request. On older browsers, keep the same instance and container for later reads. Treat a login or verification status as a manual handoff and a shelf timeout as an unverified page.
 
 ## Shop web tasks
 

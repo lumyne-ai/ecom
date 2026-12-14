@@ -75,7 +75,11 @@ export function exactStoreEntries(rows, keyword) {
   return [...entries.values()];
 }
 
-function taskKey(instance, container, kind, identity) {
+function taskKey(endpoint, container, kind, identity) {
+  // Each managed read owns its completion. Concurrent reads must not finish
+  // one another or reuse a terminal UUID from the history.
+  if (endpoint.shopTaskLifetimeProtocol === 1) return randomUUID();
+  const instance = endpoint.instanceId;
   const hex = createHash('sha256').update(JSON.stringify([instance, container, kind, identity])).digest('hex');
   return hex.slice(0,8) + '-' + hex.slice(8,12) + '-5' + hex.slice(13,16) +
     '-8' + hex.slice(17,20) + '-' + hex.slice(20,32);
@@ -118,9 +122,34 @@ async function cleanup(connection, taskId, tabId) {
   await callMailbox(connection, {method:'task.close', taskId, ...(tabId ? {tabId} : {})});
 }
 
-async function reportOpenFailure(connection, task, reused, error) {
+export async function completeBuyerRead(connection, task, result, send = callMailbox) {
+  if (connection.endpoint.shopTaskLifetimeProtocol !== 1) return result;
+  const finished = await send(connection, {method:'task.finish', taskId:task.taskId});
+  if (finished.taskId !== task.taskId || finished.containerId !== task.containerId ||
+      finished.tabId !== task.tabId || finished.panelState !== 'completed') {
+    throw fail('PROTOCOL_MISMATCH', 'Inspect the original task before retrying completion');
+  }
+  return {...result, panelState:finished.panelState, completedAt:finished.updatedAt};
+}
+
+export async function reportOpenFailure(connection, task, reused, error, send = callMailbox) {
   error.executed = error.executed ?? true;
   error.recovery = {taskId:task.taskId, tabId:task.tabId, targetId:task.targetId};
+  if (connection.endpoint.shopTaskLifetimeProtocol === 1) {
+    const manual = ['TAOBAO_LOGIN_REQUIRED','TAOBAO_ACCESS_RESTRICTED','TASK_DIALOG_PENDING'].includes(error.code);
+    // Leave uncertain operations and user-controlled tasks intact.
+    if (manual || (error.code?.startsWith('TAOBAO_') && error.executed !== 'unknown')) {
+      try {
+        const request = manual ? {method:'task.handoff', deferActivation:true}
+          : {method:'task.fail', reason:error.code};
+        const receipt = await send(connection, {...request, taskId:task.taskId});
+        error.recovery.panelState = receipt.panelState;
+      } catch (cleanupError) {
+        error.recovery.cleanupError = cleanupError.code;
+      }
+    }
+    throw error;
+  }
   if (!reused && !['TAOBAO_LOGIN_REQUIRED', 'TAOBAO_ACCESS_RESTRICTED',
       'OPERATION_TIMEOUT', 'TASK_PAGE_CHANGED'].includes(error.code)) {
     try {
@@ -152,12 +181,14 @@ const publicPage = (task, page, reused) => ({
 });
 
 async function itemOpen(connection, container, intent) {
-  const taskId = taskKey(connection.endpoint.instanceId, container.id, 'item', intent.itemId);
+  const taskId = taskKey(connection.endpoint, container.id, 'item', intent.itemId);
   const {task, reused} = await openTask(connection, container, taskId, intent.url);
   try {
     const {page} = await observe(connection, taskId, p => p.itemId === intent.itemId &&
       p.loaded && p.titleReady && p.mainImageCount > 0, 'TAOBAO_PRODUCT_NOT_READY');
-    return {itemId:intent.itemId, mainImageCount:page.mainImageCount, ...publicPage(task, page, reused)};
+    return await completeBuyerRead(connection, task, {
+      itemId:intent.itemId, mainImageCount:page.mainImageCount, ...publicPage(task, page, reused),
+    });
   } catch (error) {
     return reportOpenFailure(connection, task, reused, error);
   }
@@ -184,7 +215,7 @@ async function resolveShop(connection, container, intent) {
 }
 
 async function openResolvedShop(connection, container, {keyword, shopId}) {
-  const taskId = taskKey(connection.endpoint.instanceId, container.id, 'shop', keyword);
+  const taskId = taskKey(connection.endpoint, container.id, 'shop', keyword);
   const {task, reused} = await openTask(connection, container, taskId, shopSearchUrl(keyword, false));
   try {
     const first = await observe(connection, taskId, p => p.host !== searchHost ||
@@ -210,7 +241,9 @@ async function openResolvedShop(connection, container, {keyword, shopId}) {
     if (!observedId || (shopId && observedId !== shopId) ||
         (page.shopId && observedId !== page.shopId))
       throw fail('TAOBAO_SHOP_IDENTITY_UNAVAILABLE', 'Could not confirm the shop identity on the retained tab');
-    return {shopId:observedId, shopName:keyword, itemCount:page.itemCount, ...publicPage(response, page, reused)};
+    return await completeBuyerRead(connection, task, {
+      shopId:observedId, shopName:keyword, itemCount:page.itemCount, ...publicPage(response, page, reused),
+    });
   } catch (error) {
     return reportOpenFailure(connection, task, reused, error);
   }
@@ -222,9 +255,10 @@ async function shopOpen(connection, container, input) {
     return await openResolvedShop(connection, container, intent);
   } catch (error) {
     if (error.code !== 'TAOBAO_SHOP_SHELF_NOT_READY' ||
-        error.recovery?.cleanup !== 'close-requested') throw error;
+        (error.recovery?.cleanup !== 'close-requested' &&
+         error.recovery?.panelState !== 'failed')) throw error;
     // The storefront occasionally mounts an empty shell. Re-enter through
-    // the verified search page once, after the failed tab has been closed.
+    // the verified search page once after the failed attempt has ended.
     await pause(3000);
     return openResolvedShop(connection, container, intent);
   }

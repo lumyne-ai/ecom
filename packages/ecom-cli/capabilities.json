@@ -55,7 +55,7 @@
       "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "item open": {
-      "description": "Open or reuse a readable Taobao or Tmall product tab in the selected buyer container",
+      "description": "Open or reuse a readable Taobao or Tmall product tab in the selected buyer container; managed tasks finish after verification and close after five minutes",
       "options": {
         "--container": {
           "type": "string",
@@ -87,7 +87,9 @@
         "tabId": "Native tab identifier",
         "targetId": "DevTools target identifier",
         "url": "Observed product URL",
-        "mainImageCount": "Observed gallery image count"
+        "mainImageCount": "Observed gallery image count",
+        "panelState": "On shopTaskLifetimeProtocol=1, completed after successful read",
+        "completedAt": "Completion time in epoch milliseconds on managed tasks"
       },
       "operationEffect": "browser-operation",
       "externalSideEffects": "navigation",
@@ -129,7 +131,7 @@
       "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
     },
     "shop open": {
-      "description": "Open or reuse an exact Taobao or Tmall shop tab after confirming its product shelf is ready",
+      "description": "Open or reuse an exact Taobao or Tmall shop tab after confirming its product shelf is ready; managed tasks finish after verification and close after five minutes",
       "options": {
         "--container": {
           "type": "string",
@@ -158,7 +160,9 @@
         "tabId": "Native tab identifier",
         "targetId": "DevTools target identifier",
         "url": "Observed final shop URL",
-        "itemCount": "Observed shelf item count"
+        "itemCount": "Observed shelf item count",
+        "panelState": "On shopTaskLifetimeProtocol=1, completed after successful read",
+        "completedAt": "Completion time in epoch milliseconds on managed tasks"
       },
       "operationEffect": "browser-operation",
       "externalSideEffects": "navigation",
@@ -973,7 +977,7 @@
       }
     },
     "task finish": {
-      "description": "Mark a verified agent-controlled task complete and keep its tab available for review",
+      "description": "Mark a verified agent-controlled task complete and keep its tab available for review; managed background tabs close after five minutes",
       "options": {
         "--task-id": {
           "type": "string",
@@ -4297,6 +4301,33 @@
         "reused": "Existing verified session",
         "transport": "native-session",
         "reason": "Form probe status for a pending task"
+      }
+    },
+    "task heartbeat": {
+      "description": "Renew an Agent-owned task during active work between page commands",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Renew only the current workflow task",
+      "requires": {
+        "shopTaskLifetimeProtocol": 1
+      },
+      "output": {
+        "taskId": "Selected task UUID",
+        "panelState": "running"
       }
     }
   },

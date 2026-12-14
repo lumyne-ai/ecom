@@ -126,6 +126,8 @@ export async function taskCommand(command, options) {
   const connection = discover(options, {allowFixedDevCdp:true});
   if (connection.endpoint.shopTaskProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports native shop tasks');
+  if (command === 'task heartbeat' && connection.endpoint.shopTaskLifetimeProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with task lifetime support');
   if (payload.query && connection.endpoint.shopTaskQueryProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native query waiting');
   if (payload.wait && connection.endpoint.shopTaskWaitProtocol !== 1)

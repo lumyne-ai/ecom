@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import {parse} from '../lib/cli.mjs';
-import {buyerPageOptions, exactShopMatches, exactStoreEntries} from '../lib/data/taobao/buyer-pages.mjs';
+import {taskPayload} from '../lib/browser/task.mjs';
+import {completeBuyerRead, reportOpenFailure, buyerPageOptions, exactShopMatches, exactStoreEntries} from '../lib/data/taobao/buyer-pages.mjs';
 
 test('buyer page commands require an explicit container and reject mismatched product URLs', () => {
   assert.equal(parse(['item','open','--container','account','--item-id','12']).command,'item open');
@@ -68,4 +69,43 @@ test('shop open selects the original exact store link and deduplicates repeated 
   });
   assert.equal(result.shelf,true);
   assert.equal(result.itemCount,1);
+});
+
+const managed = {endpoint:{shopTaskLifetimeProtocol:1}};
+const task = {taskId:'00000000-0000-4000-8000-000000000001', containerId:'buyer', tabId:42};
+
+test('managed read checks the native completion receipt and preserves the result', async () => {
+  const result = {itemId:'123', mainImageCount:5};
+  const done = await completeBuyerRead(managed, task, result, async (_, request) => {
+    assert.deepEqual(request, {method:'task.finish', taskId:task.taskId});
+    return {...task, panelState:'completed', updatedAt:1234};
+  });
+  assert.deepEqual(done, {...result, panelState:'completed', completedAt:1234});
+  for (const change of [{tabId:99}, {containerId:'other'}, {taskId:'other'}, {panelState:'running'}]) {
+    await assert.rejects(completeBuyerRead(managed, task, result,
+      async () => ({...task, panelState:'completed', ...change})), {code:'PROTOCOL_MISMATCH'});
+  }
+  assert.equal(await completeBuyerRead({endpoint:{}}, task, result, assert.fail), result);
+});
+
+test('managed failures defer manual work and leave uncertain requests untouched', async () => {
+  for (const [code, method] of [
+    ['TAOBAO_PRODUCT_NOT_READY','task.fail'], ['TAOBAO_LOGIN_REQUIRED','task.handoff'],
+    ['TAOBAO_ACCESS_RESTRICTED','task.handoff'], ['TASK_DIALOG_PENDING','task.handoff'],
+    ['OPERATION_TIMEOUT',null], ['TASK_HUMAN_CONTROL',null],
+  ]) {
+    const calls = [];
+    await assert.rejects(reportOpenFailure(managed, task, false, Object.assign(new Error(), {code}),
+      async (_, request) => { calls.push(request); return {}; }), {code});
+    assert.deepEqual(calls.map(p => p.method), method ? [method] : []);
+    if (method === 'task.handoff') assert.equal(calls[0].deferActivation, true);
+    if (method === 'task.fail') assert.equal(calls[0].reason, code);
+  }
+});
+
+test('heartbeat command requires a pinned task', () => {
+  const {command, options} = parse(['task','heartbeat','--task-id',task.taskId]);
+  assert.deepEqual(taskPayload(command, options), {method:'task.heartbeat', taskId:task.taskId});
+  assert.throws(() => taskPayload(command, {}), {code:'INVALID_ARGUMENT'});
+  assert.throws(() => taskPayload(command, {'task-id':'invalid'}), {code:'INVALID_ARGUMENT'});
 });
