@@ -87,7 +87,7 @@
   "localUpdateRecoveryVerified": false,
   "updateRoundTripVerified": false,
   "rollbackRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "devValidation": {
     "verified": true,
     "sourceRevision": "a8b4e11a0010828e1c9f484541a7954e540b1cd0",
@@ -96,5 +96,7 @@
   "evidencePath": "docs/ecom/release-evidence/windows-x64-0.1.33.md",
   "installedUpgradeVerified": true,
   "upgradeFrom": "0.1.23",
-  "preservedUserDataFiles": 2966
+  "preservedUserDataFiles": 2966,
+  "publishedAt": "2026-12-14T03:31:54.739Z",
+  "publicPayloadVerified": true
 }
