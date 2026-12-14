@@ -35,7 +35,7 @@
   "nativeSmokeTest": false,
   "localUpdateRecoveryVerified": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.36.md",
   "devValidation": {
     "verified": true,
@@ -44,5 +44,7 @@
   },
   "tarballBytes": 132968236,
   "integrity": "sha512-dMeX8j88wbaP3GNHUWjy5+abVNqestkgQrm7S06M80Gf8mZACfWsR9dlygW6LbeBlBURb2r1c/X1clSLv7gDaA==",
-  "legacyMigrationVerified": true
+  "legacyMigrationVerified": true,
+  "publishedAt": "2026-12-14T13:25:52.913Z",
+  "publicPayloadVerified": true
 }
