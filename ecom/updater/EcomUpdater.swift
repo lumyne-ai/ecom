@@ -71,6 +71,13 @@ private func prepareAuthenticatedCandidate(_ candidate: URL) throws {
     for case let item as URL in items { try clear(item) }
     try require(!failedEnumeration, "staged application enumeration failed")
 }
+// Only used for an authenticated in-app update. Finder/DMG installs retain
+// the system's normal first-open assessment.
+private func prepareFormalUpdate(_ candidate: URL) throws {
+    try verifyFormalBundle(candidate)
+    try prepareAuthenticatedCandidate(candidate)
+    try verifyFormalBundle(candidate)
+}
 func activateBundle(app: URL, candidate: URL, backup: URL) throws {
     let fm = FileManager.default
     try require(fm.fileExists(atPath: app.path) && !fm.fileExists(atPath: backup.path), "replacement preflight")
@@ -243,6 +250,20 @@ final class Updater: NSObject {
     let delegate = RegistrySession()
     let updatePublicKey: String?
     var downloadRequested = false
+    enum FailureStage {
+        case download, verification, directory, replacement, startup, restored
+        var message: String {
+            switch self {
+            case .download: return "未能下载完整的更新包，请检查网络和可用空间后重试。"
+            case .verification: return "更新包未通过校验或准备失败。当前版本未替换，请重新下载更新。"
+            case .directory: return "无法创建更新目录。请确认 Ecom 位于可写的应用程序目录，且磁盘空间充足。"
+            case .replacement: return "无法退出或替换当前版本。请正常退出 Ecom 后从「应用程序」重新打开。"
+            case .startup: return "无法确认新版已正常启动，自动恢复未完成。请保留现有应用并联系支持。"
+            case .restored: return "未能确认新版从安装位置正常启动，已恢复上一版本。请退出 Ecom 后从「应用程序」重新打开。"
+            }
+        }
+    }
+    var failureStage = FailureStage.download
     var manualCheckRequested = false
     let controller: String?
     var requestedAction: String?
@@ -368,6 +389,7 @@ final class Updater: NSObject {
     }
     func check(targetVersion: String? = nil) async throws -> Bool {
         downloadRequested = false
+        failureStage = .download
         manualCheckRequested = requestedAction != nil
         requestedAction = nil
         if let targetVersion { _ = try stableVersion(targetVersion) }
@@ -406,6 +428,7 @@ final class Updater: NSObject {
         try checkResponse(downloadResponse)
         let tgz = work.appendingPathComponent("payload.tgz"); try fm.moveItem(at: download, to: tgz)
         let size = try tgz.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        failureStage = .verification
         try require(size > 0 && size <= 1_500_000_000 && "sha512-" + (try digest(tgz, sha512: true)) == integrity, "tarball checksum")
         let entries = try run("/usr/bin/tar", ["-tzf", tgz.path]).split(separator: "\n").map(String.init)
         let expected = Set(["package/package.json", "package/artifact.json", "package/Ecom.tar.xz", "package/LICENSE"])
@@ -429,10 +452,12 @@ final class Updater: NSObject {
         try require(try digest(archive) == manifest.archiveSha256 && archive.resourceValues(forKeys: [.fileSizeKey]).fileSize == manifest.archiveBytes, "archive checksum")
         try safeArchivePaths(run("/usr/bin/tar", ["-tf", archive.path]), prefix: "Ecom.app/")
         let parent = app.deletingLastPathComponent()
+        failureStage = .directory
         try require(fm.isWritableFile(atPath: parent.path) && !app.path.hasPrefix("/Volumes/"), "install Ecom into a writable Applications directory")
         let staging = parent.appendingPathComponent(".ecom-stage-" + UUID().uuidString)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: staging) }
+        failureStage = .verification
         try run("/usr/bin/tar", ["-xf", archive.path, "-C", staging.path])
         let candidate = staging.appendingPathComponent("Ecom.app")
         try validateBundleLinks(candidate)
@@ -447,13 +472,14 @@ final class Updater: NSObject {
             if manifest.notarized {
                 try require(bundle.object(forInfoDictionaryKey: "EcomReleaseSigning") as? String == manifest.signing,
                             "candidate signing policy")
-                try verifyFormalBundle(candidate)
+                try prepareFormalUpdate(candidate)
             } else {
                 try prepareAuthenticatedCandidate(candidate)
             }
         }
         if processHasExited(owner) { return false }
         if !(try await requestRestart(version)) { return false }
+        failureStage = .replacement
         try require(owner.bundleURL?.resolvingSymlinksInPath() == app && owner.bundleIdentifier == "app.ecom.browser", "owner changed")
         let backup = parent.appendingPathComponent("Ecom.previous-" + current + "-" + UUID().uuidString + ".app")
         do {
@@ -473,6 +499,7 @@ final class Updater: NSObject {
             }
             throw error
         }
+        failureStage = .startup
         do {
             try run("/usr/bin/open", ["-n", app.path, "--args"] + relaunchArguments(profile: profile, origin: origin))
             try await waitForUpdatedApplication()
@@ -486,6 +513,7 @@ final class Updater: NSObject {
             }
             try require(started.allSatisfy(processHasExited), "recovery awaits normal quit; previous application retained")
             try restoreBundle(app: app, backup: backup, failed: parent.appendingPathComponent("Ecom.failed-" + UUID().uuidString + ".app"))
+            failureStage = .restored
             _ = try? run("/usr/bin/open", ["-n", app.path, "--args"] + relaunchArguments(profile: profile, origin: origin))
             throw error
         }
@@ -562,7 +590,7 @@ struct Main {
                         if updater.downloadRequested || updater.manualCheckRequested {
                             let alert = NSAlert(); alert.messageText = "Ecom 更新未完成"
                             alert.informativeText = updater.downloadRequested
-                                ? "当前应用与账号数据已保留。请确认 Ecom 位于可写的应用目录，然后重试。"
+                                ? updater.failureStage.message
                                 : "无法连接更新服务。请检查网络或代理设置后，从帮助菜单重试。当前版本 \(updater.current)。"
                             alert.addButton(withTitle: "知道了"); NSApp.activate(ignoringOtherApps: true); alert.runModal()
                         }

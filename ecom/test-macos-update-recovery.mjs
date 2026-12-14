@@ -45,7 +45,9 @@ try {
         let old = URL(fileURLWithPath: CommandLine.arguments[2])
         let work = URL(fileURLWithPath: CommandLine.arguments[3])
         let app = work.appendingPathComponent("Ecom.app")
-        let candidate = work.appendingPathComponent("candidate.app")
+        let staging = work.appendingPathComponent(".ecom-stage-" + UUID().uuidString)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let candidate = staging.appendingPathComponent("Ecom.app")
         let backup = work.appendingPathComponent("previous.app")
         let failed = work.appendingPathComponent("failed.app")
         try fm.copyItem(at: old, to: app)
@@ -70,6 +72,20 @@ try {
             try verifyFormalBundle(app)
         } else {
             try fm.copyItem(at: source, to: candidate)
+            if CommandLine.arguments[4] == "formal" {
+                let binary = candidate.appendingPathComponent("Contents/MacOS/Ecom")
+                let key = "com.apple.quarantine"
+                for item in [candidate, binary] {
+                    try run("/usr/bin/xattr", ["-w", key, "0081;00000000;Ecom;", item.path])
+                    try require(try run("/usr/bin/xattr", [item.path]).contains(key), "missing test attribute")
+                }
+                try validateBundleLinks(candidate)
+                try prepareFormalUpdate(candidate)
+                for item in [candidate, binary] {
+                    try require(try !run("/usr/bin/xattr", [item.path]).contains(key), "quarantine retained")
+                }
+                try require(try digest(binary) == digest(source.appendingPathComponent("Contents/MacOS/Ecom")), "binary changed")
+            }
             try activateBundle(app: app, candidate: candidate, backup: backup)
             previous = backup
         }
@@ -95,7 +111,7 @@ try {
   if (fs.existsSync(executable)) throw new Error('Existing test executable preserved');
   run('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', '-O', '-warnings-as-errors', '-parse-as-library', '-target', 'arm64-apple-macos13.0', swift, '-o', executable]);
   const migration = Boolean(actualPredecessor && formal && predecessorInfo.EcomReleaseSigning !== 'developer-id');
-  run(executable, [app, predecessor, output, migration ? 'migrate' : 'transaction']);
+  run(executable, [app, predecessor, output, migration ? 'migrate' : formal ? 'formal' : 'transaction']);
   const evidence = { ok: true, sourceRevision: info.EcomSourceRevision, version: info.EcomReleaseVersion, previousVersion: predecessorInfo?.EcomReleaseVersion ?? null, actualSignedBundle: true, actualPredecessor: Boolean(actualPredecessor), developerIDMigration: migration, productionTransactionFunctions: true, activation: true, rollback: true, failedActivationPreservesOriginal: true, isolatedProfilePreserved: true, browserLaunched: false, networkUpdateTest: false };
   fs.writeFileSync(path.join(output, 'recovery-evidence.json'), JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify({ ...evidence, output }));
