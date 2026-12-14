@@ -147,14 +147,14 @@ namespace EcomSetup {
       using (var stream = typeof(Wizard).Assembly.GetManifestResourceStream("Brand.png"))
       using (var logo = Image.FromStream(stream))
         Place(header, new PictureBox { Image = new Bitmap(logo,112,112), SizeMode = PictureBoxSizeMode.Zoom }, 30,19,56,56);
-      TextAt(header, "云舒 · Ecom", 98,13,300,40,16,Ink,true);
-      TextAt(header, "多店铺运营浏览器", 99,51,300,26,10,Muted,false);
+      TextAt(header, "云舒 · Ecom", 98,13,270,40,16,Ink,true);
+      TextAt(header, "多店铺运营浏览器", 99,51,270,26,10,Muted,false);
       TextAt(header, "Windows x64   /   " + Release.Version, 384,30,194,34,9,Muted,false);
       title = TextAt(this, "欢迎安装 Ecom", 30,112,520,42,17,Ink,true);
       detail = TextAt(this, "将为当前 Windows 用户安装，已有账号和配置会保留。", 31,156,520,32,10,Muted,false);
       options = Place(this, new Panel(), 30,198,520,146);
       TextAt(options, "安装位置", 1,0,515,25,9,Muted,false);
-      Place(options, new TextBox { Text = Payload.Folder, ReadOnly = true, BorderStyle = BorderStyle.FixedSingle,
+      Place(options, new TextBox { Text = Payload.Folder, ReadOnly = true, TabStop = false, BorderStyle = BorderStyle.FixedSingle,
         BackColor = Color.WhiteSmoke, AccessibleName = "安装位置" }, 3,28,512,28);
       desktop = Place(options, new CheckBox { Text = "创建桌面快捷方式", Checked = true }, 3,69,236,31);
       taskbar = Place(options, new CheckBox { Text = "固定到任务栏" }, 258,69,240,31);
@@ -172,6 +172,7 @@ namespace EcomSetup {
       secondary.Click += delegate { Close(); };
       CancelButton = secondary;
       AcceptButton = primary;
+      ActiveControl = primary;
       FormClosing += delegate(object sender, FormClosingEventArgs e) {
         if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
       };
