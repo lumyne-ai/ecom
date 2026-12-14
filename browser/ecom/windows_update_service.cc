@@ -21,6 +21,8 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/task_traits.h"
 #include "base/task/thread_pool.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/uuid.h"
 #include "base/win/object_watcher.h"
 #include "base/win/scoped_handle.h"
@@ -107,12 +109,12 @@ public:
       }
       initialized_ = true;
       RegisterUpdateMenuHandler(base::BindRepeating(&OpenWindowsUpdateMenu));
+      // A watch helper exits when no update is available. Schedule from the
+      // browser so that checks continue without retaining a Profile or helper.
+      update_timer_.Start(FROM_HERE, base::Hours(6), this,
+                          &WindowsUpdateService::CheckForUpdates);
     }
-    // No filesystem access or launch on the browser UI sequence.
-    base::ThreadPool::PostTask(
-        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-        base::BindOnce(&LaunchWindowsUpdater, event_name_, notice_names_, manual,
-                       restart));
+    PostUpdater(manual, restart);
   }
   void OnObjectSignaled(HANDLE event) override {
     if (event == event_.get()) {
@@ -131,6 +133,19 @@ public:
   }
 
 private:
+  void CheckForUpdates() {
+    PostUpdater(/*manual=*/false, /*restart=*/false);
+  }
+
+  void PostUpdater(bool manual, bool restart) {
+    // No filesystem access or launch on the browser UI sequence.
+    base::ThreadPool::PostTask(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+        base::BindOnce(&LaunchWindowsUpdater, event_name_, notice_names_, manual,
+                       restart));
+  }
+
+  base::RepeatingTimer update_timer_;
   bool initialized_ = false;
   std::wstring event_name_;
   std::array<std::wstring, 4> notice_names_;
