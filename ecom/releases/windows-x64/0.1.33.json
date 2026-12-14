@@ -100,5 +100,10 @@
   "publishedAt": "2026-12-14T03:31:54.739Z",
   "publicPayloadVerified": true,
   "installer": "Ecom-0.1.33-windows-x64.exe",
+  "installerBytes": 210981232,
+  "installerSha256": "855c4ba0893cfbacd99207072498ddf38ae95836bdd79afca4d91a177f090144",
+  "installerThumbprint": "633B725D850DEE973C9A1BCA8EC805AE2E054DCC",
+  "installerPayloadVerified": true,
+  "wizardRevision": "37d09d0edb4c9a1cdb1b481f1c51060e8371fa55",
   "installerVerified": true
 }
