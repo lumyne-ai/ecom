@@ -46,5 +46,13 @@
     "evidencePath": "docs/ecom/release-evidence/dev-0.1.33.md"
   },
   "publicInstallVerified": true,
-  "publishedAt": "2026-12-13T16:06:10.346Z"
+  "publishedAt": "2026-12-13T16:06:10.346Z",
+  "dmg": "Ecom-0.1.33-macos-arm64.dmg",
+  "dmgSha256": "fe212aa507a8a723bc88067d3644a2bb8ac58e3d1d575ab262b84e67832493a6",
+  "dmgNotary": {
+    "id": "70de4bc5-541a-4141-b37a-d30fad7fa112",
+    "sha256": "2b96b92231632370e47dda6790386da86767379c9774a56acaa8b68c68e1993d",
+    "status": "Accepted"
+  },
+  "dmgInstallVerified": true
 }

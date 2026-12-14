@@ -98,5 +98,7 @@
   "upgradeFrom": "0.1.23",
   "preservedUserDataFiles": 2966,
   "publishedAt": "2026-12-14T03:31:54.739Z",
-  "publicPayloadVerified": true
+  "publicPayloadVerified": true,
+  "installer": "Ecom-0.1.33-windows-x64.exe",
+  "installerVerified": true
 }
