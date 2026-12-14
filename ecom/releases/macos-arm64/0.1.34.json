@@ -24,6 +24,8 @@
     "status": "Accepted"
   },
   "dmgInstallVerified": true,
+  "publicDmgVerified": true,
+  "websiteRevision": "0cf9634",
   "appNotary": {
     "id": "4367c8ff-95e7-47ee-b0ee-f2cefc317839",
     "sha256": "e851b4838de464bf2fce05787aabaa1a51b933e1269699307b8f52f6d183e1ec",
