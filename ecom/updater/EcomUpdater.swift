@@ -235,7 +235,7 @@ struct Artifact: Decodable {
         try require(key.isValidSignature(signature, for: Data(fields.joined(separator: "\0").utf8)), "invalid Ecom release signature")
     }
 }
-final class RegistrySession: NSObject, URLSessionTaskDelegate {
+class RegistrySession: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(Self.allowed(request.url) ? request : nil)
     }
@@ -243,6 +243,93 @@ final class RegistrySession: NSObject, URLSessionTaskDelegate {
         url?.scheme == "https" && url?.host == "registry.npmjs.org" && url?.user == nil && url?.password == nil && (url?.port == nil || url?.port == 443)
     }
 }
+// URLSession serializes these callbacks on its delegate queue. Keep the
+// partial file independent of the disposable extraction directory.
+final class PackageTransfer: RegistrySession, URLSessionDataDelegate, @unchecked Sendable {
+    static let limit: Int64 = 1_500_000_000
+    let output: FileHandle
+    let report: @Sendable (Int64, Int64, Double) -> Void
+    var received: Int64
+    var total: Int64 = -1
+    var startBytes: Int64 = 0
+    var started = ProcessInfo.processInfo.systemUptime
+    var lastReport = 0.0
+    var failure: Error?
+    var completion: CheckedContinuation<Void, Error>?
+
+    init(_ file: FileHandle, offset: Int64, report: @escaping @Sendable (Int64, Int64, Double) -> Void) {
+        output = file; received = offset; self.report = report
+    }
+    func run(_ url: URL, configuration: URLSessionConfiguration) async throws {
+        var request = URLRequest(url: url)
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        if received > 0 { request.setValue("bytes=\(received)-", forHTTPHeaderField: "Range") }
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        try await withCheckedThrowingContinuation { continuation in
+            completion = continuation
+            session.dataTask(with: request).resume()
+        }
+    }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        do {
+            guard let http = response as? HTTPURLResponse, Self.allowed(http.url) else {
+                throw UpdateFailure.invalid("registry URL")
+            }
+            if http.statusCode == 200 {
+                try output.truncate(atOffset: 0); received = 0
+                total = http.expectedContentLength
+            } else if http.statusCode == 206, received > 0 {
+                let range = http.value(forHTTPHeaderField: "Content-Range") ?? ""
+                total = Int64(range.split(separator: "/").last ?? "") ?? -1
+                try require(total > received && range == "bytes \(received)-\(total - 1)/\(total)" &&
+                    (http.expectedContentLength < 0 || http.expectedContentLength == total - received), "invalid range")
+            } else if http.statusCode == 416 && received > 0 {
+                try output.truncate(atOffset: 0)
+                throw URLError(.networkConnectionLost)
+            } else { throw UpdateFailure.invalid("registry status") }
+            try require(total != 0 && total <= Self.limit, "package size")
+            startBytes = received; started = ProcessInfo.processInfo.systemUptime
+            report(received, total, 0)
+            completionHandler(.allow)
+        } catch { failure = error; completionHandler(.cancel) }
+    }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard failure == nil else { return }
+        do {
+            let next = received + Int64(data.count)
+            try require(next <= Self.limit && (total < 0 || next <= total), "package overflow")
+            try output.write(contentsOf: data); received = next
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastReport >= 0.25 || received == total {
+                lastReport = now
+                let elapsed = now - started
+                report(received, total, elapsed >= 0.5 ? Double(received - startBytes) / elapsed : 0)
+            }
+        } catch { failure = error; dataTask.cancel() }
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let callback = completion; completion = nil
+        if let error = failure ?? error { callback?.resume(throwing: error) }
+        else if received == 0 || (total >= 0 && received != total) {
+            callback?.resume(throwing: URLError(.networkConnectionLost))
+        } else { callback?.resume() }
+    }
+}
+
+func transferDetail(_ bytes: Int64, _ total: Int64, _ speed: Double) -> String {
+    var text = String(format: "%.1f MB", Double(bytes) / 1e6)
+    if total > 0 { text += String(format: " / %.1f MB", Double(total) / 1e6) }
+    guard speed > 0 else { return text + "   正在估算速度…" }
+    text += speed >= 1e6 ? String(format: "   %.1f MB/s", speed / 1e6) : String(format: "   %.1f KB/s", speed / 1e3)
+    if total > bytes {
+        let seconds = Int(ceil(Double(total - bytes) / speed))
+        text += "   约剩 " + (seconds < 60 ? "\(seconds) 秒" : "\((seconds + 59) / 60) 分钟")
+    }
+    return text
+}
+
 @MainActor
 final class Updater: NSObject {
     let app: URL, owner: NSRunningApplication, current: String, currentSource: String, profile: String, channel: String, origin: String?
@@ -288,16 +375,65 @@ final class Updater: NSObject {
             self.requestedAction = accepted
         }
     }
+    private let titleLabel = NSTextField(labelWithString: "正在连接下载服务器…")
+    private let detailLabel = NSTextField(labelWithString: "")
+    private let meter = NSProgressIndicator()
+    private func display(_ title: String, _ detail: String, percent: Double? = nil) {
+        titleLabel.stringValue = title
+        detailLabel.stringValue = detail
+        meter.isIndeterminate = percent == nil
+        if let percent { meter.stopAnimation(nil); meter.doubleValue = percent }
+        else { meter.startAnimation(nil) }
+    }
+    private func download(_ url: URL, integrity: String, to destination: URL) async throws {
+        let key = SHA256.hash(data: Data(integrity.utf8)).map { String(format: "%02x", $0) }.joined()
+        let partial = fm.temporaryDirectory.appendingPathComponent("ecom-\(key).partial")
+        let fd = open(partial.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw UpdateFailure.invalid("download cache unavailable") }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var info = stat()
+        try require(fstat(fd, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG &&
+                    info.st_uid == getuid() && info.st_nlink == 1, "invalid cache file")
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil; config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 60
+        for attempt in 0...2 {
+            let offset = try file.seekToEnd()
+            try require(offset <= PackageTransfer.limit, "download cache size")
+            let transfer = PackageTransfer(file, offset: Int64(offset)) { [weak self] bytes, total, speed in
+                DispatchQueue.main.async {
+                    guard let self, self.failureStage == .download, self.updatePhase == "downloading" else { return }
+                    let percent = total > 0 ? Double(bytes) * 100 / Double(total) : nil
+                    self.display("正在下载更新" + (percent.map { "  \(Int($0))%" } ?? ""),
+                                 transferDetail(bytes, total, speed), percent: percent)
+                }
+            }
+            do {
+                try await transfer.run(url, configuration: config)
+                try fm.moveItem(at: partial, to: destination)
+                return
+            } catch let error as URLError where attempt < 2 &&
+                [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains(error.code) {
+                display("正在重新连接（\(attempt + 1)/2）", "将尝试从已下载的位置继续。")
+                try await Task.sleep(nanoseconds: UInt64(attempt + 1) * 2_000_000_000)
+            } catch let error as UpdateFailure {
+                try? fm.removeItem(at: partial)
+                throw error
+            }
+        }
+    }
     func showDownloadProgress() {
         if progressWindow == nil {
             let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 140),
                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Ecom 更新"; window.isReleasedWhenClosed = false
-            let label = NSTextField(labelWithString: "正在下载并校验更新，完成后可从菜单选择重启。")
-            label.frame = NSRect(x: 20, y: 75, width: 380, height: 40)
-            let meter = NSProgressIndicator(frame: NSRect(x: 20, y: 40, width: 380, height: 16))
-            meter.style = .bar; meter.isIndeterminate = true; meter.startAnimation(nil)
-            window.contentView?.addSubview(label); window.contentView?.addSubview(meter)
+            titleLabel.frame = NSRect(x: 20, y: 93, width: 380, height: 22)
+            detailLabel.frame = NSRect(x: 20, y: 22, width: 380, height: 32)
+            detailLabel.font = .systemFont(ofSize: 12)
+            meter.frame = NSRect(x: 20, y: 65, width: 380, height: 16)
+            meter.style = .bar
+            for view in [titleLabel, detailLabel, meter] { window.contentView?.addSubview(view) }
             window.center(); progressWindow = window
         }
         progressWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
@@ -424,33 +560,38 @@ final class Updater: NSObject {
         let work = fm.temporaryDirectory.appendingPathComponent("ecom-update-" + UUID().uuidString)
         try fm.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: work) }
-        let (download, downloadResponse) = try await session.download(from: downloadURL)
-        try checkResponse(downloadResponse)
-        let tgz = work.appendingPathComponent("payload.tgz"); try fm.moveItem(at: download, to: tgz)
+        let tgz = work.appendingPathComponent("payload.tgz")
+        display("正在连接下载服务器…", "关闭此窗口后下载仍会继续。")
+        showDownloadProgress()
+        try await download(downloadURL, integrity: integrity, to: tgz)
+        display("正在校验更新包", "下载完成，正在检查完整性和签名。")
         let size = try tgz.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         failureStage = .verification
-        try require(size > 0 && size <= 1_500_000_000 && "sha512-" + (try digest(tgz, sha512: true)) == integrity, "tarball checksum")
-        let entries = try run("/usr/bin/tar", ["-tzf", tgz.path]).split(separator: "\n").map(String.init)
-        let expected = Set(["package/package.json", "package/artifact.json", "package/Ecom.tar.xz", "package/LICENSE"])
-        try require(Set(entries) == expected && entries.count == expected.count, "package contents")
-        for name in ["artifact.json", "Ecom.tar.xz", "package.json"] {
-            try run("/usr/bin/tar", ["-xOzf", tgz.path, "package/" + name], output: work.appendingPathComponent(name))
-        }
-        let manifest = try JSONDecoder().decode(Artifact.self, from: Data(contentsOf: work.appendingPathComponent("artifact.json")))
-        try manifest.validate(version: version)
-        let installedIsFormal = Bundle(url: app)?.object(forInfoDictionaryKey: "EcomReleaseSigning") as? String == "developer-id"
-        try require(!installedIsFormal || manifest.notarized, "refusing to replace the Developer ID installation with a legacy payload")
-        if let updatePublicKey {
-            try manifest.verifyReleaseSignature(pinnedKey: updatePublicKey)
-        } else {
-            // A legacy standalone repair can still perform its original transaction.
-            try require(targetVersion != nil && !manifest.notarized, "missing installed Ecom update key")
-        }
-        let packed = try JSONSerialization.jsonObject(with: Data(contentsOf: work.appendingPathComponent("package.json"))) as? [String: Any]
-        try require(packed?["name"] as? String == manifest.packageName && packed?["version"] as? String == version, "packed identity")
-        let archive = work.appendingPathComponent("Ecom.tar.xz")
-        try require(try digest(archive) == manifest.archiveSha256 && archive.resourceValues(forKeys: [.fileSizeKey]).fileSize == manifest.archiveBytes, "archive checksum")
-        try safeArchivePaths(run("/usr/bin/tar", ["-tf", archive.path]), prefix: "Ecom.app/")
+        let (manifest, archive) = try await Task.detached(priority: .utility) { [app, updatePublicKey] in
+            try require(size > 0 && size <= 1_500_000_000 && "sha512-" + (try digest(tgz, sha512: true)) == integrity, "tarball checksum")
+            let entries = try run("/usr/bin/tar", ["-tzf", tgz.path]).split(separator: "\n").map(String.init)
+            let expected = Set(["package/package.json", "package/artifact.json", "package/Ecom.tar.xz", "package/LICENSE"])
+            try require(Set(entries) == expected && entries.count == expected.count, "package contents")
+            for name in ["artifact.json", "Ecom.tar.xz", "package.json"] {
+                try run("/usr/bin/tar", ["-xOzf", tgz.path, "package/" + name], output: work.appendingPathComponent(name))
+            }
+            let manifest = try JSONDecoder().decode(Artifact.self, from: Data(contentsOf: work.appendingPathComponent("artifact.json")))
+            try manifest.validate(version: version)
+            let installedIsFormal = Bundle(url: app)?.object(forInfoDictionaryKey: "EcomReleaseSigning") as? String == "developer-id"
+            try require(!installedIsFormal || manifest.notarized, "refusing to replace the Developer ID installation with a legacy payload")
+            if let updatePublicKey {
+                try manifest.verifyReleaseSignature(pinnedKey: updatePublicKey)
+            } else {
+                // A legacy standalone repair can still perform its original transaction.
+                try require(targetVersion != nil && !manifest.notarized, "missing installed Ecom update key")
+            }
+            let packed = try JSONSerialization.jsonObject(with: Data(contentsOf: work.appendingPathComponent("package.json"))) as? [String: Any]
+            try require(packed?["name"] as? String == manifest.packageName && packed?["version"] as? String == version, "packed identity")
+            let archive = work.appendingPathComponent("Ecom.tar.xz")
+            try require(try digest(archive) == manifest.archiveSha256 && archive.resourceValues(forKeys: [.fileSizeKey]).fileSize == manifest.archiveBytes, "archive checksum")
+            try safeArchivePaths(run("/usr/bin/tar", ["-tf", archive.path]), prefix: "Ecom.app/")
+            return (manifest, archive)
+        }.value
         let parent = app.deletingLastPathComponent()
         failureStage = .directory
         try require(fm.isWritableFile(atPath: parent.path) && !app.path.hasPrefix("/Volumes/"), "install Ecom into a writable Applications directory")
@@ -458,7 +599,10 @@ final class Updater: NSObject {
         try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: staging) }
         failureStage = .verification
-        try run("/usr/bin/tar", ["-xf", archive.path, "-C", staging.path])
+        display("正在准备更新", "正在解压并验证应用，完成后可选择重启。")
+        try await Task.detached(priority: .utility) {
+            _ = try run("/usr/bin/tar", ["-xf", archive.path, "-C", staging.path])
+        }.value
         let candidate = staging.appendingPathComponent("Ecom.app")
         try validateBundleLinks(candidate)
         guard let bundle = Bundle(url: candidate) else { throw UpdateFailure.invalid("candidate bundle") }

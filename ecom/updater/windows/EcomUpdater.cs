@@ -185,12 +185,13 @@ namespace EcomUpdate {
     }
     static Version ParseVersion(string version) { Require(Regex.IsMatch(version,@"^\d+\.\d+\.\d+$"),"Invalid release version");return new Version(version); }
     static bool Allowed(Uri uri) { return uri.Scheme=="https" && uri.Host=="registry.npmjs.org" && uri.Port==443 && uri.UserInfo==""; }
-    static HttpWebResponse Open(Uri uri) {
+    static HttpWebResponse Open(Uri uri,long offset=0) {
       Require(Allowed(uri),"Untrusted registry URL");
       ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
       var request=(HttpWebRequest)WebRequest.Create(uri);request.AllowAutoRedirect=false;request.Timeout=30000;request.ReadWriteTimeout=60000;request.UserAgent="EcomUpdater/1";
+      if(offset>0)request.AddRange(offset);
       var response=(HttpWebResponse)request.GetResponse();
-      if(response.StatusCode!=HttpStatusCode.OK) {response.Dispose();throw new IOException("Unexpected registry response");}
+      if(response.StatusCode!=HttpStatusCode.OK&&!(offset>0&&response.StatusCode==HttpStatusCode.PartialContent)) {response.Dispose();throw new IOException("Unexpected registry response");}
       return response;
     }
     static Dictionary<string,object> Metadata(string channel) {
@@ -234,7 +235,76 @@ namespace EcomUpdate {
       }
       Require(expected.Count==0,"Incomplete npm payload");
     }
-    static void FetchParts(string work,string localDirectory,Action<long> progress) {
+    internal static string TransferDetail(long done,long total,double rate) {
+      string text=string.Format("{0:0.0} MB / {1:0.0} MB",done/1e6,total/1e6);
+      if(rate<=0)return text+"   正在估算速度…";
+      text+=rate>=1e6?string.Format("   {0:0.0} MB/s",rate/1e6):string.Format("   {0:0.0} KB/s",rate/1000);
+      double seconds=Math.Ceiling((total-done)/rate);
+      if(seconds>0)text+="   约剩 "+(seconds<60?seconds+" 秒":Math.Ceiling(seconds/60)+" 分钟");
+      return text;
+    }
+    internal static long ResponseOffset(HttpStatusCode status,string range,long length,long offset,long expected) {
+      if(status==HttpStatusCode.OK) {
+        Require(length<0||length==expected,"Unexpected package length");
+        return 0;
+      }
+      Require(status==HttpStatusCode.PartialContent&&offset>0&&offset<expected&&
+        range==string.Format("bytes {0}-{1}/{2}",offset,expected-1,expected)&&
+        (length<0||length==expected-offset),"Invalid download range");
+      return offset;
+    }
+    // Keep completed parts too, so a later retry can reuse them after hash checks.
+    static void DownloadPart(Uri url,string cache,string tgz,Dictionary<string,object> part,Action<long,double,string> report) {
+      long expected=N(part,"tarballBytes");
+      Require(expected>0&&expected<=70000000,"Invalid part length");
+      string file=Path.Combine(cache,HashText(S(part,"integrity"))+".partial");
+      if(File.Exists(file)){
+        Require((File.GetAttributes(file)&FileAttributes.ReparsePoint)==0,"Invalid download cache");
+        long size=new FileInfo(file).Length;
+        if(size>expected||(size==expected&&Hash(file)!=S(part,"tarballSha256")))File.Delete(file);
+      }
+      for(int attempt=0; ;attempt++) {
+        try {
+          using(var output=new FileStream(file,FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)) {
+            long offset=output.Length;
+            if(offset==expected){report(offset,0,null);break;}
+            using(var response=Open(url,offset)) {
+              offset=ResponseOffset(response.StatusCode,response.Headers["Content-Range"],response.ContentLength,offset,expected);
+              output.SetLength(offset);output.Position=offset;
+              report(offset,0,null);
+              var clock=Stopwatch.StartNew();long last=0;
+              using(var input=response.GetResponseStream()) {
+                CopyBounded(input,output,expected-offset,n=>{
+                  long elapsed=clock.ElapsedMilliseconds;
+                  if(elapsed-last>=250||offset+n==expected) {
+                    last=elapsed;report(offset+n,elapsed<500?0:n*1000.0/elapsed,null);
+                  }
+                });
+              }
+              if(output.Length!=expected)throw new EndOfStreamException("Incomplete payload part");
+            }
+          }
+          break;
+        } catch(WebException ex) {
+          var response=ex.Response as HttpWebResponse;
+          if(response!=null) {
+            var status=response.StatusCode;
+            response.Dispose();
+            if(status!=HttpStatusCode.RequestedRangeNotSatisfiable)throw;
+            File.Delete(file);
+          }
+          if(attempt>=2)throw;
+        } catch(IOException) { if(attempt>=2)throw; }
+        report(File.Exists(file)?new FileInfo(file).Length:0,0,"正在重新连接（"+(attempt+1)+"/2）");
+        Thread.Sleep((attempt+1)*2000);
+      }
+      try {
+        Require(Hash(file)==S(part,"tarballSha256"),"Downloaded package hash mismatch");
+        VerifyIntegrity(file,S(part,"integrity"));
+      } catch(InvalidDataException) {File.Delete(file);throw;}
+      File.Copy(file,tgz,false);
+    }
+    static void FetchParts(string work,string localDirectory,Action<long,double,string> progress,string cache=null) {
       var manifest=ReadObject(Path.Combine(work,"artifact.json"));ValidateIdentity(manifest);
       Require(S(manifest,"packageName")==PayloadPackage && S(manifest,"payloadFormat")=="npm-parts-v1","Unsupported Windows payload layout");
       var parts=((System.Collections.IEnumerable)manifest["parts"]).Cast<Dictionary<string,object>>().ToArray();
@@ -247,11 +317,13 @@ namespace EcomUpdate {
         string directory=Path.Combine(work,"part-"+index);Directory.CreateDirectory(directory);string tgz=Path.Combine(directory,"payload.tgz");
         if(localDirectory!=null)File.Copy(Path.Combine(localDirectory,PartFile(version)),tgz,false);
         else {
+          progress(transferred,0,"正在获取分片 "+(index+1)+"/"+parts.Length);
           Dictionary<string,object> metadata;
           using(var response=Open(new Uri(RegistryPackage(PayloadPackage)+version)))using(var input=response.GetResponseStream())using(var output=new MemoryStream()) {CopyBounded(input,output,1500000,null);metadata=Json.Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(output.ToArray()));}
           Require(S(metadata,"name")==PayloadPackage&&S(metadata,"version")==version,"Unexpected payload part registry identity");
           var dist=(Dictionary<string,object>)metadata["dist"];Require(S(dist,"integrity")==S(part,"integrity"),"Payload part registry integrity differs from manifest");
-          using(var response=Open(new Uri(S(dist,"tarball"))))using(var input=response.GetResponseStream())using(var output=new FileStream(tgz,FileMode.CreateNew))CopyBounded(input,output,70000000,n=>{if(progress!=null)progress(transferred+n);});
+          DownloadPart(new Uri(S(dist,"tarball")),cache,tgz,part,(bytesDone,rate,message)=>progress(transferred+bytesDone,rate,message));
+          progress(transferred+N(part,"tarballBytes"),0,"正在校验分片 "+(index+1)+"/"+parts.Length);
         }
         Require(new FileInfo(tgz).Length==N(part,"tarballBytes")&&Hash(tgz)==S(part,"tarballSha256"),"Payload part package differs from manifest");
         VerifyIntegrity(tgz,S(part,"integrity"));Extract(tgz,directory,true);
@@ -407,10 +479,20 @@ namespace EcomUpdate {
           IProgress<DownloadState> progress=new Progress<DownloadState>(p=>transfer.SetProgress(p.Bytes,p.Total,p.Caption,p.Detail));
           var row=await Task.Run(()=>{
             using(var response=Open(url))using(var input=response.GetResponseStream())using(var output=new FileStream(tgz,FileMode.CreateNew)){Require(response.ContentLength<=70000000,"Package too large");CopyBounded(input,output,70000000,null);}
+            progress.Report(new DownloadState(0,0,"正在校验更新清单","正在确认更新包大小和分片信息…"));
             VerifyIntegrity(tgz,integrity);Extract(tgz,work);var parts=((System.Collections.IEnumerable)ReadObject(Path.Combine(work,"artifact.json"))["parts"]).Cast<Dictionary<string,object>>().ToArray();Require(parts.Length>0&&parts.Length<=8,"Invalid payload part count");
             long primary=new FileInfo(tgz).Length,total=primary+parts.Sum(p=>N(p,"tarballBytes"));progress.Report(new DownloadState(primary,total,"正在下载更新"));
-            FetchParts(work,null,n=>progress.Report(new DownloadState(primary+n,total,"正在下载更新")));progress.Report(new DownloadState(total,total,"正在校验更新包","下载完成，正在验证完整性…"));
-            var saved=PreparedRecord(AppDir,Profile,work,metadata,integrity);SavePreparedRecord(saved,AppDir,Profile,S(Installed,"version"));return saved;
+            string cache=Path.Combine(State,"downloads-"+HashText(integrity));
+            PrivateDirectory(cache);
+            FetchParts(work,null,(n,rate,message)=>{
+              if(message!=null)progress.Report(new DownloadState(primary+n,total,message));
+              else progress.Report(new DownloadState(primary+n,total,"正在下载更新",TransferDetail(primary+n,total,rate)));
+            },cache);
+            progress.Report(new DownloadState(0,0,"正在校验更新包","下载完成，正在验证完整性和签名…"));
+            var saved=PreparedRecord(AppDir,Profile,work,metadata,integrity);SavePreparedRecord(saved,AppDir,Profile,S(Installed,"version"));
+            // Cache cleanup must not invalidate a verified prepared update.
+            try { DeleteOwnedTree(cache); } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(InvalidDataException) {}
+            return saved;
           });
           MarkReady(row);
         }catch(Exception error){SignalNativeNotice("available");downloading=false;SetView(options);status.Text="更新未应用："+error.Message;Notify("更新下载未完成。点击此通知查看原因并重试。");}
