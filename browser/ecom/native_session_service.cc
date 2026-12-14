@@ -381,6 +381,7 @@ class NativeSessionService final : public ProfileObserver {
     metadata.Set("sessionLoginProtocol", 1);
     metadata.Set("taobaoTaskPageProtocol", 1);
     metadata.Set("shopTaskPanelProtocol", 1);
+    metadata.Set("shopTaskLifetimeProtocol", 1);
     metadata.Set("shopTaskQueryProtocol", 1);
     metadata.Set("shopTaskWaitProtocol", 1);
     metadata.Set("shopTaskFailureProtocol", 1);

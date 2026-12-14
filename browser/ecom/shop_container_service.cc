@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -760,6 +761,7 @@ class ShopService final : public base::SupportsUserData::Data,
   void OnProfileWillBeDestroyed(Profile*) override {
     timer_.Stop();
     pump_timer_.Stop();
+    task_timer_.Stop();
     weak_.InvalidateWeakPtrs();
     loaders_.clear();
     download_manager_.Reset();
@@ -1398,6 +1400,20 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskReceipt(id, task));
       return;
     }
+    // Status, list and preview are observations, never keep-alives.
+    if (!from_panel && task.control == TaskControl::kAgent &&
+        (method == "task.heartbeat" || method == "task.frames" ||
+         method == "task.select" || method == "task.dialog-respond" ||
+         method == "task.session-login" || method == "task.taobao-page" ||
+         method == "task.snapshot" || method == "task.click" ||
+         method == "task.fill" || method == "task.query" ||
+         method == "task.wait")) {
+      task.last_activity = base::TimeTicks::Now();
+      if (method == "task.heartbeat") {
+        std::move(reply).Run(TaskReceipt(id, task));
+        return;
+      }
+    }
     if (method == "task.dialog-respond" || method == "task.dialog-takeover") {
       RespondToTaskDialog(id, task, request, from_panel, std::move(reply));
       return;
@@ -1474,14 +1490,8 @@ class ShopService final : public base::SupportsUserData::Data,
         }
       }
       if (!IsTerminal(task.control)) {
-        task.finished_title = TaskTabTitle(task);
         task.failure_reason = "Stopped by user";
-        task.snapshot_id.clear();
-        SetTaskControl(task, TaskControl::kFailed);
-        task.keep_awake.RunAndReset();
-        for (auto& member : task.other_tabs) {
-          member.keep_awake.RunAndReset();
-        }
+        EndTask(task, TaskControl::kFailed);
       }
       auto receipt = TaskReceipt(id, task);
       for (auto& page : pages) {
@@ -1581,13 +1591,7 @@ class ShopService final : public base::SupportsUserData::Data,
         }
         task.failure_reason = reason;
       }
-      task.finished_title = TaskTabTitle(task);
-      task.snapshot_id.clear();
-      SetTaskControl(task, failed ? TaskControl::kFailed : TaskControl::kCompleted);
-      task.keep_awake.RunAndReset();
-      for (auto& member : task.other_tabs) {
-        member.keep_awake.RunAndReset();
-      }
+      EndTask(task, failed ? TaskControl::kFailed : TaskControl::kCompleted);
       auto receipt = TaskReceipt(id, task);
       TrimTerminalTasks();
       SaveTerminalHistory();
@@ -1709,6 +1713,7 @@ class ShopService final : public base::SupportsUserData::Data,
     int tab_id = -1;
     base::ScopedClosureRunner keep_awake;
     base::Time updated_at = base::Time::Now();
+    base::TimeTicks last_activity = base::TimeTicks::Now();
     std::string finished_title;
     std::string failure_reason;
     std::string snapshot_id;
@@ -1927,6 +1932,7 @@ class ShopService final : public base::SupportsUserData::Data,
 
   void SetTaskControl(PageTask& task, TaskControl control) {
     task.control = control;
+    task.last_activity = base::TimeTicks::Now();
     task.updated_at = base::Time::Now();
   }
 
@@ -2155,6 +2161,77 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("busy", task.busy);
   }
 
+  void EndTask(PageTask& task, TaskControl control) {
+    task.finished_title = TaskTabTitle(task);
+    task.snapshot_id.clear();
+    SetTaskControl(task, control);
+    task.keep_awake.RunAndReset();
+    for (auto& member : task.other_tabs) {
+      member.keep_awake.RunAndReset();
+    }
+  }
+
+  void ReapIdleTasks() {
+    PruneClosedTasks();
+    const auto now = base::TimeTicks::Now();
+    bool live = false;
+    bool changed = false;
+    std::vector<base::WeakPtr<content::WebContents>> closing;
+    for (auto& [id, task] : tasks_) {
+      if (!task.page && task.other_tabs.empty()) {
+        continue;
+      }
+      live = true;
+      if (task.control == TaskControl::kHuman ||
+          task.control == TaskControl::kWaiting) {
+        continue;
+      }
+      if (task.busy || task.query ||
+          std::ranges::any_of(task.dialogs, [](const auto& item) {
+            return !!item.second.callback;
+          }) ||
+          std::ranges::any_of(task.downloads, [](const auto& value) {
+            const auto status = Field(value.GetDict(), "status");
+            return status != "completed" && status != "failed";
+          })) {
+        task.last_activity = now;
+        continue;
+      }
+      if (now - task.last_activity < base::Minutes(5) || !task.window ||
+          task.window->IsDeleteScheduled() || !task.window->GetWindow() ||
+          task.window->GetWindow()->IsVisible()) {
+        continue;
+      }
+      if (!IsTerminal(task.control)) {
+        task.failure_reason = "Agent heartbeat timed out";
+        EndTask(task, TaskControl::kFailed);
+        changed = true;
+      }
+      if (TaskTabMatches(task)) {
+        closing.push_back(task.page);
+      }
+      for (const auto& member : task.other_tabs) {
+        if (member.page && FindTaskTab(task, TaskTabId(member.page.get()))) {
+          closing.push_back(member.page);
+        }
+      }
+      // Avoid repeated close requests if the page delays unloading.
+      task.last_activity = now;
+    }
+    if (!live) {
+      task_timer_.Stop();
+    }
+    if (changed) {
+      SaveTerminalHistory();
+    }
+    // Closing WebContents can synchronously notify observers.
+    for (auto& page : closing) {
+      if (page) {
+        page->ClosePage();
+      }
+    }
+  }
+
   void PruneClosedTasks() {
     for (auto& [id, task] : tasks_) {
       std::erase_if(task.dialogs, [&](auto& item) {
@@ -2173,6 +2250,7 @@ class ShopService final : public base::SupportsUserData::Data,
         }
       }
     }
+    TrimTerminalTasks();
     std::erase_if(tasks_, [](const auto& entry) {
       return !entry.second.page && !entry.second.query && !entry.second.busy &&
              !IsTerminal(entry.second.control);
@@ -2180,16 +2258,18 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
   void TrimTerminalTasks() {
-    const auto oldest = std::ranges::min_element(tasks_, [](const auto& left,
-                                                          const auto& right) {
-      return std::pair(!IsTerminal(left.second.control), left.second.updated_at) <
-             std::pair(!IsTerminal(right.second.control), right.second.updated_at);
-    });
-    const auto count = std::ranges::count_if(tasks_, [](const auto& item) {
-      return IsTerminal(item.second.control);
-    });
-    if (static_cast<size_t>(count) > kTaskHistoryLimit) {
-      tasks_.erase(oldest);
+    // A history limit must never orphan a live window.
+    std::vector<std::pair<base::Time, std::string>> closed;
+    for (const auto& [id, task] : tasks_) {
+      if (IsTerminal(task.control) && !task.page && task.other_tabs.empty()) {
+        closed.emplace_back(task.updated_at, id);
+      }
+    }
+    if (closed.size() > kTaskHistoryLimit) {
+      std::ranges::sort(closed);
+      for (size_t i = 0; i < closed.size() - kTaskHistoryLimit; ++i) {
+        tasks_.erase(closed[i].second);
+      }
     }
   }
 
@@ -2256,10 +2336,19 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     auto records = base::ListValue();
+    std::vector<std::pair<base::Time, std::string>> history;
     for (const auto& [id, task] : tasks_) {
-      if (!IsTerminal(task.control)) {
-        continue;
+      if (IsTerminal(task.control)) {
+        history.emplace_back(task.updated_at, id);
       }
+    }
+    std::ranges::sort(history, std::greater<>());
+    for (const auto& entry : history) {
+      if (records.size() >= kTaskHistoryLimit) {
+        break;
+      }
+      const auto& id = entry.second;
+      const auto& task = tasks_.at(id);
       records.Append(base::DictValue()
                          .Set("taskId", id)
                          .Set("containerId", task.container_id)
@@ -2427,6 +2516,10 @@ class ShopService final : public base::SupportsUserData::Data,
                      .tab_id = tabs::TabInterface::GetFromContents(page.get())->GetHandle().raw_value(),
                      .keep_awake = ProtectMemoryPageTask(page.get())}).first;
     it->second.session_login = login;
+    if (!task_timer_.IsRunning()) {
+      task_timer_.Start(FROM_HERE, base::Seconds(1), this,
+                        &ShopService::ReapIdleTasks);
+    }
     if (!download_manager_.IsObserving()) {
       download_manager_.Observe(profile_->GetDownloadManager());
     }
@@ -4541,6 +4634,7 @@ class ShopService final : public base::SupportsUserData::Data,
   std::deque<QueuedCheck> queue_;
   std::map<std::string, base::Time> attempts_;
   base::RepeatingTimer timer_;
+  base::RepeatingTimer task_timer_;
   base::OneShotTimer pump_timer_;
   base::WeakPtrFactory<ShopService> weak_{this};
 };
