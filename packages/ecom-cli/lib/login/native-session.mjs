@@ -166,17 +166,20 @@ export async function ensureSession(options, {
 
 // Check only the pinned account. Fresh positive evidence avoids a second
 // platform check for successive reads in the same batch.
-export async function ensureReadSession(connection, container, service) {
+export async function ensureReadSession(connection, container, service, dependencies = {}) {
   if (connection.endpoint.sessionLoginProtocol !== 1) return;
-  const {container:current} = await inspectInConnection(connection,container.id);
+  const {inspect = inspectInConnection} = dependencies;
+  const {container:current} = await inspect(connection,container.id);
   const {login} = current;
   if (login.service !== service)
     throw fail('CONTAINER_PLATFORM_MISMATCH','Select the correct account for this read');
   const age = Date.now()/1000 - Number(login.checkedAt);
   if (login.authenticationState === 'authenticated' && !login.checking &&
       (!login.identityBound || login.identityConfirmed) && age >= 0 && age < 60) return;
-  const result = await ensureSession({container:container.id},
-    {connection,expectedId:container.id,expectedService:service});
+  // Only the native Taobao buyer dialog on the submitted document qualifies.
+  const buyer = current.platform === 'taobao' && service === 'taobao';
+  const result = await ensureSession({container:container.id,'accept-buyer-agreement':buyer},
+    {...dependencies,connection,expectedId:container.id,expectedService:service});
   if (result.status !== 'backend-page')
     throw fail(result.status === 'verification-required' ? 'RISK_VERIFICATION_REQUIRED' : 'AUTH_REQUIRED',
       'Resume sign-in from Agent tasks',{recovery:{taskId:result.taskId,containerId:container.id}});

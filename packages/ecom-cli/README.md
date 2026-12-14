@@ -124,7 +124,7 @@ Register new platform reads under an explicit platform or service command group.
 
 > 用 Ecom CLI 检查「店铺名称」的登录状态，需要时恢复登录。
 
-使用运行中的 Ecom，通过 `session ensure --container ID --instance INSTANCE --json` 核验指定容器。兼容入口为 `shops open-login`。只核验时使用 `containers verify`。自动恢复需要浏览器提供 `sessionLoginProtocol=1`。浏览器仅对已适配的表单使用已保存的凭证，卖家还需匹配绑定身份。登录成功后自动关窗。遇到验证或未适配的表单时，在「Agent 任务」中接管对应窗口。用户明确授权本次淘宝买家协议时可传 `--accept-buyer-agreement`。
+使用运行中的 Ecom，通过 `session ensure --container ID --instance INSTANCE --json` 核验指定容器。兼容入口为 `shops open-login`。只核验时使用 `containers verify`。自动恢复需要浏览器提供 `sessionLoginProtocol=1`。浏览器仅对已适配的表单使用已保存的凭证，卖家还需匹配绑定身份。登录成功后自动关窗。遇到验证或未适配的表单时，在「Agent 任务」中接管对应窗口。淘宝买家取数自动恢复登录时，原生端在同一登录文档中识别完整的淘宝协议弹框后点一次「同意」，核验登录成功后继续取数。单独调用 `session ensure` 或 `shops open-login` 时，用户明确授权本次淘宝买家协议时可传 `--accept-buyer-agreement`。
 
 ## 业务能力迁移（开发中）
 

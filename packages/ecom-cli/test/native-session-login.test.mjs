@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parse} from '../lib/cli.mjs';
-import {ensureSession} from '../lib/login/native-session.mjs';
+import {ensureReadSession,ensureSession} from '../lib/login/native-session.mjs';
 
 function fixture({service='taobao',reuse=false,stage='ready',failure,confirmed=true}={}) {
   const seller=service==='sycm';
@@ -129,4 +129,30 @@ test('seller calls reject buyer targets and concurrent recovery reports the pinn
   await assert.rejects(g.run(),e=>e.code==='SESSION_LOGIN_IN_PROGRESS' &&
     e.recovery.containerId==='one' && !e.recovery.taskId);
   assert.equal(attempts,1);
+});
+
+test('read recovery confirms only the pinned buyer dialog before closing',async()=>{
+  for(const service of ['taobao','1688','sycm']){
+    const f=fixture({service});
+    await ensureReadSession(f.deps.connection,{id:'one'},service,f.deps);
+    assert.deepEqual(f.events.filter(e=>e.submit||e.acceptBuyerAgreement)
+      .map(e=>e.submit?'submit':'agree'),service==='taobao'?['submit','agree']:['submit']);
+    assert.deepEqual(f.events.slice(-2).map(e=>e.method),['task.finish','task.close']);
+  }
+});
+test('buyer reads skip consent on reuse or challenge and require verified success',async()=>{
+  const run=f=>ensureReadSession(f.deps.connection,{id:'one'},'taobao',f.deps);
+  const reused=fixture({reuse:true});
+  await run(reused);
+  assert.equal(reused.events.length,0);
+  const challenge=fixture({stage:'verification-required'});
+  await assert.rejects(run(challenge),{code:'RISK_VERIFICATION_REQUIRED'});
+  assert.equal(challenge.events.some(e=>e.submit||e.acceptBuyerAgreement),false);
+  const failed=fixture();
+  const {container}=await failed.deps.inspect();
+  container.login.authenticationState='signed-out';
+  failed.deps.verify=failed.deps.inspect;
+  await assert.rejects(run(failed),{code:'AUTH_REQUIRED'});
+  assert.equal(failed.events.filter(e=>e.acceptBuyerAgreement).length,1);
+  assert.equal(failed.events.at(-1).deferActivation,true);
 });
