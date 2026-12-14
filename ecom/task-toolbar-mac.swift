@@ -25,11 +25,13 @@ func find(_ node: AXUIElement, _ depth: Int) -> AXUIElement? {
     return nil
 }
 let windows = read(AXUIElementCreateApplication(pid),"AXWindows") as? [AXUIElement] ?? []
+func agentWindow(_ window: AXUIElement, minimized: Bool) -> Bool {
+    guard let title = read(window, "AXTitle") as? String else { return false }
+    return ["Ecom Agent", "Ecom Agent - Ecom"].contains(title) &&
+        read(window, "AXMinimized") as? Bool == minimized
+}
 if args[3] == "dismiss-fixture" {
-    let matches = windows.filter {
-        read($0,"AXTitle") as? String == "Ecom Agent" &&
-        read($0,"AXMinimized") as? Bool == false
-    }
+    let matches = windows.filter { agentWindow($0, minimized: false) }
     guard matches.count == 1, let window = matches.first,
           read(window,"AXMain") as? Bool == true,
           let button = read(window,"AXCloseButton"),
@@ -38,11 +40,8 @@ if args[3] == "dismiss-fixture" {
           else { exit(4) }
     exit(0)
 }
-if args[3] == "visible-agents" {
-    print(windows.filter {
-        read($0,"AXTitle") as? String == "Ecom Agent" &&
-        read($0,"AXMinimized") as? Bool == false
-    }.count)
+if ["visible-agents", "minimized-agents"].contains(args[3]) {
+    print(windows.filter { agentWindow($0, minimized: args[3] == "minimized-agents") }.count)
     exit(0)
 }
 for window in windows {

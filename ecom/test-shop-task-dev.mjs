@@ -1368,10 +1368,11 @@ async function verifyIsolatedWindow() {
   if (revealAgentWindow) {
     const windowInfo = async () => (await browserCall('Browser.getWindowForTarget',
       {targetId:pair[1].targetId})).result;
-    const visibleAgentWindows = async () => Number((await execute('/usr/bin/swift',
+    const visibleAgentWindows = async (mode = 'visible-agents') => Number((await execute('/usr/bin/swift',
       [fileURLToPath(new URL('./task-toolbar-mac.swift',import.meta.url)),
-        String(connection.endpoint.pid),'0','visible-agents'])).stdout.trim());
+        String(connection.endpoint.pid),'0',mode])).stdout.trim());
     const visibleBefore = await visibleAgentWindows();
+    const minimizedBefore = await visibleAgentWindows('minimized-agents');
     const before = await windowInfo();
     const shown = await run('task', 'show', '--task-id', pair[1].taskId);
     assert.equal(shown.tabActivated, true);
@@ -1385,7 +1386,9 @@ async function verifyIsolatedWindow() {
     await browserCall('Browser.setWindowBounds', {windowId:target.windowId,bounds:{windowState:'minimized'}});
     const minimized = async () => {
       const current = await windowInfo();
-      if (current.windowId !== target.windowId || current.bounds.windowState !== 'minimized')
+      if (current.windowId !== target.windowId ||
+          await visibleAgentWindows('minimized-agents') !== minimizedBefore + 1 ||
+          await visibleAgentWindows() !== visibleBefore)
         throw Object.assign(new Error('Expected minimized Ecom Agent window'), {code:'MINIMIZING'});
     };
     await eventually(minimized, ['MINIMIZING']);
