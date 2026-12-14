@@ -2,7 +2,7 @@
 
 ## 目录与版本
 
-项目根目录是唯一源码维护入口，Git origin 指向 lumyne-ai/ecom。main 从 Ecom 初始提交开始演进，源码来源记录保留固定版本及许可证。
+项目根目录是唯一源码维护入口，Git origin 指向私有开发仓库 lumyne-ai/ecom-dev。lumyne-ai/ecom 提供公开的版本源码和历史下载。main 从 Ecom 初始提交开始演进，源码来源记录保留固定版本及许可证。
 
 .brave-build/src/brave 是同一 Git 仓库的 detached 构建工作树，供工具链使用 src/brave 布局；.brave-build/src 下其余内容属于固定 Chromium 依赖。构建目录和本地缓存排除提交。
 

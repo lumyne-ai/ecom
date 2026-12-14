@@ -10,9 +10,10 @@
 
 ## 独立源码与版本
 
-- [lumyne-ai/ecom](https://github.com/lumyne-ai/ecom) 是 Ecom 唯一的 GitHub 源码仓库，当前公开可见。所有开发机和构建工作树均以该仓库的 `main` 为集成基线。新克隆使用 `git@github.com:lumyne-ai/ecom.git` 或对应 HTTPS 地址。
-- 开发、构建和发布前核对 `origin` 的拉取与推送地址。已有克隆通过 `git remote set-url origin git@github.com:lumyne-ai/ecom.git` 直接连接组织仓库，同时检查独立配置的推送地址。保留本地分支、工作树、账号配置和构建缓存。
-- 代码推送、分支、PR 和源码标签统一在组织仓库管理。发布前核对提交已同步至组织仓库的 `main`，并校验 npm 包的仓库链接指向 `lumyne-ai/ecom`。GitHub 组织名与 npm 的 `@lumyne` scope 分别管理。
+- [lumyne-ai/ecom-dev](https://github.com/lumyne-ai/ecom-dev) 是私有开发仓库。所有开发机与构建工作树以其 `main` 为基线，分支、PR、开发标签和代码推送均在此管理。
+- 开发、编译或继续发布前重读本文件，核对 `git remote -v` 和 `git ls-remote origin refs/heads/main`。已有克隆使用 `git remote set-url origin git@github.com:lumyne-ai/ecom-dev.git` 或等效 HTTPS 地址，同时核对独立推送地址。确认构建机有读取权限、推送账号有写入权限、发布提交已同步至私有 main。保留现有工作树、账号和增量编译缓存。
+- [lumyne-ai/ecom](https://github.com/lumyne-ai/ecom) 保留为公开源码与历史下载入口，npm 仓库元数据继续指向该地址。对外分发前，按版本从已验证提交整理 MPL 覆盖源码及修改、许可证和第三方声明，审查公开范围，在公开仓库提供对应版本并明确告知接收者获取方式，匿名验证可下载。禁止直接镜像私有开发历史到公开仓库。
+- 沿用本机 npm 发布、签名、公证及官网分发流程。公开下载和更新载荷须可匿名访问。GitHub 权限与 npm 发布认证分别核验。
 
 - main 以 Ecom 自己的初始提交建立，后续历史记录 Ecom 自身开发。源码、许可证与第三方声明纳入本仓库管理。
 - Brave 的初始版本、提交和来源保存在 `ecom/source-baseline.json`，用于溯源及构建复现。项目不建立 Brave upstream 分支、上游 remote、定时同步或自动合并流程。
