@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validateWindowsRelease, windowsTarballName, windowsPackage, windowsPartPackage, windowsPartBytes, windowsPackBudget, validateWindowsParts, sha256 } from './windows-release-contract.mjs';
 import { git } from './workspace.mjs';
+import {buildWebsiteInstaller} from './windows-installer.mjs';
 import { signWindowsRelease, verifyWindowsRelease } from './windows-authenticode.mjs';
 
 export async function packageWindows({sourceRoot, buildOutput, output, sourceRevision, withInstaller = false}) {
@@ -21,8 +22,7 @@ export async function packageWindows({sourceRoot, buildOutput, output, sourceRev
   if (![exeSha256, frameworkSha256, updaterSha256].every(hash => /^[0-9a-f]{64}$/.test(hash))) {
     throw new Error('Missing staged Windows signature evidence');
   }
-  const installer = withInstaller ? `Ecom-${config.version}-windows-x64.exe` : null;
-  const source = path.join(installer ? output : path.dirname(output), installer || 'EcomSetup.exe');
+  const source = path.join(path.dirname(output), 'EcomSetup.exe');
   fs.copyFileSync(path.join(buildOutput, 'mini_installer.exe'), source, fs.constants.COPYFILE_EXCL);
   signWindowsRelease([source]);
   const authenticode = {
@@ -71,7 +71,8 @@ export async function packageWindows({sourceRoot, buildOutput, output, sourceRev
   const transfer=path.join(output,'windows-transfer.tar');
   const transferFiles=[pack.filename,...manifest.parts.map(p=>'parts/'+windowsTarballName(config,p.version))];
   const bundled=spawnSync('tar',['-cf',transfer,'-C',output,...transferFiles],{encoding:'utf8'});if(bundled.error||bundled.status!==0)throw bundled.error||new Error(bundled.stderr);
-  const receipt={...manifest,...(installer ? {installer} : {}),tarball:pack.filename,tarballSha256:await sha256(tgz),integrity,tarballBytes:fs.statSync(tgz).size,transfer:path.basename(transfer),transferSha256:await sha256(transfer),transferBytes:fs.statSync(transfer).size,
+  const website = withInstaller ? await buildWebsiteInstaller(sourceRoot,source,output,manifest) : {};
+  const receipt={...manifest,...website,tarball:pack.filename,tarballSha256:await sha256(tgz),integrity,tarballBytes:fs.statSync(tgz).size,transfer:path.basename(transfer),transferSha256:await sha256(transfer),transferBytes:fs.statSync(transfer).size,
     buildEnvironment:{node:process.version,platform:process.platform,arch:process.arch,argsSha256:await sha256(path.join(buildOutput,'args_generated.gni'))},
     updaterSelfTest:true,payloadVerified:true,corruptedPartRejected:true,nativeSmokeTest:false,localUpdateRecoveryVerified:false,updateRoundTripVerified:false,rollbackRoundTripVerified:false,published:false};
   fs.writeFileSync(path.join(output,'release-receipt.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});

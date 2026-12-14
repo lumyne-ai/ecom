@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {canonicalRepository,git,prepareWorkspace} from './workspace.mjs';
 import {packageWindows} from './package-windows.mjs';
+import {buildWebsiteInstaller} from './windows-installer.mjs';
 const root=canonicalRepository(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'));
 export function windowsBuildEnvironment(environment,{exists=fs.existsSync,run=spawnSync}={}) {
   const env={...environment,DEPOT_TOOLS_WIN_TOOLCHAIN:'0',CL:[environment.CL,'/utf-8'].filter(Boolean).join(' ')};
@@ -63,10 +64,12 @@ function stageDev(buildOutput, run, buildRoot, revision) {
   return receipt;
 }
 async function main() {
-  if(process.argv.includes('--help')){console.log('node ecom/build-windows.mjs [--source-ref <committed revision>] [--with-installer | --dev]\nBuild the Windows x64 npm payload on peter-new. --dev stages a runnable copy and launcher for a separate Dev profile. Does not install or publish.');return;}
+  if(process.argv.includes('--help')){console.log('node ecom/build-windows.mjs [--source-ref <committed revision>] [--with-installer | --dev]\nnode ecom/build-windows.mjs --with-installer --installer-from <signed inner EXE>\nBuild the Windows x64 npm payload on peter-new. --installer-from builds only the website wizard for the published version. --dev stages a runnable copy and launcher for a separate Dev profile. Does not install or publish.');return;}
   if(process.platform!=='win32'||process.arch!=='x64')throw new Error('Build Windows x64 on peter-new');
   if(!/^v24\./.test(process.version))throw new Error('Use the stable Node 24 toolchain');
-  const {values}=parseArgs({options:{'source-ref':{type:'string'},'with-installer':{type:'boolean'},dev:{type:'boolean'}}});
+  const {values}=parseArgs({options:{'source-ref':{type:'string'},'with-installer':{type:'boolean'},'installer-from':{type:'string'},dev:{type:'boolean'}}});
+  if(values['installer-from'] !== undefined && (!values['installer-from'] || !values['with-installer'] || values['source-ref']))
+    throw new Error('Use --with-installer --installer-from <published signed installer> on current main');
   if(values.dev&&values['with-installer'])throw new Error('--dev and --with-installer are mutually exclusive');
   if(git(root,['branch','--show-current'])!=='main'||git(root,['status','--porcelain']))throw new Error('Use clean committed main');
   const revision=git(root,['rev-parse','--verify',(values['source-ref']||'HEAD')+'^{commit}']);
@@ -77,6 +80,20 @@ async function main() {
   try {
     const run=fs.mkdtempSync(path.join(buildRoot,values.dev?'windows-dev-':'windows-release-'));
     fs.writeFileSync(fd,JSON.stringify({pid:process.pid,sourceRevision:revision,run}));
+    if(values['installer-from']){
+      const {version}=JSON.parse(fs.readFileSync(path.join(root,'ecom/windows-release-config.json')));
+      const record=JSON.parse(fs.readFileSync(path.join(root,'ecom/releases/windows-x64',version+'.json')));
+      if(record.version!==version || !record.published || !record.publicPayloadVerified || !record.installedUpgradeVerified)
+        throw new Error('Expected a verified published release');
+      const output=path.join(run,'artifacts');
+      fs.mkdirSync(output);
+      console.log(output);
+      const website=await buildWebsiteInstaller(root,path.resolve(values['installer-from']),output,record);
+      const receipt={version,wizardRevision:revision,sourceRevision:record.sourceRevision,archiveSha256:record.archiveSha256,...website};
+      fs.writeFileSync(path.join(output,'website-receipt.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
+      console.log(JSON.stringify(receipt));
+      return;
+    }
     const workspace=path.join(buildRoot,'src/brave');prepareWorkspace(root,workspace,revision);
     const env=windowsBuildEnvironment(process.env);
     if (values.dev) os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
