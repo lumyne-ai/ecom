@@ -18,6 +18,7 @@
 #include "base/command_line.h"
 #include "base/feature_list.h"
 #include "base/functional/bind.h"
+#include "base/functional/function_ref.h"
 #include "base/hash/hash.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -937,6 +938,7 @@ class ShopService final : public base::SupportsUserData::Data,
     loaders_.clear();
     download_manager_.Reset();
     download_items_.RemoveAllObservations();
+    seller_opens_.clear();
     tasks_.clear();
     profile_->RemoveObserver(this);
     profile_ = nullptr;
@@ -1275,7 +1277,8 @@ class ShopService final : public base::SupportsUserData::Data,
         }
       }
       if (request.FindString("platform") || request.Find("accountType") ||
-          request.Find("homeUrl") || request.Find("customPlatformName") ||
+          request.Find("homeUrl") || request.Find("sellerAutoLogin") ||
+          request.Find("customPlatformName") ||
           request.Find("entryUrl") || request.Find("webRtcPolicy") ||
           request.Find("browserLanguage") || request.Find("browserTimezone")) {
         const auto error = UpdateMetadata(id, request);
@@ -1478,7 +1481,13 @@ class ShopService final : public base::SupportsUserData::Data,
         Send(std::move(callback), Error("CONTAINER_NAVIGATION_FAILED"));
         return;
       }
-      if (platform_id == "custom" && IsMaterialLogin(GURL(url))) {
+      if (!background && (service.empty() || service == "home" ||
+                          service == "qianniu") &&
+          !request.Find("businessOperation") && url == kSellerHome &&
+          CanOpenSellerLogin(profile_, id) && !LoginInProgress(id)) {
+        seller_opens_[id] = std::make_unique<SellerOpen>(
+            params.navigated_or_inserted_contents, id);
+      } else if (platform_id == "custom" && IsMaterialLogin(GURL(url))) {
         VLOG(1) << "Homepage sign-in: observing account tab";
         static constexpr char kMaterialLoginKey[] = "ecom.materialLogin";
         content::WebContents* contents = params.navigated_or_inserted_contents;
@@ -2661,11 +2670,7 @@ class ShopService final : public base::SupportsUserData::Data,
                  : TaskError("TASK_ID_CONFLICT");
     }
     // Serialize recovery across CLI processes, including a pending handoff.
-    if (login && std::ranges::any_of(tasks_, [&](const auto& item) {
-          const auto& other = item.second;
-          return other.session_login && other.container_id == container_id &&
-                 !IsTerminal(other.control);
-        })) {
+    if (login && LoginInProgress(container_id)) {
       return TaskError("SESSION_LOGIN_IN_PROGRESS");
     }
     if (std::ranges::count_if(tasks_, [](const auto& item) {
@@ -2878,6 +2883,39 @@ class ShopService final : public base::SupportsUserData::Data,
                                .Set("tabId", task.tab_id)
                                .Set("taskId", id));
     };
+    auto mark = [&] {
+      if (mode) {
+        task.switched_account_mode = true;
+      } else if (terms) {
+        task.merchant_terms_clicked = true;
+      } else if (focus) {
+        task.account_clicked = true;
+      } else if (agree) {
+        task.agreement_dispatched = true;
+      } else {
+        task.login_dispatched = true;
+        task.login_document = frame->GetWeakDocumentPtr();
+      }
+    };
+    ActOnLoginForm(task.page.get(), frame, seller, seller_document, focus,
+                   submit, agree, red, mode, terms, update, mark, finish);
+  }
+
+  // Hidden Agent tasks and visible account tabs share the same AX validation
+  // and native input. Neither receives the password from the password store.
+  static void ActOnLoginForm(content::WebContents* page,
+                             content::RenderFrameHost* frame,
+                             bool seller,
+                             content::WeakDocumentPtr seller_document,
+                             bool focus,
+                             bool submit,
+                             bool agree,
+                             bool red,
+                             bool mode,
+                             bool terms,
+                             ui::AXTreeUpdate& update,
+                             base::FunctionRef<void()> mark,
+                             base::FunctionRef<void(std::string)> finish) {
     ui::AXTree tree;
     ui::AXNode* login_root = nullptr;
     if (seller) {
@@ -3044,7 +3082,7 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     const auto target = mode ? switch_id : terms ? box_id :
                         agree ? accept : focus ? account : button;
-    auto* view = task.page->GetRenderWidgetHostView();
+    auto* view = page->GetRenderWidgetHostView();
     if (!view || (!seller && !tree.Unserialize(update)) || !tree.GetFromId(target) ||
         !tree.root()) {
       finish("layout-unavailable");
@@ -3076,18 +3114,7 @@ class ShopService final : public base::SupportsUserData::Data,
       finish("layout-unavailable");
       return;
     }
-    if (mode) {
-      task.switched_account_mode = true;
-    } else if (terms) {
-      task.merchant_terms_clicked = true;
-    } else if (focus) {
-      task.account_clicked = true;
-    } else if (agree) {
-      task.agreement_dispatched = true;
-    } else {
-      task.login_dispatched = true;
-      task.login_document = frame->GetWeakDocumentPtr();
-    }
+    mark();
     using Event = blink::WebMouseEvent;
     for (auto type : {Event::Type::kMouseDown, Event::Type::kMouseUp}) {
       const int flags = type == Event::Type::kMouseDown
@@ -3100,6 +3127,186 @@ class ShopService final : public base::SupportsUserData::Data,
     finish(mode ? "mode-selected" : terms ? "terms-clicked" :
            agree ? "agreement-dispatched" :
                    (focus ? "account-clicked" : "dispatched"));
+  }
+
+  static constexpr char kSellerHome[] = "https://myseller.taobao.com/";
+
+  static bool CanOpenSellerLogin(Profile* profile, const std::string& id) {
+    if (!IsTaobaoMerchantContainer(profile, id)) {
+      return false;
+    }
+    const auto* shop = profile->GetPrefs()
+                           ->GetDict(containers::prefs::kShopContainers)
+                           .FindDict(id);
+    return shop && HomeUrl(*shop) == kSellerHome &&
+           shop->FindBool("sellerAutoLogin").value_or(true) &&
+           (shop->FindDict("identity") ||
+            Field(*shop, "credentialOrigin") == "https://havanalogin.taobao.com");
+  }
+
+  // Follow a single foreground open, stopping on user takeover or navigation
+  // away from the seller login. Never act on a later sign-out in this tab.
+  class SellerOpen final : public content::WebContentsObserver {
+   public:
+    SellerOpen(content::WebContents* page, std::string id)
+        : content::WebContentsObserver(page), id_(std::move(id)) {
+      Schedule();
+    }
+
+    bool Active() const {
+      return web_contents() && base::TimeTicks::Now() < deadline_;
+    }
+
+   private:
+    void Stop() {
+      timer_.Stop();
+      weak_.InvalidateWeakPtrs();
+      Observe(nullptr);
+    }
+
+    void WebContentsDestroyed() override { Stop(); }
+    void OnVisibilityChanged(content::Visibility visibility) override {
+      if (visibility != content::Visibility::VISIBLE) {
+        Stop();
+      }
+    }
+    void DidGetUserInteraction(const blink::WebInputEvent&) override {
+      if (!dispatching_) {
+        Stop();
+      }
+    }
+    void DidFinishNavigation(content::NavigationHandle* navigation) override {
+      if (!navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted() ||
+          navigation->IsSameDocument()) {
+        return;
+      }
+      const auto& url = navigation->GetURL();
+      if (navigation->IsErrorPage() || pinned_ ||
+          (!url.IsAboutBlank() && url::Origin::Create(url).Serialize() !=
+                                      "https://loginmyseller.taobao.com" &&
+           url::Origin::Create(url).Serialize() != "https://myseller.taobao.com")) {
+        Stop();
+      }
+    }
+
+    void Schedule() {
+      timer_.Start(FROM_HERE, base::Milliseconds(500),
+                   base::BindOnce(&SellerOpen::Probe, weak_.GetWeakPtr()));
+    }
+
+    bool Eligible() const {
+      auto* page = web_contents();
+      return Active() && page->GetVisibility() == content::Visibility::VISIBLE &&
+             containers::GetContainerIdForWebContents(page) == id_ &&
+             CanOpenSellerLogin(
+                 Profile::FromBrowserContext(page->GetBrowserContext()), id_);
+    }
+
+    content::RenderFrameHost* LoginFrame() const {
+      auto* main = web_contents()->GetPrimaryMainFrame();
+      const auto& url = main->GetLastCommittedURL();
+      if (main->GetLastCommittedOrigin().Serialize() !=
+              "https://loginmyseller.taobao.com" ||
+          url.path() != "/" || url.has_username() || url.has_password()) {
+        return nullptr;
+      }
+      content::RenderFrameHost* result = nullptr;
+      int matches = 0;
+      main->ForEachRenderFrameHost([&](content::RenderFrameHost* child) {
+        if (child->GetParent() == main && !TaskFrameBlocker(*child, *main) &&
+            child->GetLastCommittedOrigin().Serialize() ==
+                "https://havanalogin.taobao.com") {
+          ++matches;
+          result = child;
+        }
+      });
+      return matches == 1 ? result : nullptr;
+    }
+
+    void Probe() {
+      if (!Eligible()) {
+        Stop();
+        return;
+      }
+      auto* page = web_contents();
+      auto* child = LoginFrame();
+      if (page->IsLoading() || !child) {
+        if (pinned_ || (!page->IsLoading() &&
+                        page->GetLastCommittedURL().host() == "myseller.taobao.com")) {
+          Stop();
+        } else {
+          Schedule();
+        }
+        return;
+      }
+      if (!pinned_) {
+        pinned_ = true;
+        document_ = child->GetWeakDocumentPtr();
+        landing_ = page->GetLastCommittedURL();
+      }
+      if (child != document_.AsRenderFrameHostIfValid()) {
+        Stop();
+        return;
+      }
+      page->RequestAXTreeSnapshot(
+          base::BindOnce(&SellerOpen::Snapshot, weak_.GetWeakPtr()),
+          ui::kAXModeWebContentsOnly, 1500, base::Seconds(2),
+          content::WebContents::AXTreeSnapshotPolicy::kAll);
+    }
+
+    void Snapshot(ui::AXTreeUpdate& update) {
+      auto* page = web_contents();
+      auto* child = document_.AsRenderFrameHostIfValid();
+      if (!Eligible() || !child || page->IsLoading() || LoginFrame() != child ||
+          page->GetLastCommittedURL() != landing_ ||
+          page->GetController().GetPendingEntry()) {
+        Stop();
+        return;
+      }
+      std::string state;
+      const bool focus = !focused_ && probes_ >= 2;
+      ++probes_;
+      ActOnLoginForm(page, page->GetPrimaryMainFrame(), true, document_,
+                     focus, !focus, false, false, false, false, update,
+                     [&] { dispatching_ = true; },
+                     [&](std::string result) { state = std::move(result); });
+      dispatching_ = false;
+      if (state == "account-clicked") {
+        focused_ = true;
+      }
+      if (state == "account-clicked" || state == "prefill-required" ||
+          state == "form-unavailable" || state == "frame-unavailable" ||
+          state == "layout-unavailable" || state == "ready") {
+        if (state == "ready") {
+          focused_ = true;
+        }
+        Schedule();
+        return;
+      }
+      VLOG(1) << "Seller homepage login: " << state;
+      Stop();
+    }
+
+    const std::string id_;
+    const base::TimeTicks deadline_ = base::TimeTicks::Now() + base::Seconds(20);
+    content::WeakDocumentPtr document_;
+    GURL landing_;
+    int probes_ = 0;
+    bool pinned_ = false;
+    bool focused_ = false;
+    bool dispatching_ = false;
+    base::OneShotTimer timer_;
+    base::WeakPtrFactory<SellerOpen> weak_{this};
+  };
+
+  bool LoginInProgress(const std::string& id) const {
+    auto it = seller_opens_.find(id);
+    return (it != seller_opens_.end() && it->second->Active()) ||
+           std::ranges::any_of(tasks_, [&](const auto& item) {
+             const auto& other = item.second;
+             return other.session_login && other.container_id == id &&
+                    !IsTerminal(other.control);
+           });
   }
 
   void ReadTaobaoTaskPage(const std::string& id,
@@ -3706,6 +3913,11 @@ class ShopService final : public base::SupportsUserData::Data,
         updated.Set(key, value->Clone());
       }
     }
+    if (auto enabled = request.FindBool("sellerAutoLogin");
+        enabled && Field(updated, "platform") == "taobao" &&
+        !UsesBuyerVerification(updated)) {
+      updated.Set("sellerAutoLogin", *enabled);
+    }
     if (old && Field(*old, "platform") != Field(updated, "platform")) {
       return "PLATFORM_CHANGE_REQUIRES_NEW_CONTAINER";
     }
@@ -3758,6 +3970,9 @@ class ShopService final : public base::SupportsUserData::Data,
                    .spec());
     }
     item.Set("homeUrl", HomeUrl(request));
+    if (Field(request, "platform") == "taobao" && !UsesBuyerVerification(request)) {
+      item.Set("sellerAutoLogin", request.FindBool("sellerAutoLogin").value_or(true));
+    }
     item.Set("state", SupportsVerification(item) ? "awaiting-login"
                                                  : "verification-unavailable");
     if (const auto* type = request.FindString("accountType")) {
@@ -4805,6 +5020,7 @@ class ShopService final : public base::SupportsUserData::Data,
   std::map<std::string, PendingCheck> loaders_;
   std::map<std::string, DeletePlan> delete_plans_;
   std::map<std::string, PageTask> tasks_;
+  std::map<std::string, std::unique_ptr<SellerOpen>> seller_opens_;
   base::ScopedObservation<content::DownloadManager,
                           content::DownloadManager::Observer>
       download_manager_{this};

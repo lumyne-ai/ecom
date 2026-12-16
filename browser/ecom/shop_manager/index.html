@@ -235,6 +235,13 @@
             <label><span data-text="credentialPassword"></span>
               <input id="create-credential-password" type="password" maxlength="1024" autocomplete="new-password">
             </label>
+            <label id="create-seller-login-field" hidden>
+              <span data-text="sellerLogin"></span>
+              <select id="create-seller-login">
+                <option value="on" data-text="sellerLoginOn"></option>
+                <option value="off" data-text="sellerLoginOff"></option>
+              </select>
+            </label>
             <p class="dialog-intro" data-text="createCredentialHint"></p>
           </section>
           <details class="create-card" id="create-appearance-settings" open>
@@ -413,6 +420,13 @@
           <label><span data-text="credentialPassword"></span>
             <input id="credential-password" type="password" autocomplete="new-password" maxlength="1024">
           </label>
+            <label id="edit-seller-login-field" hidden>
+              <span data-text="sellerLogin"></span>
+              <select id="edit-seller-login">
+                <option value="on" data-text="sellerLoginOn"></option>
+                <option value="off" data-text="sellerLoginOff"></option>
+              </select>
+            </label>
             <p id="credential-saved-state" role="status"></p>
           </section>
           <details class="create-card" id="edit-appearance-settings" open>

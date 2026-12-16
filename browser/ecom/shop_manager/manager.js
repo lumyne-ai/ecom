@@ -47,6 +47,9 @@ const zh = {
   credentialSellerAccount: '卖家账号／主账号',
   credentialWdtUsername: '账号名／手机号',
   credentialPassword: '登录密码',
+  sellerLogin: '打开时自动登录',
+  sellerLoginOn: '开启 · 千牛预填账号密码后自动点击登录',
+  sellerLoginOff: '关闭 · 手动点击登录',
   credentialSave: '加密保存凭证',
   credentialSaved: '密码已保存，留空可保留原密码',
   credentialEmpty: '尚未保存凭证',
@@ -159,6 +162,9 @@ const en = {
   credentialSellerAccount: 'Seller account / primary account',
   credentialWdtUsername: 'Account name / mobile number',
   credentialPassword: 'Password',
+  sellerLogin: 'Sign in on open',
+  sellerLoginOn: 'On · Submit the autofilled Qianniu sign-in form',
+  sellerLoginOff: 'Off · Sign in manually',
   credentialSave: 'Save encrypted credentials',
   credentialSaved: 'Password saved. Leave it blank to keep it.',
   credentialEmpty: 'No credentials saved',
@@ -493,6 +499,13 @@ function materialHint(site) {
     : ' · You can save credentials here. Complete sign-in on the site.')
 }
 
+function syncSellerLogin(edit) {
+  const platform = edit ? $('edit-platform').value : $('platform').selectedOptions[0]?.dataset.platform
+  const home = $(edit ? 'edit-home-url' : 'home-url').value
+  $(edit ? 'edit-seller-login-field' : 'create-seller-login-field').hidden =
+    platform !== 'taobao' || home !== 'https://myseller.taobao.com/'
+}
+
 function syncPlatformFields(edit = false) {
   const prefix = edit ? 'edit-' : ''
   const selector = edit ? $('edit-platform') : $('platform')
@@ -534,6 +547,7 @@ function syncPlatformFields(edit = false) {
         base
     setHomeField(prefix, url)
   }
+  syncSellerLogin(edit)
   updateEditorSummary(edit ? 'edit' : 'create')
   if (edit)
     selector.disabled =
@@ -559,6 +573,7 @@ for (const prefix of ['', 'edit-']) {
     const preset = homePresets.find((item) => item.id === select.value)
     if (preset) setHomeField(prefix, preset.url)
     else $(prefix + 'home-url').focus()
+    syncSellerLogin(Boolean(prefix))
   })
   $(prefix + 'home-url').addEventListener('input', () => {
     homeDirty[prefix ? 'edit' : 'create'] = true
@@ -571,6 +586,7 @@ for (const prefix of ['', 'edit-']) {
       )
     } catch {}
     select.value = match?.id || 'custom'
+    syncSellerLogin(Boolean(prefix))
   })
 }
 async function loadPlatforms() {
@@ -1048,6 +1064,7 @@ async function runAction(action, row) {
   if (action === 'edit') {
     editId = row.id
     $('edit-name').value = row.name
+    $('edit-seller-login').value = row.sellerAutoLogin === false ? 'off' : 'on'
     $('edit-language').value = row.browserLanguage || 'inherit'
     $('edit-timezone').value = row.browserTimezone || 'inherit'
     $('edit-webrtc-policy').value = row.webRtcPolicy || 'inherit'
@@ -1185,6 +1202,7 @@ $('refresh').addEventListener('click', async () => {
 $('add').addEventListener('click', () => {
   if (busy) return
   $('create-error').textContent = ''
+  $('create-seller-login').value = 'on'
   $('create-appearance-settings').open = true
   $('create-dialog').showModal()
   $('platform-picker-button').focus()
@@ -1238,6 +1256,8 @@ $('create-form').addEventListener('submit', async (event) => {
     }
     const result = await command({
       method: 'shops.create',
+      ...($('create-seller-login-field').hidden ? {} :
+        {sellerAutoLogin: $('create-seller-login').value === 'on'}),
       webRtcPolicy: $('create-webrtc-policy').value,
       browserLanguage: $('create-language').value,
       browserTimezone: $('create-timezone').value,
@@ -1379,6 +1399,8 @@ $('edit-form').addEventListener('submit', async (event) => {
     request.browserTimezone = $('edit-timezone').value
     request.webRtcPolicy = $('edit-webrtc-policy').value
     request.homeUrl = normalizeHomeUrl($('edit-home-url').value)
+    if (!$('edit-seller-login-field').hidden)
+      request.sellerAutoLogin = $('edit-seller-login').value === 'on'
     request.accountType = taobaoAccountType(request.platform, request.homeUrl)
     if (request.platform === 'custom') {
       request.customPlatformName = $('edit-custom-platform-name').value
