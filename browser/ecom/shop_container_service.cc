@@ -1255,10 +1255,14 @@ class ShopService final : public base::SupportsUserData::Data,
             }
             return true;
           });
-      Send(std::move(callback), base::DictValue()
-                                    .Set("ok", true)
-                                    .Set("containerId", id)
-                                    .Set("status", matches > 1 ? "ambiguous" : status));
+      auto result = base::DictValue()
+                        .Set("ok", true)
+                        .Set("containerId", id)
+                        .Set("status", matches > 1 ? "ambiguous" : status);
+      if (auto it = seller_opens_.find(id); it != seller_opens_.end()) {
+        result.Set("lastHomeLogin", it->second->status());
+      }
+      Send(std::move(callback), std::move(result));
       return;
     }
     if (method == "shops.update") {
@@ -3157,22 +3161,25 @@ class ShopService final : public base::SupportsUserData::Data,
       return web_contents() && base::TimeTicks::Now() < deadline_;
     }
 
+    const std::string& status() const { return status_; }
+
    private:
-    void Stop() {
+    void Stop(std::string reason) {
+      status_ = std::move(reason);
       timer_.Stop();
       weak_.InvalidateWeakPtrs();
       Observe(nullptr);
     }
 
-    void WebContentsDestroyed() override { Stop(); }
+    void WebContentsDestroyed() override { Stop("closed"); }
     void OnVisibilityChanged(content::Visibility visibility) override {
-      if (visibility != content::Visibility::VISIBLE) {
-        Stop();
+      if (visibility == content::Visibility::HIDDEN) {
+        Stop("hidden");
       }
     }
     void DidGetUserInteraction(const blink::WebInputEvent&) override {
       if (!dispatching_) {
-        Stop();
+        Stop("user-interaction");
       }
     }
     void DidFinishNavigation(content::NavigationHandle* navigation) override {
@@ -3185,7 +3192,7 @@ class ShopService final : public base::SupportsUserData::Data,
           (!url.IsAboutBlank() && url::Origin::Create(url).Serialize() !=
                                       "https://loginmyseller.taobao.com" &&
            url::Origin::Create(url).Serialize() != "https://myseller.taobao.com")) {
-        Stop();
+        Stop("navigation-changed");
       }
     }
 
@@ -3196,7 +3203,7 @@ class ShopService final : public base::SupportsUserData::Data,
 
     bool Eligible() const {
       auto* page = web_contents();
-      return Active() && page->GetVisibility() == content::Visibility::VISIBLE &&
+      return Active() && page->GetVisibility() != content::Visibility::HIDDEN &&
              containers::GetContainerIdForWebContents(page) == id_ &&
              CanOpenSellerLogin(
                  Profile::FromBrowserContext(page->GetBrowserContext()), id_);
@@ -3225,16 +3232,20 @@ class ShopService final : public base::SupportsUserData::Data,
 
     void Probe() {
       if (!Eligible()) {
-        Stop();
+        Stop(Active() ? "ineligible" : "timeout-" + status_);
         return;
       }
       auto* page = web_contents();
       auto* child = LoginFrame();
-      if (page->IsLoading() || !child) {
-        if (pinned_ || (!page->IsLoading() &&
-                        page->GetLastCommittedURL().host() == "myseller.taobao.com")) {
-          Stop();
+      if (!child || page->IsLoading()) {
+        if (pinned_ && !document_.AsRenderFrameHostIfValid()) {
+          Stop("frame-changed");
+        } else if (!page->IsLoading() &&
+                   page->GetLastCommittedURL().host() == "myseller.taobao.com" &&
+                   base::TimeTicks::Now() - started_ > base::Seconds(4)) {
+          Stop("backend-page");
         } else {
+          status_ = child ? "loading" : "waiting-for-frame";
           Schedule();
         }
         return;
@@ -3245,7 +3256,7 @@ class ShopService final : public base::SupportsUserData::Data,
         landing_ = page->GetLastCommittedURL();
       }
       if (child != document_.AsRenderFrameHostIfValid()) {
-        Stop();
+        Stop("frame-changed");
         return;
       }
       page->RequestAXTreeSnapshot(
@@ -3260,7 +3271,7 @@ class ShopService final : public base::SupportsUserData::Data,
       if (!Eligible() || !child || page->IsLoading() || LoginFrame() != child ||
           page->GetLastCommittedURL() != landing_ ||
           page->GetController().GetPendingEntry()) {
-        Stop();
+        Stop("snapshot-changed");
         return;
       }
       std::string state;
@@ -3271,6 +3282,7 @@ class ShopService final : public base::SupportsUserData::Data,
                      [&] { dispatching_ = true; },
                      [&](std::string result) { state = std::move(result); });
       dispatching_ = false;
+      status_ = state;
       if (state == "account-clicked") {
         focused_ = true;
       }
@@ -3284,11 +3296,13 @@ class ShopService final : public base::SupportsUserData::Data,
         return;
       }
       VLOG(1) << "Seller homepage login: " << state;
-      Stop();
+      Stop(std::move(state));
     }
 
     const std::string id_;
-    const base::TimeTicks deadline_ = base::TimeTicks::Now() + base::Seconds(20);
+    const base::TimeTicks started_ = base::TimeTicks::Now();
+    const base::TimeTicks deadline_ = started_ + base::Seconds(20);
+    std::string status_ = "opening";
     content::WeakDocumentPtr document_;
     GURL landing_;
     int probes_ = 0;
