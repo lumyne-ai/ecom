@@ -465,7 +465,9 @@ constexpr char16_t kMaterialLogin[] = uR"JS((({home, username, password}) => {
         !all('iframe[src*="bframe"]').length)
       button.click()
   }, 250)
-  for (const type of ['pointerdown', 'keydown', 'input', 'pagehide'])
+  // Chromium's own password fill emits trusted input events. User gestures
+  // cancel the attempt, and a different field value always stops submission.
+  for (const type of ['pointerdown', 'keydown', 'paste', 'drop', 'compositionstart', 'pagehide'])
     addEventListener(type, e => { if (e.isTrusted) stop() }, {capture:true, signal:events.signal})
 }))JS";
 
