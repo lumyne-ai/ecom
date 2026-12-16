@@ -388,6 +388,87 @@ class TaobaoShopNavigation : public content::WebContentsObserver {
   std::string shop_id_;
 };
 
+bool IsMaterialLogin(const GURL& url) {
+  constexpr std::string_view entries[] = {
+      "https://accounts.douban.com/passport/login?redir=https%3A%2F%2Fmovie.douban.com%2F",
+      "https://www.pinterest.com/login/",
+      "https://passport.bilibili.com/login",
+      "https://www.adquan.com/",
+      "https://wear.jp/login/wear",
+      "https://pixta.jp/user_login/login",
+  };
+  return std::ranges::find(entries, url.spec()) != std::end(entries);
+}
+
+// One attempt per explicit open. Never select consent or verification controls.
+constexpr char16_t kMaterialLogin[] = uR"JS((({home, username, password}) => {
+  const rules = {
+    'accounts.douban.com': ['#username', '#password', '.account-form-field-submit a, a.btn-account', '.account-tab-account'],
+    'www.pinterest.com': ['#email', '#password', 'button[type=submit]'],
+    'passport.bilibili.com': ['input[placeholder="请输入账号"]', 'input[type=password]', '.btn_primary'],
+    'www.adquan.com': ['#card_name', '#card_name1', 'input.login_btnNew', '#loginHome'],
+    'wear.jp': ['#web_authentication_form_user_name_or_mail_address', '#web_authentication_form_password', 'input[type=submit]'],
+    'pixta.jp': ['#user_email', '#user_password', 'button[type=submit]'],
+  }
+  const rule = rules[location.hostname]
+  if (!rule || location.href !== home) return
+  const visible = e => e.getClientRects().length && e.checkVisibility({checkVisibilityCSS:true})
+  const all = (q, root = document) => [...root.querySelectorAll(q)].filter(visible)
+  const one = (q, root) => {
+    const list = all(q, root)
+    return list.length === 1 ? list[0] : null
+  }
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+  const events = new AbortController()
+  let opened = false, filled = false, attempts = 60
+  function stop() {
+    clearInterval(timer)
+    events.abort()
+  }
+  const timer = setInterval(() => {
+    if (!--attempts || location.href !== home) return stop()
+    const [user, pass, submit, opener] = rule
+    const a = one(user), b = one(pass)
+    if (!a || !b) {
+      const link = opener && one(opener)
+      if (!opened && !filled && link && /^(登录|密码登录|账号密码登录)$/.test(link.innerText.trim())) {
+        opened = true
+        link.click()
+      }
+      return
+    }
+    if (a.form !== b.form || b.type !== 'password' || a.disabled || b.disabled ||
+        a.readOnly || b.readOnly || b.autocomplete === 'new-password' ||
+        all('input[type=password]', b.form || document).length !== 1 ||
+        (b.form && (b.form.method !== 'post' && b.form.hasAttribute('method') ||
+                    new URL(b.form.action).origin !== location.origin)) ||
+        (a.value && a.value !== username) || (b.value && b.value !== password)) return stop()
+    const button = one(submit, b.form || document)
+    if (!button || button.hasAttribute('formaction') || button.hasAttribute('formmethod') ||
+        !/^(登录|登入豆瓣|登录豆瓣|ログイン|login|signin)$/i.test((button.innerText || button.value || '').replace(/\s/g,''))) return
+    if (!filled) {
+      filled = true
+      for (const [field, value] of [[a, username], [b, password]]) {
+        if (field.value) continue
+        set.call(field, value)
+        for (const name of ['input', 'change'])
+          field.dispatchEvent(new Event(name, {bubbles:true}))
+      }
+      return
+    }
+    if (button.disabled || button.classList.contains('disabled') ||
+        button.getAttribute('aria-disabled') === 'true') return
+    stop()
+    if (a.value === username && b.value === password &&
+        !document.querySelector('input#userAgree:not(:checked)') &&
+        !all('input[required][type=checkbox]:not(:checked),input[autocomplete=one-time-code],input[name*=captcha i],[role=alert]', b.form || document).length &&
+        !all('iframe[src*="bframe"]').length)
+      button.click()
+  }, 250)
+  for (const type of ['pointerdown', 'keydown', 'input', 'pagehide'])
+    addEventListener(type, e => { if (e.isTrusted) stop() }, {capture:true, signal:events.signal})
+}))JS";
+
 // Scope preparation to an explicit container homepage navigation.
 class ShopHomepageLoginSetup
     : public content::NavigationHandleUserData<ShopHomepageLoginSetup>,
@@ -424,32 +505,35 @@ class ShopHomepageLoginSetup
     auto* crypto = g_browser_process->os_crypt_async();
     if (encrypted && crypto) {
       crypto->GetInstance(base::BindOnce(
-          &ShopHomepageLoginSetup::FillWangdiantongCredentials,
-          frame->GetWeakDocumentPtr(),
+          &ShopHomepageLoginSetup::FillHomepageCredentials,
+          frame->GetWeakDocumentPtr(), login_url_,
           container_id_, *encrypted));
     }
   }
 
-  static void FillWangdiantongCredentials(
+  static void FillHomepageCredentials(
       content::WeakDocumentPtr document,
+      GURL home,
       std::string container_id,
       std::string encrypted,
       scoped_refptr<os_crypt_async::Encryptor> encryptor) {
     auto* frame = document.AsRenderFrameHostIfValid();
     if (!frame || !frame->IsInPrimaryMainFrame() ||
-        frame->GetLastCommittedURL() != GURL(kWangdiantongLoginUrl)) {
+        frame->GetLastCommittedURL() != home) {
       return;
     }
     auto* contents = content::WebContents::FromRenderFrameHost(frame);
     if (containers::GetContainerIdForWebContents(contents) != container_id) {
       return;
     }
-    const auto* shop = Profile::FromBrowserContext(contents->GetBrowserContext())
-                           ->GetPrefs()
+    auto* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+    const auto* shop = profile->GetPrefs()
                            ->GetDict(containers::prefs::kShopContainers)
                            .FindDict(container_id);
-    const auto origin = url::Origin::Create(GURL(kWangdiantongLoginUrl)).Serialize();
-    if (!shop || Field(*shop, "platform") != kWangdiantongPlatform ||
+    const bool material = IsMaterialLogin(home);
+    const auto origin = url::Origin::Create(home).Serialize();
+    if (!shop || GetShopHomepage(profile, container_id) != home ||
+        Field(*shop, "platform") != (material ? "custom" : kWangdiantongPlatform) ||
         Field(*shop, "credentialOrigin") != origin ||
         Field(*shop, "encryptedCredentials") != encrypted) {
       return;
@@ -466,7 +550,16 @@ class ShopHomepageLoginSetup
       return;
     }
     base::DictValue credentials;
+    if (material) {
+      if (Field(*data, "autoHome") != home.spec()) {
+        return;
+      }
+      credentials.Set("home", home.spec());
+    }
     for (const char* key : {"sellerAccount", "username", "password"}) {
+      if (material && std::string_view(key) == "sellerAccount") {
+        continue;
+      }
       const auto* value = data->FindString(key);
       if (!value || value->empty()) {
         return;
@@ -475,7 +568,7 @@ class ShopHomepageLoginSetup
     }
     if (auto argument = base::WriteJson(credentials)) {
       frame->ExecuteJavaScriptInIsolatedWorld(
-          std::u16string(kFillWangdiantongCredentials) + u"(" +
+          std::u16string(material ? kMaterialLogin : kFillWangdiantongCredentials) + u"(" +
               base::UTF8ToUTF16(*argument) + u")",
           {}, ISOLATED_WORLD_ID_BRAVE_INTERNAL);
     }
@@ -4691,7 +4784,7 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
 
  private:
   void HandleCredentials(const base::ListValue& args) {
-    if ((args.size() != 5 && args.size() != 6) ||
+    if ((args.size() < 5 || args.size() > 7) ||
         !std::all_of(args.begin(), args.end(),
                      [](const base::Value& value) { return value.is_string(); })) {
       return;
@@ -4709,7 +4802,7 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
     const auto* shop = profile->GetPrefs()
                            ->GetDict(containers::prefs::kShopContainers)
                            .FindDict(id);
-    auto seller_account = args.size() == 6 ? args[5].GetString() : std::string();
+    auto seller_account = args.size() >= 6 ? args[5].GetString() : std::string();
     base::TrimWhitespaceASCII(seller_account, base::TRIM_ALL, &seller_account);
     if (args[2].GetString().empty() && args[3].GetString().empty() &&
         args[4].GetString().empty() && seller_account.empty()) {
@@ -4763,6 +4856,13 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
                            .Set("password", password);
     if (wangdiantong) {
       credentials.Set("sellerAccount", seller_account);
+    }
+    if (args.size() == 7 && shop && Field(*shop, "platform") == "custom") {
+      const GURL home(args[6].GetString());
+      if (IsMaterialLogin(home) && GURL(HomeUrl(*shop)) == home &&
+          url::Origin::Create(home).Serialize() == origin) {
+        credentials.Set("autoHome", home.spec());
+      }
     }
     auto payload = base::WriteJson(credentials);
     if (!payload) {
@@ -4934,7 +5034,8 @@ GURL GetShopHomepage(Profile* profile, const std::string& container_id) {
 void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation) {
   if (!navigation ||
       (navigation->GetURL() != GURL(kDouyinLoginUrl) &&
-       navigation->GetURL() != GURL(kWangdiantongLoginUrl)) ||
+       navigation->GetURL() != GURL(kWangdiantongLoginUrl) &&
+       !IsMaterialLogin(navigation->GetURL())) ||
       !base::FeatureList::IsEnabled(containers::features::kContainers)) {
     return;
   }
@@ -4952,7 +5053,8 @@ void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation) {
     return;
   }
   const auto platform = Field(*shop, "platform");
-  if ((platform == "douyin" && navigation->GetURL() == GURL(kDouyinLoginUrl)) ||
+  if ((platform == "custom" && IsMaterialLogin(navigation->GetURL())) ||
+      (platform == "douyin" && navigation->GetURL() == GURL(kDouyinLoginUrl)) ||
       (platform == kWangdiantongPlatform &&
        navigation->GetURL() == GURL(kWangdiantongLoginUrl))) {
     ShopHomepageLoginSetup::CreateForNavigationHandle(*navigation, id);

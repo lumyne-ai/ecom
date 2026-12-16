@@ -465,6 +465,34 @@ showWorkspaceView()
 let lastRenderedSignature = ''
 let editId, deletionPlan
 let platforms = []
+// id, Chinese label, English label, entry, single-page password login, optional identity provider
+const materialSites = [
+  ['douban-movie', '豆瓣电影', 'Douban Movie', 'https://accounts.douban.com/passport/login?redir=https%3A%2F%2Fmovie.douban.com%2F', true],
+  ['pinterest', 'Pinterest', 'Pinterest', 'https://www.pinterest.com/login/', true],
+  ['bilibili', '哔哩哔哩', 'Bilibili', 'https://passport.bilibili.com/login', true],
+  ['xinpianchang', '新片场', 'Xinpianchang', 'https://www.xinpianchang.com/'],
+  ['adquan', '广告门', 'Adquan', 'https://www.adquan.com/', true],
+  ['youtube', 'YouTube', 'YouTube', 'https://www.youtube.com/signin', false, 'https://accounts.google.com/'],
+  ['vimeo', 'Vimeo', 'Vimeo', 'https://vimeo.com/log_in'],
+  ['shotdeck', 'ShotDeck', 'ShotDeck', 'https://shotdeck.com/'],
+  ['huaban', '花瓣', 'Huaban', 'https://huaban.com/'],
+  ['zcool', '站酷', 'ZCOOL', 'https://passport.zcool.com.cn/loginApp.do?appId=1006&cback=https%3A%2F%2Fwww.zcool.com.cn%2F'],
+  ['vcg', '视觉中国', 'VCG', 'https://www.vcg.com/'],
+  ['wear', 'WEAR', 'WEAR', 'https://wear.jp/login/wear', true],
+  ['pixta', 'PIXTA', 'PIXTA', 'https://pixta.jp/user_login/login', true],
+  ['behance', 'Behance', 'Behance', 'https://www.behance.net/', false, 'https://auth.services.adobe.com/'],
+]
+
+function materialHint(site) {
+  const host = new URL(site[5] || site[3]).hostname
+  if (copy === zh) return host + (site[4]
+    ? ' · 保存账号密码后，打开时会尝试自动登录。验证和协议确认由你完成。'
+    : ' · 可保存账号密码，请在网站完成登录。')
+  return host + (site[4]
+    ? ' · Saved credentials enable automatic sign-in. Complete challenges and consent yourself.'
+    : ' · You can save credentials here. Complete sign-in on the site.')
+}
+
 function syncPlatformFields(edit = false) {
   const prefix = edit ? 'edit-' : ''
   const selector = edit ? $('edit-platform') : $('platform')
@@ -479,6 +507,9 @@ function syncPlatformFields(edit = false) {
     text(wangdiantong ? 'credentialWdtUsername' : 'credentialUsername')
   const needsSetup = custom && (edit || !option?.dataset.homepage)
   if (!edit) {
+    const site = materialSites.find(([id]) => id === selector.value)
+    document.querySelector('[data-text="createCredentialHint"]').textContent =
+      site ? materialHint(site) : text('createCredentialHint')
     $('platform-picker-value').textContent = option?.textContent || ''
     for (const id of ['home-url', 'create-platform-icon-url', 'create-credential-site']) {
       $(id).disabled = busy || !needsSetup
@@ -650,6 +681,8 @@ async function loadPlatforms() {
       ['outlook', 'custom', 'Outlook邮箱', 'Outlook', 'https://outlook.live.com/'],
       ['zoho', 'custom', 'Zoho邮箱', 'Zoho Mail', 'https://mail.zoho.com/'],
     ]],
+    [chinese ? '素材网站' : 'Stock & reference sites',
+      materialSites.map(([id, zh, en, url]) => [id, 'custom', zh, en, url])],
     [chinese ? 'ERP账号' : 'ERP accounts', [
       ['wangdiantong', 'wangdiantong', '旺店通', 'Wangdiantong'],
     ]],
@@ -679,6 +712,8 @@ async function loadPlatforms() {
 $('platform').addEventListener('change', () => {
   homeDirty.create = false
   if ($('platform').value !== 'wangdiantong') $('create-credential-seller-account').value = ''
+  $('create-credential-username').value = ''
+  $('create-credential-password').value = ''
   $('create-credential-site').value = ''
   $('create-platform-icon-url').value = ''
   $('custom-platform-name').value = $('platform').selectedOptions[0]?.dataset.platformName || ''
@@ -1046,6 +1081,9 @@ async function runAction(action, row) {
     const readGeneration = ++credentialReadGeneration
     $('credential-site').value = ''
     $('credential-saved-state').textContent = ''
+    const material = materialSites.find(item => item[3] === row.homeUrl)
+    document.querySelector('[data-text="credentialHint"]').textContent =
+      material ? materialHint(material) : text('credentialHint')
     $('edit-more').open = !row.homeUrl || row.platform === 'custom'
     $('edit-appearance-settings').open = true
     $('edit-dialog').showModal()
@@ -1194,7 +1232,9 @@ $('create-form').addEventListener('submit', async (event) => {
       if (wangdiantong && (!sellerAccount || !username || !password))
         throw new Error('INVALID_WANGDIANTONG_CREDENTIALS')
       if (!username || !password) throw new Error('INVALID_CREDENTIALS')
-      credentials = {site, username, password, sellerAccount}
+      const material = materialSites.find(([id]) => id === option.value)
+      credentials = {site: material?.[5] || site, username, password, sellerAccount,
+        autoHome: material?.[4] ? homepage : undefined}
     }
     const result = await command({
       method: 'shops.create',
@@ -1289,9 +1329,10 @@ function presetLoginSite(preset, homepage) {
   return loginSites[preset] || homepage
 }
 
-async function writeCredentials(id, {site, username, password, sellerAccount}) {
+async function writeCredentials(id, {site, username, password, sellerAccount, autoHome}) {
   const args = [id, site, username, password]
-  if (sellerAccount) args.push(sellerAccount)
+  if (autoHome) args.push('', autoHome)
+  else if (sellerAccount) args.push(sellerAccount)
   const result = await sendWithPromise('ecomShopCredentials', ...args)
   if (!result.ok) throw new Error(result.error?.code || 'SHOP_ERROR')
   return result
@@ -1301,8 +1342,9 @@ async function saveCredentials() {
   const homepage = normalizeHomeUrl($('edit-home-url').value)
   const wangdiantong = $('edit-platform').value === 'wangdiantong'
   const sellerAccount = wangdiantong ? $('credential-seller-account').value.trim() : ''
+  const material = materialSites.find(item => item[3] === homepage)
   const site = wangdiantong ? homePresets.find(item => item.id === 'wangdiantong').url
-    : $('credential-site').value.trim() || presetLoginSite($('edit-home-preset').value, homepage)
+    : $('credential-site').value.trim() || material?.[5] || presetLoginSite($('edit-home-preset').value, homepage)
   const username = $('credential-username').value
   const password = $('credential-password').value
   if (wangdiantong && (!sellerAccount || !username || !password))
@@ -1310,7 +1352,7 @@ async function saveCredentials() {
   if (!site || !username || !password) throw new Error('INVALID_CREDENTIALS')
   const result = await writeCredentials(editId, {
     site: normalizeHomeUrl(site.includes('://') ? site : 'https://' + site),
-    username, password, sellerAccount,
+    username, password, sellerAccount, autoHome: material?.[4] ? homepage : undefined,
   })
   $('credential-seller-account').defaultValue = sellerAccount
   $('credential-username').defaultValue = username
