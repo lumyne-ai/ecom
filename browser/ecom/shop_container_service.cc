@@ -29,6 +29,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/logging.h"
 #include "base/supports_user_data.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
@@ -504,6 +505,7 @@ class ShopHomepageLoginSetup
   static void Prepare(content::RenderFrameHost* frame,
                       const GURL& home,
                       const std::string& id) {
+    VLOG(1) << "Homepage sign-in: document ready";
     auto* contents = content::WebContents::FromRenderFrameHost(frame);
     if (containers::GetContainerIdForWebContents(contents) != id) {
       return;
@@ -529,6 +531,7 @@ class ShopHomepageLoginSetup
       std::string container_id,
       std::string encrypted,
       scoped_refptr<os_crypt_async::Encryptor> encryptor) {
+    VLOG(1) << "Homepage sign-in: validating document";
     auto* frame = document.AsRenderFrameHostIfValid();
     if (!frame || !frame->IsInPrimaryMainFrame() ||
         frame->GetLastCommittedURL() != home) {
@@ -542,6 +545,7 @@ class ShopHomepageLoginSetup
     const auto* shop = profile->GetPrefs()
                            ->GetDict(containers::prefs::kShopContainers)
                            .FindDict(container_id);
+    VLOG(1) << "Homepage sign-in: validating binding";
     const bool material = IsMaterialLogin(home);
     const auto origin = url::Origin::Create(home).Serialize();
     if (!shop || GetShopHomepage(profile, container_id) != home ||
@@ -550,6 +554,7 @@ class ShopHomepageLoginSetup
         Field(*shop, "encryptedCredentials") != encrypted) {
       return;
     }
+    VLOG(1) << "Homepage sign-in: binding verified";
     std::string ciphertext;
     std::string plaintext;
     if (!encryptor || !base::Base64Decode(encrypted, &ciphertext) ||
@@ -563,6 +568,7 @@ class ShopHomepageLoginSetup
     }
     base::DictValue credentials;
     if (material) {
+      VLOG(1) << "Homepage sign-in: checking opt-in";
       if (Field(*data, "autoHome") != home.spec()) {
         return;
       }
@@ -579,6 +585,7 @@ class ShopHomepageLoginSetup
       credentials.Set(key, *value);
     }
     if (auto argument = base::WriteJson(credentials)) {
+      VLOG(1) << "Homepage sign-in: starting form check";
       frame->ExecuteJavaScriptInIsolatedWorld(
           std::u16string(material ? kMaterialLogin : kFillWangdiantongCredentials) + u"(" +
               base::UTF8ToUTF16(*argument) + u")",
@@ -611,6 +618,10 @@ class MaterialLoginObserver final : public base::SupportsUserData::Data,
     if (!navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted()) {
       return;
     }
+    VLOG(1) << "Homepage sign-in: commit matches " << (navigation->GetURL() == home_);
+    if (navigation->GetURL().IsAboutBlank() && !committed_) {
+      return;
+    }
     if (committed_ || navigation->IsErrorPage() ||
         navigation->GetURL() != home_) {
       Observe(nullptr);
@@ -623,6 +634,10 @@ class MaterialLoginObserver final : public base::SupportsUserData::Data,
     if (!frame->IsInPrimaryMainFrame()) {
       return;
     }
+    if (!committed_ && frame->GetLastCommittedURL().IsAboutBlank()) {
+      return;
+    }
+    VLOG(1) << "Homepage sign-in: DOM ready";
     Observe(nullptr);
     if (committed_ && frame->GetLastCommittedURL() == home_ &&
         base::TimeTicks::Now() - started_ < base::Seconds(60)) {
@@ -1455,6 +1470,7 @@ class ShopService final : public base::SupportsUserData::Data,
         return;
       }
       if (platform_id == "custom" && IsMaterialLogin(GURL(url))) {
+        VLOG(1) << "Homepage sign-in: observing account tab";
         static constexpr char kMaterialLoginKey[] = "ecom.materialLogin";
         content::WebContents* contents = params.navigated_or_inserted_contents;
         contents->SetUserData(kMaterialLoginKey,
