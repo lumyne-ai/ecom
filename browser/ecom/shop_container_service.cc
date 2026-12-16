@@ -404,7 +404,12 @@ bool IsMaterialLogin(const GURL& url) {
 // One attempt per explicit open. Never select consent or verification controls.
 constexpr char16_t kMaterialLogin[] = uR"JS((({home, username, password}) => {
   const rules = {
-    'accounts.douban.com': ['#username', '#password', '.account-form-field-submit a, a.btn-account', '.account-tab-account'],
+    'accounts.douban.com': [
+      '.account-form input[name="username"]',
+      '.account-form input[name="password"][type=password]',
+      '.account-form-field-submit a.btn-account.btn-active',
+      '.account-tab-account',
+    ],
     'www.pinterest.com': ['#email', '#password', 'button[type=submit]'],
     'passport.bilibili.com': ['input[placeholder="请输入账号"]', 'input[type=password]', '.btn_primary'],
     'www.adquan.com': ['#card_name', '#card_name1', 'input.login_btnNew', '#loginHome'],
@@ -444,9 +449,13 @@ constexpr char16_t kMaterialLogin[] = uR"JS((({home, username, password}) => {
         (b.form && (b.form.method !== 'post' && b.form.hasAttribute('method') ||
                     new URL(b.form.action).origin !== location.origin)) ||
         (a.value && a.value !== username) || (b.value && b.value !== password)) return stop()
-    const button = one(submit, b.form || document)
-    if (!button || button.hasAttribute('formaction') || button.hasAttribute('formmethod') ||
-        !/^(登录|登入豆瓣|登录豆瓣|ログイン|login|signin)$/i.test((button.innerText || button.value || '').replace(/\s/g,''))) return
+    const douban = location.hostname === 'accounts.douban.com'
+    const root = douban ? a.closest('.account-form') : b.form || document
+    if (douban && (!root || !root.contains(b) ||
+        !one('.account-tab-account.on'))) return
+    const button = one(submit, root)
+    if ((!button && !douban) || button?.hasAttribute('formaction') || button?.hasAttribute('formmethod') ||
+        (button && !/^(登录|登入豆瓣|登录豆瓣|ログイン|login|signin)$/i.test((button.innerText || button.value || '').replace(/\s/g,'')))) return
     if (!filled) {
       filled = true
       for (const [field, value] of [[a, username], [b, password]]) {
@@ -457,7 +466,7 @@ constexpr char16_t kMaterialLogin[] = uR"JS((({home, username, password}) => {
       }
       return
     }
-    if (button.disabled || button.classList.contains('disabled') ||
+    if (!button || button.disabled || button.classList.contains('disabled') ||
         button.getAttribute('aria-disabled') === 'true') return
     stop()
     if (a.value === username && b.value === password &&
