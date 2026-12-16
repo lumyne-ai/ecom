@@ -497,22 +497,32 @@ class ShopHomepageLoginSetup
           kSelectDouyinEmailLogin, {}, ISOLATED_WORLD_ID_BRAVE_INTERNAL);
       return;
     }
-    auto* contents = navigation->GetWebContents();
+    Prepare(frame, login_url_, container_id_);
+  }
+
+ public:
+  static void Prepare(content::RenderFrameHost* frame,
+                      const GURL& home,
+                      const std::string& id) {
+    auto* contents = content::WebContents::FromRenderFrameHost(frame);
+    if (containers::GetContainerIdForWebContents(contents) != id) {
+      return;
+    }
     auto* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
     const auto* shop = profile->GetPrefs()
                            ->GetDict(containers::prefs::kShopContainers)
-                           .FindDict(container_id_);
+                           .FindDict(id);
     const auto* encrypted =
         shop ? shop->FindString("encryptedCredentials") : nullptr;
     auto* crypto = g_browser_process->os_crypt_async();
     if (encrypted && crypto) {
       crypto->GetInstance(base::BindOnce(
           &ShopHomepageLoginSetup::FillHomepageCredentials,
-          frame->GetWeakDocumentPtr(), login_url_,
-          container_id_, *encrypted));
+          frame->GetWeakDocumentPtr(), home, id, *encrypted));
     }
   }
 
+ private:
   static void FillHomepageCredentials(
       content::WeakDocumentPtr document,
       GURL home,
@@ -583,6 +593,48 @@ class ShopHomepageLoginSetup
 };
 
 NAVIGATION_HANDLE_USER_DATA_KEY_IMPL(ShopHomepageLoginSetup);
+
+// Observe only the first committed document in a newly opened account tab.
+// The initial navigation handle may be replaced while establishing the partition.
+class MaterialLoginObserver final : public base::SupportsUserData::Data,
+                                    public content::WebContentsObserver {
+ public:
+  MaterialLoginObserver(content::WebContents* contents,
+                        GURL home,
+                        std::string id)
+      : content::WebContentsObserver(contents),
+        home_(std::move(home)),
+        id_(std::move(id)) {}
+
+ private:
+  void DidFinishNavigation(content::NavigationHandle* navigation) override {
+    if (!navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted()) {
+      return;
+    }
+    if (committed_ || navigation->IsErrorPage() ||
+        navigation->GetURL() != home_) {
+      Observe(nullptr);
+      return;
+    }
+    committed_ = true;
+  }
+
+  void DOMContentLoaded(content::RenderFrameHost* frame) override {
+    if (!frame->IsInPrimaryMainFrame()) {
+      return;
+    }
+    Observe(nullptr);
+    if (committed_ && frame->GetLastCommittedURL() == home_ &&
+        base::TimeTicks::Now() - started_ < base::Seconds(60)) {
+      ShopHomepageLoginSetup::Prepare(frame, home_, id_);
+    }
+  }
+
+  const base::TimeTicks started_ = base::TimeTicks::Now();
+  const GURL home_;
+  const std::string id_;
+  bool committed_ = false;
+};
 
 constexpr std::array<PlatformDefinition, 7> kPlatforms = {{
     {"taobao", "淘宝 / 天猫", "https://sycm.taobao.com/portal/home.htm"},
@@ -1402,7 +1454,15 @@ class ShopService final : public base::SupportsUserData::Data,
         Send(std::move(callback), Error("CONTAINER_NAVIGATION_FAILED"));
         return;
       }
-      MaybeSelectShopHomepageLogin(navigation.get());
+      if (platform_id == "custom" && IsMaterialLogin(GURL(url))) {
+        static constexpr char kMaterialLoginKey[] = "ecom.materialLogin";
+        content::WebContents* contents = params.navigated_or_inserted_contents;
+        contents->SetUserData(kMaterialLoginKey,
+                              std::make_unique<MaterialLoginObserver>(
+                                  contents, GURL(url), id));
+      } else {
+        MaybeSelectShopHomepageLogin(navigation.get());
+      }
       Send(std::move(callback), base::DictValue()
                                     .Set("ok", true)
                                     .Set("containerId", id)
@@ -5036,8 +5096,7 @@ GURL GetShopHomepage(Profile* profile, const std::string& container_id) {
 void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation) {
   if (!navigation ||
       (navigation->GetURL() != GURL(kDouyinLoginUrl) &&
-       navigation->GetURL() != GURL(kWangdiantongLoginUrl) &&
-       !IsMaterialLogin(navigation->GetURL())) ||
+       navigation->GetURL() != GURL(kWangdiantongLoginUrl)) ||
       !base::FeatureList::IsEnabled(containers::features::kContainers)) {
     return;
   }
@@ -5055,8 +5114,7 @@ void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation) {
     return;
   }
   const auto platform = Field(*shop, "platform");
-  if ((platform == "custom" && IsMaterialLogin(navigation->GetURL())) ||
-      (platform == "douyin" && navigation->GetURL() == GURL(kDouyinLoginUrl)) ||
+  if ((platform == "douyin" && navigation->GetURL() == GURL(kDouyinLoginUrl)) ||
       (platform == kWangdiantongPlatform &&
        navigation->GetURL() == GURL(kWangdiantongLoginUrl))) {
     ShopHomepageLoginSetup::CreateForNavigationHandle(*navigation, id);
