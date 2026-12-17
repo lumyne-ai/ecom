@@ -10,9 +10,10 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mjs';
 
+const verifyGrid = process.argv.includes('--grid');
 const verifyAgentWindow = process.argv.includes('--agent-window');
 const revealAgentWindow = process.argv.includes('--reveal-agent');
-const [profile, ...args] = process.argv.slice(2).filter(arg => !['--agent-window', '--reveal-agent'].includes(arg));
+const [profile, ...args] = process.argv.slice(2).filter(arg => !['--grid', '--agent-window', '--reveal-agent'].includes(arg));
 assert.ok(!revealAgentWindow || verifyAgentWindow);
 const verifyClickChecks = args.includes('--click-checks');
 const verifyWait = args.includes('--wait');
@@ -22,7 +23,7 @@ const verifyFrames = args.includes('--frames');
 const verifyDialogs = args.includes('--dialogs');
 const verifyFailure = args.includes('--failure');
 const verifyToolbar = args.includes('--toolbar') || verifyWait || verifyFailure || verifyMultitab;
-const verifyPanel = args.includes('--panel') || verifyToolbar || verifyClickChecks || verifyDownloads || verifyFrames || verifyDialogs;
+const verifyPanel = verifyGrid || args.includes('--panel') || verifyToolbar || verifyClickChecks || verifyDownloads || verifyFrames || verifyDialogs;
 const verifyQuery = args.includes('--query');
 const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks', '--failure', '--multitab', '--downloads', '--frames', '--dialogs'].includes(value));
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
@@ -278,7 +279,7 @@ async function run(...args) {
 }
 
 async function createContainer(label = 'Ecom task fixture') {
-  const name = label + ' ' + (verifyAgentWindow ? randomUUID().slice(0, 6) : randomUUID());
+  const name = label + ' ' + ((verifyAgentWindow || verifyGrid) ? randomUUID().slice(0, 6) : randomUUID());
   const {createdContainerId} = await callMailbox(connection, {
     method:'shops.create', name, platform:'custom', customPlatformName:'Ecom fixture',
     entryUrl:'https://example.com/',
@@ -1475,8 +1476,61 @@ async function verifyIsolatedWindow() {
   }
 }
 
+async function verifyTaskGrid() {
+  const opened = [];
+  async function addWindow(label) {
+    const container = await createContainer('模拟店铺 ' + label);
+    const task = await open(container, origin + '/window-demo?shop=' + label);
+    assert.ok(task.createdAt > 0);
+    opened.unshift(task);
+  }
+  await addWindow('A');
+  await addWindow('B');
+  await addWindow('C');
+  panel = (await browserCall('Target.createTarget', {
+    url:'chrome://shops/tasks.html', newWindow:true,
+  })).result;
+  await call(panel, 'Page.bringToFront');
+  async function layout() {
+    return eventually(async () => {
+      const view = await evaluatePanel(`(() => {
+        const cards = [...document.querySelectorAll('.window-card')].slice(0, ${opened.length});
+        const rows = [...document.querySelectorAll('#tasks tr')].slice(0, cards.length);
+        const grid = document.querySelector('#windows');
+        const sidebar = document.querySelector('.task-layout aside');
+        if (!grid || !sidebar || cards.some(c => !c.querySelector('img').naturalWidth)) return null;
+        return {
+          rows:rows.map(r => r.dataset.taskId),
+          ids:cards.map(c => c.dataset.taskId),
+          positions:cards.map(c => [c.offsetLeft, c.offsetTop]),
+          sideBySide:sidebar.getBoundingClientRect().right < grid.getBoundingClientRect().left,
+          overflow:[grid, sidebar, document.documentElement].some(e => e.scrollWidth > e.clientWidth),
+        };
+      })()`);
+      if (view?.ids.length !== opened.length)
+        throw Object.assign(new Error('Waiting for task grid'), {code:'GRID_LOADING'});
+      const expected = opened.map(task => task.taskId);
+      assert.deepEqual(view.rows, expected);
+      assert.deepEqual(view.ids, expected);
+      assert.ok(view.sideBySide && !view.overflow);
+      return view.positions;
+    }, ['GRID_LOADING', 'CDP_COMMAND_FAILED']);
+  }
+  await layout();
+  await addWindow('D');
+  const oldest = opened.at(-1);
+  const waiting = await run('task', 'handoff', '--task-id', oldest.taskId, '--defer');
+  assert.equal(waiting.createdAt, oldest.createdAt);
+  assert.ok(waiting.updatedAt > opened[0].createdAt);
+  const [a,b,c,d] = await layout();
+  assert.ok(a[0] < b[0] && b[0] < c[0] && a[1] === b[1] && b[1] === c[1]);
+  assert.ok(d[0] === a[0] && d[1] > a[1]);
+  console.log('Newest first in sidebar and grid, including live insertion and older task handoff:', [a,b,c,d]);
+}
+
 try {
-  if (verifyAgentWindow) await verifyIsolatedWindow();
+  if (verifyGrid) await verifyTaskGrid();
+  else if (verifyAgentWindow) await verifyIsolatedWindow();
   else if (verifyDialogs) await verifyTaskDialogs();
   else if (verifyFrames) await verifyTaskFrames();
   else if (verifyDownloads) await verifyTaskDownloads();
@@ -1591,5 +1645,5 @@ try {
   });
   if (failure || cleanupErrors.length)
     throw new AggregateError([failure, ...cleanupErrors].filter(Boolean), 'Ecom task fixture failed');
-  console.log('Closed both fixture tabs and removed both temporary containers.');
+  console.log('Closed fixture tabs and removed temporary containers.');
 }
