@@ -1,6 +1,6 @@
 {
   "name": "@lumyne/ecom-windows-x64",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "description": "Ecom native Windows x64 application payload",
   "license": "MPL-2.0",
   "os": [
