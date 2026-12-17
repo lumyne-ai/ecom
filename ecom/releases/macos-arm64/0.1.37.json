@@ -35,7 +35,7 @@
   "nativeSmokeTest": false,
   "localUpdateRecoveryVerified": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "devValidation": {
     "verified": true,
     "sourceRevision": "45d6d75c33717b8a6c639086fdcd4fbe4d63f51e",
@@ -53,5 +53,7 @@
     "sha256": "cbee8c88b77d1023978ae88e861cca0047a79e8c1507041d06359e21e49e3bdb",
     "status": "Accepted"
   },
-  "dmgInstallVerified": true
+  "dmgInstallVerified": true,
+  "publishedAt": "2026-12-17T06:54:17.017Z",
+  "publicPayloadVerified": true
 }
