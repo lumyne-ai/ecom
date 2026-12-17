@@ -1855,10 +1855,10 @@ class ShopService final : public base::SupportsUserData::Data,
     });
   }
 
-  int PendingTaskTakeoverCount() const {
+  int ActiveTaskCount() const {
     return std::ranges::count_if(tasks_, [this](const auto& entry) {
       const auto& task = entry.second;
-      return task.control == TaskControl::kWaiting && TaskTabMatches(task);
+      return !IsTerminal(task.control) && TaskTabMatches(task);
     });
   }
 
@@ -1905,7 +1905,8 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string target_id;
     int tab_id = -1;
     base::ScopedClosureRunner keep_awake;
-    base::Time updated_at = base::Time::Now();
+    base::Time created_at = base::Time::Now();
+    base::Time updated_at = created_at;
     base::TimeTicks last_activity = base::TimeTicks::Now();
     std::string finished_title;
     std::string failure_reason;
@@ -2338,6 +2339,8 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("downloadsTruncated", task.downloads_truncated)
         .Set("dialogs", TaskDialogs(task))
         .Set("archived", task.archived)
+        .Set("createdAt",
+             task.created_at.InMillisecondsFSinceUnixEpochIgnoringNull())
         .Set("updatedAt",
              task.updated_at.InMillisecondsFSinceUnixEpochIgnoringNull())
         .Set("panelState", PanelState(task))
@@ -2517,6 +2520,8 @@ class ShopService final : public base::SupportsUserData::Data,
       task.downloads_truncated =
           record->FindBool("downloadsTruncated").value_or(false);
       task.updated_at = base::Time::FromMillisecondsSinceUnixEpoch(*updated_at);
+      task.created_at = base::Time::FromMillisecondsSinceUnixEpoch(
+          record->FindDouble("createdAt").value_or(*updated_at));
       task.control = state == "failed" ? TaskControl::kFailed : TaskControl::kCompleted;
       task.archived = true;
       tasks_.try_emplace(id, std::move(task));
@@ -2555,6 +2560,8 @@ class ShopService final : public base::SupportsUserData::Data,
                          .Set("failureReason", task.failure_reason)
                          .Set("downloads", task.downloads.Clone())
                          .Set("downloadsTruncated", task.downloads_truncated)
+                         .Set("createdAt", task.created_at
+                                               .InMillisecondsFSinceUnixEpochIgnoringNull())
                          .Set("updatedAt", task.updated_at
                                                .InMillisecondsFSinceUnixEpochIgnoringNull()));
     }
@@ -5432,10 +5439,10 @@ bool IsLiveShopTaskWindow(BrowserWindowInterface* window) {
   return service && service->HasLiveTaskWindow(window);
 }
 
-int GetShopTaskPendingTakeoverCount(Profile* profile) {
+int GetActiveShopTaskCount(Profile* profile) {
   const auto* service =
       static_cast<const ShopService*>(profile->GetUserData(kServiceKey));
-  return service ? service->PendingTaskTakeoverCount() : 0;
+  return service ? service->ActiveTaskCount() : 0;
 }
 
 ShopTaskPopup PrepareShopTaskPopup(content::WebContents* source,

@@ -8,6 +8,8 @@ document.documentElement.lang = zh ? 'zh-CN' : 'en'
 const t = (cn, en) => zh ? cn : en
 const $ = id => document.getElementById(id)
 const labels = {
+  'list-heading': t('任务列表', 'Task list'),
+  'no-windows': t('当前没有打开的任务窗口', 'No task windows open'),
   'window-heading': t('任务窗口', 'Task windows'),
   back: t('返回账号管理', 'Back to accounts'),
   heading: t('Agent 任务', 'Agent tasks'),
@@ -28,7 +30,6 @@ const states = {
   completed: t('已完成', 'Completed'),
   failed: t('已失败', 'Failed'),
 }
-const order = ['waiting', 'human', 'running', 'failed', 'completed']
 const queryStates = {
   'dialog-pending': t('等待处理网页对话框', 'Waiting for a page dialog'),
   waiting: t('等待页面查询结果', 'Waiting for query results'),
@@ -219,8 +220,9 @@ function renderWindows() {
       cards.delete(id)
     }
   }
-  $('windows').hidden = !open.length
-  for (const task of open) {
+  $('no-windows').hidden = !loaded || open.length > 0
+  const grid = $('window-strip')
+  for (const [index, task] of open.entries()) {
     let card = cards.get(task.taskId)
     if (!card) {
       const button = node('button')
@@ -243,7 +245,10 @@ function renderWindows() {
       card = {button, image, badge, title, shop, placeholder, next: 0}
       button.addEventListener('click', () => openPreview(card))
       cards.set(task.taskId, card)
-      $('window-strip').append(button)
+      button.dataset.taskId = task.taskId
+    }
+    if (grid.children[index] !== card.button) {
+      grid.insertBefore(card.button, grid.children[index] ?? null)
     }
     card.task = task
     card.button.dataset.state = task.panelState
@@ -266,7 +271,8 @@ async function updatePreviews() {
     for (const card of cards.values()) {
       if (document.hidden || preview.open) return
       const bounds = card.button.getBoundingClientRect()
-      if (bounds.right <= strip.left || bounds.left >= strip.right || card.next > Date.now()) continue
+      if (bounds.bottom <= Math.max(0, strip.top) ||
+          bounds.top >= Math.min(innerHeight, strip.bottom) || card.next > Date.now()) continue
       const {taskId, tabId} = card.task
       card.next = Date.now() + 4000
       const result = await command({method: 'task.preview', taskId, tabId}).catch(() => null)
@@ -285,7 +291,9 @@ async function updatePreviews() {
     capturing = false
   }
 }
-$('window-strip').addEventListener('scroll', updatePreviews)
+$('windows').addEventListener('scroll', updatePreviews)
+window.addEventListener('scroll', updatePreviews)
+window.addEventListener('resize', updatePreviews)
 setInterval(updatePreviews, 1500)
 
 function render() {
@@ -294,6 +302,7 @@ function render() {
   const pending = current.filter(task => task.panelState === 'waiting').length
   $('pending-summary').textContent = t(`${pending} 项待接管`, `${pending} waiting for takeover`)
   $('pending-summary').hidden = !loaded
+  $('pending-summary').classList.toggle('has-pending', pending > 0)
   let focusReplacement
   const activeDialogIds = new Set()
   const rows = current.map(task => {
@@ -501,7 +510,7 @@ async function loadTasks() {
     const result = await command({method: 'task.list', includeFailed: true})
     if (!result.ok) throw new Error(result.error?.code)
     const tasks = result.tasks.sort((a, b) =>
-      order.indexOf(a.panelState) - order.indexOf(b.panelState) || b.updatedAt - a.updatedAt)
+      (b.createdAt ?? b.updatedAt) - (a.createdAt ?? a.updatedAt) || b.tabId - a.tabId)
     if (!loaded || JSON.stringify(tasks) !== JSON.stringify(current)) {
       current = tasks
       loaded = true

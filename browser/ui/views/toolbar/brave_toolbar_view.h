@@ -102,7 +102,7 @@ class BraveToolbarView : public ToolbarView,
   void UpdateAgentTaskButton();
 
   raw_ptr<ToolbarButton> agent_task_button_ = nullptr;
-  int pending_agent_task_count_ = -1;
+  int active_agent_task_count_ = -1;
   base::RepeatingTimer agent_task_button_timer_;
 #endif
 

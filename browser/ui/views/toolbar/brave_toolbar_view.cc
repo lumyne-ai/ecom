@@ -476,17 +476,17 @@ void BraveToolbarView::Init() {
 
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 void BraveToolbarView::UpdateAgentTaskButton() {
-  const int pending =
-      ecom::GetShopTaskPendingTakeoverCount(browser()->GetProfile());
-  if (pending == pending_agent_task_count_) {
+  const int active =
+      ecom::GetActiveShopTaskCount(browser()->GetProfile());
+  if (active == active_agent_task_count_) {
     return;
   }
-  pending_agent_task_count_ = pending;
-  const std::u16string count = base::NumberToString16(pending);
+  active_agent_task_count_ = active;
+  const std::u16string count = base::NumberToString16(active);
   const bool zh = g_browser_process->GetApplicationLocale().starts_with("zh");
   const std::u16string label =
-      zh ? u"Agent 任务（" + count + u" 项待接管）"
-         : u"Agent tasks (" + count + u" waiting for takeover)";
+      zh ? u"Agent 任务（" + count + u" 项进行中）"
+         : u"Agent tasks (" + count + u" active)";
   agent_task_button_->SetHighlight(count, std::nullopt);
   agent_task_button_->SetTooltipText(label);
   agent_task_button_->GetViewAccessibility().SetName(label);

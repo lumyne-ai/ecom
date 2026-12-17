@@ -36,7 +36,7 @@ void RunShopTaskCommand(Profile* profile,
                         bool from_panel = false);
 content::JavaScriptDialogManager* GetShopTaskDialogManager(
     content::WebContents* source);
-int GetShopTaskPendingTakeoverCount(Profile* profile);
+int GetActiveShopTaskCount(Profile* profile);
 bool IsLiveShopTaskWindow(BrowserWindowInterface* window);
 enum class ShopTaskPopup { kUnmanaged, kBackground, kBlocked };
 ShopTaskPopup PrepareShopTaskPopup(content::WebContents* source,

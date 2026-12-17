@@ -10,7 +10,7 @@ func read(_ node: AXUIElement, _ key: String) -> AnyObject? {
     AXUIElementCopyAttributeValue(node, key as CFString, &result)
     return result
 }
-let labels = ["Agent 任务（\(count) 项待接管）", "Agent tasks (\(count) waiting for takeover)"]
+let labels = ["Agent 任务（\(count) 项进行中）", "Agent tasks (\(count) active)"]
 func find(_ node: AXUIElement, _ depth: Int) -> AXUIElement? {
     guard depth < 18, let role = read(node,"AXRole") as? String,
           role != "AXWebArea" else { return nil }

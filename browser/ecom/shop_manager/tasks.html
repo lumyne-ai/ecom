@@ -15,15 +15,14 @@
         <h1 id="heading">Agent 任务</h1>
         <button id="refresh" type="button">刷新</button>
       </header>
-      <section id="windows" hidden>
-        <h2 id="window-heading">任务窗口</h2>
-        <div id="window-strip"></div>
-      </section>
-      <p id="pending-summary" class="task-pending-summary" hidden></p>
       <p id="status" role="status" aria-live="polite"></p>
-      <section class="workspace" aria-labelledby="heading">
-        <div class="table-scroll">
-          <table>
+      <div class="task-layout">
+        <aside aria-labelledby="list-heading">
+          <header>
+            <h2 id="list-heading">任务列表</h2>
+            <span id="pending-summary" hidden></span>
+          </header>
+          <table aria-labelledby="list-heading">
             <thead>
               <tr>
                 <th scope="col" id="shop-heading">店铺</th>
@@ -34,9 +33,14 @@
             </thead>
             <tbody id="tasks"></tbody>
           </table>
-        </div>
-        <p id="empty" hidden></p>
-      </section>
+          <p id="empty" hidden></p>
+        </aside>
+        <section id="windows" aria-labelledby="window-heading">
+          <h2 id="window-heading">任务窗口</h2>
+          <div id="window-strip"></div>
+          <p id="no-windows" hidden></p>
+        </section>
+      </div>
     </main>
     <dialog id="preview" aria-labelledby="preview-title">
       <header>

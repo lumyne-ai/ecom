@@ -570,7 +570,11 @@ async function verifyTaskToolbar(origin) {
 
   const first = await open(await createContainer('Toolbar fixture shop A'), origin + '/products');
   const second = await open(await createContainer('Toolbar fixture shop B'), origin + '/products');
-  const baseline = (await run('task', 'list')).tasks.filter(task => task.panelState === 'waiting').length;
+  const initialTasks = (await run('task', 'list')).tasks;
+  const baseline = initialTasks.filter(task => task.panelState === 'waiting').length;
+  let active = initialTasks.filter(task => task.tabOpen &&
+    ['running', 'waiting', 'human'].includes(task.panelState)).length;
+  assert.ok(active >= 2);
   const panelIds = async () => (await targets()).map(target => target.targetId).sort();
   const originalPanels = await panelIds();
   const serial = text => text.match(/ASN:0x[\da-f]+-0x[\da-f]+/i)?.[0];
@@ -581,7 +585,7 @@ async function verifyTaskToolbar(origin) {
   assert.notEqual(serial(originalFront), devSerial, 'Keep Dev in the background for toolbar acceptance');
   const originalSelection = await selected();
   assert.ok(originalSelection.includes(first.tabId) && originalSelection.includes(second.tabId));
-  await toolbar(baseline);
+  await toolbar(active);
 
   async function submitFilter(task, step) {
     const next = await snapshot(task);
@@ -653,7 +657,8 @@ async function verifyTaskToolbar(origin) {
       await run('task', 'select', '--task-id', task.taskId, '--tab', String(task.tabId));
       const result = await run('task', 'handoff', '--task-id', task.taskId, '--defer');
       assert.equal(result.panelState, 'waiting');
-      await toolbar(++pending);
+      pending++;
+      await toolbar(active);
       assert.equal(await front(), originalFront);
       assert.deepEqual(await selected(), originalSelection);
       continue;
@@ -681,7 +686,8 @@ async function verifyTaskToolbar(origin) {
     }
     assert.equal(receipt.result.outcome, 'login-required');
     assert.equal(receipt.panelState, 'waiting');
-    await toolbar(++pending);
+    pending++;
+    await toolbar(active);
     assert.equal(await front(), originalFront);
     assert.deepEqual(await selected(), originalSelection);
     assert.deepEqual(await panelIds(), originalPanels);
@@ -691,9 +697,9 @@ async function verifyTaskToolbar(origin) {
     await assert.rejects(run('task', 'select', '--task-id', first.taskId,
       '--tab', String(popups.get(second).tabId)), {code:'TASK_TAB_UNAVAILABLE'});
   }
-  console.log(`Toolbar pending: ${baseline} → ${baseline + 1} → ${pending}; macOS front app and selected tabs stayed unchanged.`);
+  console.log(`Toolbar active: ${active}, panel pending: ${baseline} → ${baseline + 1} → ${pending}; macOS front app and selected tabs stayed unchanged.`);
 
-  assert.ok(await checkButton(pending,'press'));
+  assert.ok(await checkButton(active,'press'));
   panel = await eventually(async () => {
     for (const target of await targets()) {
       const {result} = await call(target, 'Runtime.evaluate', {
@@ -705,7 +711,7 @@ async function verifyTaskToolbar(origin) {
   }, ['PANEL_LOADING']);
   ownsPanel = !originalPanels.includes(panel.targetId);
   async function assertCount(expected) {
-    await toolbar(expected);
+    await toolbar(active);
     const {tasks} = await run('task', 'list');
     assert.equal(tasks.filter(task => task.panelState === 'waiting').length, expected);
     await eventually(async () => {
@@ -768,6 +774,7 @@ async function verifyTaskToolbar(origin) {
         item.panelState === 'failed' && item.failureReason === reason));
       const legacy = await callMailbox(connection, {method:'task.list'});
       assert.ok(!legacy.tasks.some(item => item.taskId === task.taskId));
+      active--;
       await assertCount(pending);
       await clickPanel(row + ' [data-action="show"]');
       await clickPanel('#preview-close');
@@ -789,6 +796,7 @@ async function verifyTaskToolbar(origin) {
     await run('task', 'finish', '--task-id', task.taskId);
     const completed = verifyWait && task === first
       ? {step:'确认商品结果仍然可见', status:'matched', wait:true} : {step, status:'results'};
+    active--;
     await panelRow(target, 'completed', true, completed);
     await assertCount(pending);
     console.log(`Shop ${task === first ? 'A' : 'B'}: located and took over the ${verifyMultitab ? 'popup' : 'task'} tab, then returned control; pending ${pending}.`);
