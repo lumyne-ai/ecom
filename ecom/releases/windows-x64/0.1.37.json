@@ -92,12 +92,14 @@
   "localUpdateRecoveryVerified": false,
   "updateRoundTripVerified": false,
   "rollbackRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "evidencePath": "docs/ecom/release-evidence/windows-x64-0.1.37.md",
   "devValidation": {
     "verified": true,
     "sourceRevision": "45d6d75c33717b8a6c639086fdcd4fbe4d63f51e",
     "evidencePath": "docs/ecom/release-evidence/dev-0.1.37.md"
   },
-  "installedUpgradeVerified": false
+  "installedUpgradeVerified": false,
+  "publishedAt": "2026-12-17T07:20:09.154Z",
+  "publicPayloadVerified": true
 }
