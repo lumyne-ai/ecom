@@ -1161,6 +1161,11 @@ class ShopService final : public base::SupportsUserData::Data,
       Send(std::move(callback), List());
       return;
     }
+    if (method == "shops.group-save" || method == "shops.group-delete" ||
+        method == "shops.group-assign") {
+      Send(std::move(callback), UpdateGroups(request));
+      return;
+    }
     if (method == "shops.list") {
       Send(std::move(callback), List());
       return;
@@ -1346,6 +1351,13 @@ class ShopService final : public base::SupportsUserData::Data,
         ScopedDictPrefUpdate update(profile_->GetPrefs(),
                                     containers::prefs::kShopContainers);
         update->Remove(id);
+        ScopedListPrefUpdate groups(profile_->GetPrefs(),
+                                    containers::prefs::kShopGroups);
+        for (auto& group : *groups) {
+          if (auto* members = group.GetDict().FindList("members")) {
+            members->EraseValue(base::Value(id));
+          }
+        }
       }
       delete_plans_.erase(id);
       containers::SetContainersToPrefs(list, *profile_->GetPrefs());
@@ -4007,6 +4019,93 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     Store(id, std::move(item));
   }
+  base::DictValue UpdateGroups(const base::DictValue& request) {
+    auto* prefs = profile_->GetPrefs();
+    auto groups = prefs->GetList(containers::prefs::kShopGroups).Clone();
+    // A second editor may have modified memberships while the dialog was open.
+    const auto* expected = request.FindList("expectedGroups");
+    if (!expected || *expected != groups) {
+      return Error("GROUPS_CHANGED");
+    }
+    const auto method = Field(request, "method");
+    auto id = Field(request, "groupId");
+    auto it = std::ranges::find_if(groups, [&](const auto& entry) {
+      return entry.is_dict() && Field(entry.GetDict(), "id") == id;
+    });
+    if (method == "shops.group-delete") {
+      if (it == groups.end() || !request.FindBool("confirm").value_or(false)) {
+        return Error("GROUP_DELETE_CONFIRMATION_REQUIRED");
+      }
+      groups.erase(it);
+    } else if (method == "shops.group-assign") {
+      const auto container = Field(request, "containerId");
+      const auto* ids = request.FindList("groupIds");
+      if (!ids || !containers::GetContainerFromPrefs(*prefs, container)) {
+        return Error("INVALID_GROUP_MEMBER");
+      }
+      size_t selected = 0;
+      for (auto& entry : groups) {
+        auto& group = entry.GetDict();
+        auto* members = group.FindList("members");
+        if (!members) {
+          return Error("INVALID_GROUP");
+        }
+        if (ids->contains(Field(group, "id"))) {
+          ++selected;
+          if (!members->contains(container)) {
+            members->Append(container);
+          }
+        } else {
+          members->EraseValue(base::Value(container));
+        }
+      }
+      if (selected != ids->size()) {
+        return Error("INVALID_GROUP");
+      }
+    } else {
+      auto name = base::UTF8ToUTF16(Field(request, "name"));
+      base::TrimWhitespace(name, base::TRIM_ALL, &name);
+      if (name.empty() || name.size() > 40 || name == u"全部账号" ||
+          base::EqualsCaseInsensitiveASCII(name, u"All accounts") ||
+          std::ranges::any_of(name, [](char16_t c) { return c < 32; })) {
+        return Error("INVALID_GROUP_NAME");
+      }
+      const auto label = base::UTF16ToUTF8(name);
+      for (const auto& entry : groups) {
+        if (Field(entry.GetDict(), "id") != id &&
+            base::EqualsCaseInsensitiveASCII(Field(entry.GetDict(), "name"),
+                                             label)) {
+          return Error("DUPLICATE_GROUP");
+        }
+      }
+      const auto* members = request.FindList("members");
+      if (!members || (!id.empty() && it == groups.end())) {
+        return Error("INVALID_GROUP");
+      }
+      base::ListValue valid;
+      const auto accounts = containers::GetContainersFromPrefs(*prefs);
+      for (const auto& member : *members) {
+        if (!member.is_string() || valid.contains(member.GetString()) ||
+            std::ranges::none_of(accounts, [&](const auto& account) {
+              return account->id == member.GetString();
+            })) {
+          return Error("INVALID_GROUP_MEMBER");
+        }
+        valid.Append(member.Clone());
+      }
+      if (id.empty()) {
+        id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+        groups.Append(base::DictValue().Set("id", id));
+        it = groups.end() - 1;
+      }
+      it->GetDict().Set("name", label).Set("members", std::move(valid));
+    }
+    prefs->SetList(containers::prefs::kShopGroups, std::move(groups));
+    auto result = List();
+    result.Set("groupId", id);
+    return result;
+  }
+
   base::DictValue List() {
     base::ListValue shops;
     for (const auto& c :
@@ -4032,7 +4131,11 @@ class ShopService final : public base::SupportsUserData::Data,
           std::ranges::find(queue_, c->id, &QueuedCheck::id) != queue_.end());
       shops.Append(std::move(item));
     }
-    return base::DictValue().Set("ok", true).Set("shops", std::move(shops));
+    return base::DictValue()
+        .Set("ok", true)
+        .Set("groups", profile_->GetPrefs()->GetList(
+                           containers::prefs::kShopGroups).Clone())
+        .Set("shops", std::move(shops));
   }
   void ScheduleChecks(bool manager_refresh, bool force) {
     if (!profile_ || !profile_->GetPrefs()->GetBoolean(

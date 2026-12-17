@@ -64,16 +64,19 @@ TEST_F(ContainersMenuModelUnitTest, ModelContainsAllContainers) {
   // First item should be the "No container" command
   EXPECT_EQ(IDC_OPEN_IN_CONTAINER_NO_CONTAINER, model.GetCommandIdAt(0));
 
+  EXPECT_EQ(u"全部账号", model.GetLabelAt(1));
+  auto* accounts = model.GetSubmenuModelAt(1);
+  ASSERT_TRUE(accounts);
+  EXPECT_EQ(containers.size(), accounts->GetItemCount());
   // Verify the model contains all containers from the service
   for (size_t i = 0; i < containers.size(); ++i) {
     const auto command_id =
         test::ContainersMenuModelTestApi::GetCommandIdFromItemIndex(model, i);
-    EXPECT_TRUE(model.GetIndexOfCommandId(command_id).has_value());
+    EXPECT_EQ(command_id, accounts->GetCommandIdAt(i));
     EXPECT_EQ(containers.at(i).id(),
               test::ContainersMenuModelTestApi::GetItems(model).at(i).id());
     EXPECT_EQ(base::UTF8ToUTF16(containers.at(i).name()),
-              model.GetLabelAt(
-                  i + 1));  // + 1 for "No container" item in the first position
+              accounts->GetLabelAt(i));
   }
 
   // Last item should be the "Manage Containers" command

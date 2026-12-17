@@ -105,6 +105,37 @@ button.primary:hover {
   border-radius: 4px;
   align-self: flex-start;
 }
+.sidebar { overflow-y: auto; }
+.sidebar > * { flex-shrink: 0; }
+#group-new { color: var(--accent); padding-left: 16px; }
+.group-row { display: flex; align-items: center; }
+.group-row .nav-item { min-width: 0; flex: 1; padding-right: 6px; }
+.group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-edit { border: 0; background: transparent; padding: 6px; color: var(--muted); }
+.group-edit:hover { color: var(--accent); background: var(--wash); }
+#group-name-field[hidden], #group-delete[hidden], #group-options label[hidden] { display: none; }
+#group-heading { margin: 0; overflow-wrap: anywhere; }
+#group-search { width: 100%; margin: 16px 0 10px; }
+#group-summary { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+#group-options { max-height: 38vh; overflow-y: auto; }
+#group-options label {
+  margin: 0;
+  padding: 10px;
+  border-radius: 6px;
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+#group-options label:hover { background: var(--wash); }
+#group-options input { width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
+#group-options small { margin-left: auto; color: var(--muted); }
+#group-delete { margin-right: auto; color: var(--danger); }
+@media (max-width: 680px) {
+  #scopes { flex-wrap: wrap; }
+  #scopes > * { width: auto; max-width: 100%; }
+}
 .sidebar-caption {
   font-size: 11px;
   letter-spacing: 1px;

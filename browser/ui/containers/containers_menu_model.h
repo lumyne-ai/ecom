@@ -6,11 +6,13 @@
 #ifndef BRAVE_BROWSER_UI_CONTAINERS_CONTAINERS_MENU_MODEL_H_
 #define BRAVE_BROWSER_UI_CONTAINERS_CONTAINERS_MENU_MODEL_H_
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "base/containers/flat_set.h"
 #include "base/memory/raw_ref.h"
+#include "base/values.h"
 #include "brave/browser/ui/containers/container_model.h"
 #include "brave/components/containers/core/mojom/containers.mojom.h"
 #include "ui/menus/simple_menu_model.h"
@@ -57,16 +59,18 @@ class ContainersMenuModel : public ui::SimpleMenuModel,
 
   ContainersMenuModel(Delegate& delegate, std::vector<ContainerModel> items);
 
-  void BuildMenuItems();
+  void BuildMenuItems(const base::ListValue& groups);
   void OpenContainerSettingsPage();
   void ContainerSelected(int command_id);
 
+  bool IsAccountCommand(int command_id) const;
   int CommandIdToItemIndex(int command_id) const;
   int ItemIndexToCommandId(int item_index) const;
 
   base::raw_ref<Delegate> delegate_;
   base::flat_set<std::string> current_container_ids_;
   std::vector<ContainerModel> items_;
+  std::vector<std::unique_ptr<ui::SimpleMenuModel>> submenus_;
 };
 
 }  // namespace containers

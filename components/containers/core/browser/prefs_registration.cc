@@ -35,6 +35,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
   registry->RegisterDictionaryPref(prefs::kLocallyUsedContainers);
   registry->RegisterDictionaryPref(prefs::kShopContainers);
+  registry->RegisterListPref(prefs::kShopGroups);
   registry->RegisterListPref(prefs::kShopTaskHistory);
 }
 

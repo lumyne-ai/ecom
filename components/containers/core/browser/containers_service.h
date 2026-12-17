@@ -15,6 +15,7 @@
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/observer_list.h"
+#include "base/values.h"
 #include "brave/components/containers/core/browser/container_specifier.h"
 #include "brave/components/containers/core/browser/containers_service_observer.h"
 #include "brave/components/containers/core/mojom/containers.mojom-forward.h"
@@ -86,6 +87,7 @@ class ContainersService : public KeyedService {
 
   // Returns the list of user-editable containers.
   std::vector<mojom::ContainerPtr> GetContainers() const;
+  const base::ListValue& GetShopGroups() const;
 
   // Returns ids of containers that have been used in this profile. Empty while
   // orphaned-container cleanup is discovering candidates.

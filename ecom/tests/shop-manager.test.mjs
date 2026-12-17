@@ -24,19 +24,23 @@ const rows = [
   {id:'shop-b', name:'同名店', platform:'taobao', state:'verification-required'},
   {id:'general', name:'买家', state:'unconfigured'},
 ];
-test('shop manager composes platform, state and identity search without changing sessions',()=>{
-  assert.deepEqual(filterShops(rows,{scope:'taobao',state:'ready',query:'平台店名'}).map(row=>row.id),['shop-a']);
+test('shop manager composes group, state and identity search without changing sessions',()=>{
+  assert.deepEqual(filterShops(rows,{scope:'team',groups:[{id:'team',members:['shop-a','shop-b']}],state:'ready',query:'平台店名'}).map(row=>row.id),['shop-a']);
   assert.deepEqual(filterShops(rows,{state:'pending'}).map(row=>row.id),['shop-b']);
   assert.ok(filterShops(rows).some(row=>row.id==='general'));
   assert.deepEqual(filterShops(rows,{query:' 456 '}).map(row=>row.id),['shop-a']);
   assert.equal(rows[0].state,'ready');
 });
-test('platform categories cover built-in and custom shops while keeping unassigned accounts in all',()=>{
+test('manual groups can overlap across platforms and all includes unassigned accounts',()=>{
   assert.deepEqual(Object.keys(platformNames),['taobao','douyin','pinduoduo','jd','xiaohongshu','wangdiantong','custom']);
   assert.equal(displayPlatform({platform:'custom',customPlatformName:'其他商城'}),'其他商城');
   assert.equal(displayPlatform({}),'平台待设置');
   const shops=[...rows,{id:'douyin-a',name:'同名店',platform:'douyin',state:'verification-unavailable'}];
-  assert.deepEqual(filterShops(shops,{scope:'douyin'}).map(row=>row.id),['douyin-a']);
+  const groups=[{id:'a',members:['douyin-a','shop-a']},{id:'b',members:['douyin-a','general']}];
+  assert.deepEqual(filterShops(shops,{scope:'a',groups}).map(row=>row.id),['shop-a','douyin-a']);
+  assert.deepEqual(filterShops(shops,{scope:'b',groups}).map(row=>row.id),['general','douyin-a']);
+  assert.equal(filterShops(shops,{scope:'douyin',groups}).length,0);
+  assert.deepEqual(filterShops(shops,{groups}),shops);
   assert.equal(filterShops(shops,{scope:'general'}).length,0);
   assert.deepEqual(shopRequest('open',shops[3],'home'),{method:'shops.open',containerId:'douyin-a',service:'home'});
   assert.throws(()=>shopRequest('open',shops[3],'sycm'),/SERVICE_UNSUPPORTED/);
@@ -50,7 +54,7 @@ test('all shop service choices keep the same stable native container ID',()=>{
 });
 test('account names and legacy purpose metadata keep equal platform service access',()=>{
   const account={id:'account-a',name:'买家账号',platform:'taobao',accountType:'buyer',state:'login-required'};
-  assert.deepEqual(filterShops([account],{scope:'taobao'}),[account]);
+  assert.deepEqual(filterShops([account]),[account]);
   assert.deepEqual(shopServices(account),shopServices(rows[0]));
   for(const service of ['sycm','qianniu','alimama','taobao','home'])
     assert.deepEqual(shopRequest('open',account,service),{method:'shops.open',containerId:'account-a',service});

@@ -19,6 +19,13 @@ import {
 } from './model.js'
 
 const zh = {
+  newGroup: '＋ 新建分类', editGroup: '编辑分类', groupName: '分类名称',
+  assignGroup: '设置分类', deleteGroup: '删除分类', groupSearch: '搜索名称',
+  confirmGroup: '删除此分类？账号和登录状态会保留。',
+  selectedCount: n => '已选择 ' + n + ' 项', noMatch: '没有匹配项',
+  INVALID_GROUP_NAME: '请填写有效的分类名称，“全部账号”为保留名称。',
+  DUPLICATE_GROUP: '这个分类名称已存在。',
+  GROUPS_CHANGED: '分类已更新，请关闭后重新编辑。',
   agentTasks: 'Agent 任务',
   browserEnvironment: '浏览器环境配置',
   browserAppearance: '浏览器外观设置',
@@ -134,6 +141,13 @@ const zh = {
   BUSY: '该容器正在核验，请等待完成。',
 }
 const en = {
+  newGroup: '＋ New group', editGroup: 'Edit group', groupName: 'Group name',
+  assignGroup: 'Set groups', deleteGroup: 'Delete group', groupSearch: 'Search names',
+  confirmGroup: 'Delete this group? Accounts and sessions will be preserved.',
+  selectedCount: n => n + ' selected', noMatch: 'No matches',
+  INVALID_GROUP_NAME: 'Enter a valid name. All accounts is reserved.',
+  DUPLICATE_GROUP: 'This group name already exists.',
+  GROUPS_CHANGED: 'Groups changed. Close and reopen the editor.',
   agentTasks: 'Agent tasks',
   browserEnvironment: 'Browser environment',
   browserAppearance: 'Browser appearance',
@@ -441,6 +455,7 @@ document
 $('search').ariaLabel = text('search')
 $('refresh').title = text('refreshLoginTitle')
 let rows = [],
+  accountGroups = [],
   scope = 'all',
   state = 'all',
   busy = false,
@@ -597,15 +612,6 @@ async function loadPlatforms() {
   const unset = node('option', text('unassigned'))
   unset.value = ''
   $('edit-platform').append(unset)
-  const marks = {
-    taobao: '淘',
-    douyin: '抖',
-    pinduoduo: '拼',
-    jd: '京',
-    xiaohongshu: '红',
-    wangdiantong: '旺',
-    custom: '自',
-  }
   for (const platform of platforms) {
     const label = displayPlatform({ platform: platform.id }, copy === zh)
     for (const selector of [$('edit-platform')]) {
@@ -613,16 +619,6 @@ async function loadPlatforms() {
       option.value = platform.id
       selector.append(option)
     }
-    const button = node('button', undefined, 'nav-item')
-    button.dataset.scope = platform.id
-    button.append(
-      node('span', marks[platform.id] || '◇', 'platform-icon'),
-      node('span', label),
-    )
-    const count = node('b', '0')
-    count.id = 'platform-count-' + platform.id
-    button.append(count)
-    $('scopes').append(button)
   }
   const chinese = copy === zh
   const groups = [
@@ -877,6 +873,7 @@ async function command(request) {
   )
   if (!result.ok) throw new Error(result.error?.code || 'SHOP_ERROR')
   if (result.shops) rows = result.shops
+  if (result.groups) accountGroups = result.groups
   return result
 }
 function showError(error, target = 'message') {
@@ -930,13 +927,114 @@ function button(label, action, row, className) {
   result.addEventListener('click', () => runAction(action, row))
   return result
 }
+function renderGroups() {
+  const nav = $('scopes')
+  nav.querySelectorAll('.group-row').forEach(item => item.remove())
+  const existing = new Set(rows.map(row => row.id))
+  for (const group of accountGroups) {
+    const line = node('div', undefined, 'group-row')
+    const link = node('button', undefined, 'nav-item')
+    link.dataset.scope = group.id
+    link.title = group.name
+    link.append(node('span', '▱', 'nav-icon'), node('span', group.name, 'group-label'),
+      node('b', group.members.filter(id => existing.has(id)).length))
+    const edit = node('button', '⋯', 'group-edit')
+    edit.title = edit.ariaLabel = text('editGroup') + ' · ' + group.name
+    edit.addEventListener('click', () => openGroupEditor(group))
+    link.disabled = edit.disabled = busy
+    line.append(link, edit)
+    nav.append(line)
+  }
+  nav.querySelectorAll('[data-scope]').forEach(item => {
+    const selected = !$('accounts-view').hidden && item.dataset.scope === scope
+    item.classList.toggle('selected', selected)
+    if (selected) item.setAttribute('aria-current', 'page')
+    else item.removeAttribute('aria-current')
+  })
+}
+
+let groupDraft
+function openGroupEditor(group, account) {
+  if (busy) return
+  const assigning = Boolean(account && accountGroups.length)
+  groupDraft = { group, account: assigning ? account : null, expectedGroups: accountGroups }
+  $('group-heading').textContent = assigning ? text('assignGroup') + ' · ' + account.name :
+    text(group ? 'editGroup' : 'newGroup')
+  $('group-name-field').hidden = assigning
+  $('group-name').required = !assigning
+  $('group-name').value = group?.name || ''
+  $('group-delete').hidden = !group
+  $('group-error').textContent = $('group-search').value = ''
+  const options = $('group-options')
+  options.replaceChildren()
+  for (const item of assigning ? accountGroups : rows) {
+    const label = node('label')
+    const box = node('input')
+    box.type = 'checkbox'
+    box.value = item.id
+    box.checked = assigning ? item.members.includes(account.id) :
+      group ? group.members.includes(item.id) : item.id === account?.id
+    label.append(box, node('span', item.name))
+    if (!assigning) label.append(node('small', displayPlatform(item, copy === zh)))
+    options.append(label)
+  }
+  filterGroupOptions()
+  $('group-dialog').showModal()
+  options.scrollTop = 0
+  $(assigning ? 'group-search' : 'group-name').focus()
+}
+function filterGroupOptions() {
+  const term = $('group-search').value.trim().toLocaleLowerCase()
+  const options = $('group-options')
+  for (const label of options.children)
+    label.hidden = !label.textContent.toLocaleLowerCase().includes(term)
+  $('group-summary').textContent = copy.selectedCount(options.querySelectorAll(':checked').length)
+    + (options.querySelector('label:not([hidden])') ? '' : ' · ' + text('noMatch'))
+}
+$('group-new').addEventListener('click', () => openGroupEditor())
+$('group-search').ariaLabel = text('groupSearch')
+$('group-search').addEventListener('input', filterGroupOptions)
+$('group-options').addEventListener('change', filterGroupOptions)
+$('group-form').addEventListener('submit', event => {
+  event.preventDefault()
+  void saveGroup(false)
+})
+$('group-delete').addEventListener('click', () => {
+  if (window.confirm(text('confirmGroup'))) void saveGroup(true)
+})
+async function saveGroup(remove) {
+  if (busy) return
+  const { group, account, expectedGroups } = groupDraft
+  const ids = Array.from($('group-options').querySelectorAll(':checked'), box => box.value)
+  const request = remove ? { method: 'shops.group-delete', groupId: group.id, confirm: true } :
+    account ? { method: 'shops.group-assign', containerId: account.id, groupIds: ids } :
+    { method: 'shops.group-save', groupId: group?.id, name: $('group-name').value.trim(), members: ids }
+  setBusy(true)
+  try {
+    const result = await command({ ...request, expectedGroups })
+    if (!remove && !account && !group) {
+      scope = result.groupId
+      if ($('accounts-view').hidden) location.hash = 'accounts'
+    }
+    $('group-dialog').close()
+  } catch (error) {
+    showError(error, 'group-error')
+    if (error.message === 'GROUPS_CHANGED') await refresh()
+  } finally {
+    setBusy(false)
+    render()
+  }
+}
+
 function render() {
+  if (scope !== 'all' && !accountGroups.some(group => group.id === scope)) scope = 'all'
   if (manualRefresh && !busy && !rows.some(row => row.checking))
     manualRefresh = false
   $('refresh').disabled = busy || manualRefresh
   $('refresh').textContent = text(manualRefresh ? 'refreshingLogin' : 'refresh')
   const signature = JSON.stringify([
     rows,
+    accountGroups,
     scope,
     state,
     $('search').value,
@@ -944,12 +1042,9 @@ function render() {
   ])
   if (signature === lastRenderedSignature) return
   lastRenderedSignature = signature
-  const shown = filterShops(rows, { scope, state, query: $('search').value })
+  const shown = filterShops(rows, { scope, groups: accountGroups, state, query: $('search').value })
   $('all-count').textContent = rows.length
-  for (const platform of platforms)
-    $('platform-count-' + platform.id).textContent = rows.filter(
-      (row) => row.platform === platform.id,
-    ).length
+  renderGroups()
   $('result-count').textContent = copy.count(shown.length)
   $('empty').hidden = shown.length > 0
   const fragment = document.createDocumentFragment()
@@ -1023,10 +1118,11 @@ function render() {
     more.addEventListener('click', () => {
       const rect = more.getBoundingClientRect()
       menu.style.right = Math.max(8, innerWidth - rect.right) + 'px'
-      menu.style.top = Math.min(rect.bottom + 4, innerHeight - 132) + 'px'
+      menu.style.top = Math.min(rect.bottom + 4, innerHeight - 184) + 'px'
     })
     if (row.verificationSupported) menu.append(button('verify', 'verify', row))
     menu.append(
+      button('assignGroup', 'assignGroup', row),
       button(row.platform ? 'edit' : 'configure', 'edit', row),
       button('delete', 'delete', row, 'delete-action'),
     )
@@ -1061,6 +1157,7 @@ function showCandidate(row) {
 }
 async function runAction(action, row) {
   if (busy) return
+  if (action === 'assignGroup') return openGroupEditor(null, row)
   if (action === 'edit') {
     editId = row.id
     $('edit-name').value = row.name

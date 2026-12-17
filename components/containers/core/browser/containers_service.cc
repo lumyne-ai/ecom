@@ -122,6 +122,10 @@ mojom::ContainerPtr ContainersService::GetRuntimeContainerByName(
   return nullptr;
 }
 
+const base::ListValue& ContainersService::GetShopGroups() const {
+  return prefs_->GetList(prefs::kShopGroups);
+}
+
 std::vector<mojom::ContainerPtr> ContainersService::GetContainers() const {
   return GetContainersFromPrefs(*prefs_);
 }

@@ -42,6 +42,7 @@
           ><b id="all-count">0</b>
         </button>
       </nav>
+      <button id="group-new" class="nav-item" data-text="newGroup"></button>
       <nav class="workspace-settings" aria-label="工作区设置">
         <a class="nav-item" id="tasks-nav" href="tasks.html">
           <span class="nav-icon" aria-hidden="true">▤</span>
@@ -153,6 +154,23 @@
       </div>
     </main>
     <!-- ECOM_ROUTING_VIEW -->
+    <dialog id="group-dialog" aria-labelledby="group-heading">
+      <form id="group-form">
+        <h2 id="group-heading"></h2>
+        <label id="group-name-field"><span data-text="groupName"></span>
+          <input id="group-name" maxlength="40" required autocomplete="off">
+        </label>
+        <input type="search" id="group-search" data-placeholder="groupSearch" />
+        <div id="group-summary" aria-live="polite"></div>
+        <div id="group-options"></div>
+        <div class="error" id="group-error" role="alert"></div>
+        <div class="dialog-actions">
+          <button id="group-delete" type="button" data-text="deleteGroup"></button>
+          <button type="button" data-close="group-dialog" data-text="cancel"></button>
+          <button class="primary" type="submit" data-text="save"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="plugin-guide" aria-labelledby="plugin-guide-title">
       <div class="dialog-heading">
         <h2 id="plugin-guide-title">Ecom Agent 插件</h2>

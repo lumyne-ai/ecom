@@ -59,15 +59,15 @@ export async function nativeCall(profile,request) {
 }
 
 async function main() {
-  const {positionals,values}=parseArgs({allowPositionals:true,options:{profile:{type:'string'},container:{type:'string'},tab:{type:'string'},'expected-page-version':{type:'string'},'operation-id':{type:'string'},enabled:{type:'string'},'idle-seconds':{type:'string'},'keep-awake':{type:'string'},'lazy-startup':{type:'string'},'max-background':{type:'string'},instance:{type:'string'},keyword:{type:'string'},'probe-target':{type:'string'},url:{type:'string'},name:{type:'string'},platform:{type:'string'},service:{type:'string'},'shop-id':{type:'string'},'candidate-id':{type:'string'},icon:{type:'string'},color:{type:'string'},'confirmation-id':{type:'string'},'custom-platform-name':{type:'string'},'entry-url':{type:'string'},'account-type':{type:'string'},'home-url':{type:'string'},'web-rtc-policy':{type:'string'},language:{type:'string'},timezone:{type:'string'},json:{type:'boolean'},help:{type:'boolean'}}});
+  const {positionals,values}=parseArgs({allowPositionals:true,options:{'group-id':{type:'string'},members:{type:'string'},groups:{type:'string'},confirm:{type:'boolean'},profile:{type:'string'},container:{type:'string'},tab:{type:'string'},'expected-page-version':{type:'string'},'operation-id':{type:'string'},enabled:{type:'string'},'idle-seconds':{type:'string'},'keep-awake':{type:'string'},'lazy-startup':{type:'string'},'max-background':{type:'string'},instance:{type:'string'},keyword:{type:'string'},'probe-target':{type:'string'},url:{type:'string'},name:{type:'string'},platform:{type:'string'},service:{type:'string'},'shop-id':{type:'string'},'candidate-id':{type:'string'},icon:{type:'string'},color:{type:'string'},'confirmation-id':{type:'string'},'custom-platform-name':{type:'string'},'entry-url':{type:'string'},'account-type':{type:'string'},'home-url':{type:'string'},'web-rtc-policy':{type:'string'},language:{type:'string'},timezone:{type:'string'},json:{type:'boolean'},help:{type:'boolean'}}});
   const [group,action]=positionals;
-  if(values.help||!group||group==='help') return {ok:true,usage:'node ecom/cli.mjs shops manage|platforms|list|refresh|create|configure|open|verify|confirm|update|delete-preview|delete；containers list | session get --container <ID或名称> --url <HTTPS URL> [--profile <Ecom Dev 数据目录>] [--json]；小红书 Cookie 验证：xhs probe --container <ID或名称> [--probe-target search|search-v2|self] [--keyword <关键词>]；账号首页：--home-url <HTTPS页面网址>；WebRTC：--web-rtc-policy <inherit|disable-non-proxied-udp>；容器环境：--language <语言代码|inherit> --timezone <IANA时区|inherit>，保存后重启 Ecom'};
+  if(values.help||!group||group==='help') return {ok:true,usage:'node ecom/cli.mjs shops group-save --name <分类名> --members <逗号分隔的容器ID> [--group-id <ID>] | group-assign --container <ID> --groups <逗号分隔的分类ID> | group-delete --group-id <ID> --confirm；shops manage|platforms|list|refresh|create|configure|open|verify|confirm|update|delete-preview|delete；containers list | session get --container <ID或名称> --url <HTTPS URL> [--profile <Ecom Dev 数据目录>] [--json]；小红书 Cookie 验证：xhs probe --container <ID或名称> [--probe-target search|search-v2|self] [--keyword <关键词>]；账号首页：--home-url <HTTPS页面网址>；WebRTC：--web-rtc-policy <inherit|disable-non-proxied-udp>；容器环境：--language <语言代码|inherit> --timezone <IANA时区|inherit>，保存后重启 Ecom'};
   if(group==='version') return {ok:true,protocolVersion:1,stage:'native-shop-dev'};
   if((group==='memory'&&['status','tabs','processes','containers','operation','auto','restore'].includes(action))||(group==='tabs'&&['discard','wake','protect'].includes(action))) {
     const {main: productMain}=await import('../packages/ecom-cli/lib/cli.mjs');
     return productMain(process.argv.slice(2));
   }
-  if(group==='capabilities') return {ok:true,protocolVersion:1,commands:['xhs probe','containers list','session get','shops manage','shops platforms','shops list','shops create','shops configure','shops open','shops verify','shops confirm','shops refresh','shops update','shops delete-preview','shops delete'],methods:['GET'],responseTypes:['JSON'],transport:'private-local-mailbox',debuggingRequired:false,platforms:{macos:'development',windows:'not-implemented'}};
+  if(group==='capabilities') return {ok:true,protocolVersion:1,commands:['xhs probe','containers list','session get','shops group-save','shops group-assign','shops group-delete','shops manage','shops platforms','shops list','shops create','shops configure','shops open','shops verify','shops confirm','shops refresh','shops update','shops delete-preview','shops delete'],methods:['GET'],responseTypes:['JSON'],transport:'private-local-mailbox',debuggingRequired:false,platforms:{macos:'development',windows:'not-implemented'}};
   const profile=values.profile||path.join(root,'.brave-build/profiles/Ecom-Dev');
   if(group==='xhs'&&['probe','search'].includes(action)) {
     const target=action==='search'?'page':values['probe-target']||'search';
@@ -95,6 +95,21 @@ async function main() {
       ...(success?(target==='self'?{authenticated:true}:{items:body.data.items.length,hasMore:body.data.has_more}):{error:{code:target==='self'?'XHS_SESSION_CHECK_REJECTED':'XHS_SEARCH_REJECTED'}})};
   }
   if(group==='shops') {
+    if(['group-save','group-delete','group-assign'].includes(action)) {
+      const groupId=values['group-id'];
+      const ids=value=>value===''?[]:value.split(',').map(id=>id.trim());
+      const request={method:'shops.'+action};
+      if(action==='group-save'&&values.name&&values.members!==undefined) {
+        Object.assign(request,{name:values.name,groupId,members:ids(values.members)});
+      } else if(action==='group-delete'&&groupId&&values.confirm) {
+        Object.assign(request,{groupId,confirm:true});
+      } else if(action==='group-assign'&&values.container&&values.groups!==undefined) {
+        Object.assign(request,{containerId:values.container,groupIds:ids(values.groups)});
+      } else throw error('INVALID_GROUP_COMMAND','请检查分类 ID、成员列表或删除确认参数');
+      const {groups}=await nativeCall(profile,{method:'shops.list'});
+      if(!groups) throw error('GROUPS_UNAVAILABLE','当前实例未提供手动分类能力');
+      return nativeCall(profile,{...request,expectedGroups:groups});
+    }
     if(['manage','platforms','list','refresh'].includes(action)) return nativeCall(profile,{method:'shops.'+action});
     if(action==='create'&&values.name&&values.platform) return nativeCall(profile,{method:'shops.create',name:values.name,platform:values.platform,customPlatformName:values['custom-platform-name'],entryUrl:values['entry-url'],accountType:values['account-type'],homeUrl:values['home-url'],webRtcPolicy:values['web-rtc-policy'],browserLanguage:values.language,browserTimezone:values.timezone,...(values.icon!==undefined?{icon:Number(values.icon)}:{}),...(values.color?{color:values.color}:{})});
     if(action==='update'&&!values.name&&values.icon===undefined&&!values.color&&!values['home-url']&&!values['account-type']&&values['web-rtc-policy']===undefined&&values.language===undefined&&values.timezone===undefined || action==='delete'&&!values['confirmation-id']) throw error('INVALID_SHOP_COMMAND','编辑需指定至少一项设置；删除需先预览并提交 confirmation-id');
