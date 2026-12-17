@@ -2,6 +2,17 @@
 
 原生只读内存快照与 GUI／CLI 的共同契约见 [内存诊断 P0](memory-diagnostics.md)。该能力读取资源元数据，不发起网站请求或执行休眠。
 
+## 手动账号分类
+
+账号管理左栏的「全部账号」包含所有持久容器。点「新建分类」可搜索并勾选多个账号，点分类旁的「⋯」可改名、调整成员或删除分类。账号行的「⋯ → 设置分类」支持同时加入多个分类。分类仅在本机当前浏览器资料中保存，平台、登录状态、容器 ID 和网址规则保持独立。新标签页按钮的容器菜单按「分类 → 容器」展开。
+
+开发 CLI 与管理页使用同一原生接口。用 `node ecom/cli.mjs shops list` 读取 `shops` 和 `groups`。每个分类提供 `id`、`name`、`members`（容器 ID 列表）。「全部账号」为固定视图，不需要创建。以下子命令属于仓库内开发入口，公开 npm CLI 暂未提供分类编辑。
+
+- `shops group-save --name <名称> --members <容器ID列表> [--group-id <分类ID>]` 创建分类，带分类 ID 时更新名称和全部成员。分类名最长 40 个 UTF-16 单元，同名及保留名称会被拒绝。
+- `shops group-assign --container <容器ID> --groups <分类ID列表>` 替换一个账号的全部分类。两种 ID 列表以逗号分隔，空字符串表示空列表。
+- `shops group-delete --group-id <分类ID> --confirm` 仅删除指定分类。请先核对目标及成员。
+- 写操作使用读取时的分类快照，遇到 `GROUPS_CHANGED` 请重新读取后核对变更。删除账号会移除其在全部分类中的关联。
+
 ## 当前能力
 
 Ecom 原生进程支持列出既有容器，以及使用指定容器会话发送 HTTPS JSON GET。此阶段用于验证后台取数的最小通路。正常有界面浏览器保持运行，原生请求使用该容器的 `StoragePartition` 与网络服务，不创建 WebContents、导航或激活标签。
@@ -64,7 +75,7 @@ node ecom/cli.mjs capabilities
 `shops create|configure|update` 支持 `--home-url <HTTPS页面网址>`。`shops list` 返回生效的 `homeUrl`；`shops open --container <ID> --service home` 在该容器打开已保存首页。未设置时使用平台／用途的默认入口，现有账号的 ID 和会话保持不变。首页可独立于平台归属设置，禁止凭证 URL 及非 HTTPS 方案；已有明确服务参数（如 sycm、qianniu）继续作为固定快捷入口。GUI 的常用预设填写同一 URL 字段，用户可编辑任意页面路径。
 
 
-淘宝分类中的所有账号使用相同的容器管理与服务入口；账号名称及历史用途元数据不改变能力。保存的首页独立决定“打开”的目标，淘宝服务还提供 `taobao|sycm|qianniu|alimama` 固定入口。历史 `--account-type` 参数仅用于兼容及未指定首页时的默认入口，GUI 按统一账号模型管理。自动核验依据已接入服务的真实响应；某个服务未授权或未登录不等同于整个淘宝账号退出登录。
+淘宝平台的所有账号使用相同的容器管理与服务入口；账号名称及历史用途元数据不改变能力。保存的首页独立决定“打开”的目标，淘宝服务还提供 `taobao|sycm|qianniu|alimama` 固定入口。历史 `--account-type` 参数仅用于兼容及未指定首页时的默认入口，GUI 按统一账号模型管理。自动核验依据已接入服务的真实响应；某个服务未授权或未登录不等同于整个淘宝账号退出登录。
 
 
 - `shops platforms` 返回平台入口、服务及自动核验能力。平台 ID 为 `taobao`、`douyin`、`pinduoduo`、`jd`、`xiaohongshu`、`wangdiantong`、`custom`。
