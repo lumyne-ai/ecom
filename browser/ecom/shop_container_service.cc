@@ -4098,7 +4098,8 @@ class ShopService final : public base::SupportsUserData::Data,
         groups.Append(base::DictValue().Set("id", id));
         it = groups.end() - 1;
       }
-      it->GetDict().Set("name", label).Set("members", std::move(valid));
+      it->GetDict().Set("name", label);
+      it->GetDict().Set("members", std::move(valid));
     }
     prefs->SetList(containers::prefs::kShopGroups, std::move(groups));
     auto result = List();
