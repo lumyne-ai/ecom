@@ -44,5 +44,14 @@
   "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.37.md",
   "tarballBytes": 132987594,
   "integrity": "sha512-PBfpJnrpUYAmlzAnEABXJ+hF5p30ywRBdzpR+0pH6g63J0uyXWy5hqKhEDU6DK3qOmzp/Lpcma4EVTS3vZEsRQ==",
-  "legacyMigrationVerified": true
+  "legacyMigrationVerified": true,
+  "dmg": "Ecom-0.1.37-macos-arm64.dmg",
+  "dmgSha256": "49ca6c14f16a53c555b909c7d43cceab765a98260ffca33097571582e1e63c99",
+  "dmgBytes": 202013128,
+  "dmgNotary": {
+    "id": "43c73703-9ae5-4b31-9eef-17901c659c9a",
+    "sha256": "cbee8c88b77d1023978ae88e861cca0047a79e8c1507041d06359e21e49e3bdb",
+    "status": "Accepted"
+  },
+  "dmgInstallVerified": true
 }
