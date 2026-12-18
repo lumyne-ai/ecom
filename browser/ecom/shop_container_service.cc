@@ -2065,6 +2065,7 @@ class ShopService final : public base::SupportsUserData::Data,
     bool switched_account_mode = false;
     bool merchant_terms_clicked = false;
     bool login_dispatched = false;
+    base::TimeTicks login_verified_at;
     bool agreement_dispatched = false;
     content::WeakDocumentPtr login_document;
     bool archived = false;
@@ -3593,14 +3594,21 @@ class ShopService final : public base::SupportsUserData::Data,
            Error(shop ? "SESSION_LOGIN_IN_PROGRESS" : "CONTAINER_NOT_FOUND"));
       return;
     }
+    auto* owner = AgentLogin(id);
+    // A follower may have already verified this exact task while its
+    // initiating CLI was waiting for the platform redirect.
+    if (owner && !owner->login_verified_at.is_null() &&
+        now - owner->login_verified_at < base::Seconds(5) &&
+        LoginConfirmed(*shop)) {
+      Send(base::BindOnce(&ShopService::DeliverLoginChecks, weak_.GetWeakPtr(),
+                          id, base::TimeTicks()), List());
+      return;
+    }
     auto it = seller_opens_.find(id);
     const bool preparing =
-        (it != seller_opens_.end() && it->second->Active()) ||
-        std::ranges::any_of(tasks_, [&](const auto& item) {
-          const auto& task = item.second;
-          return task.session_login && task.container_id == id &&
-                 task.control == TaskControl::kAgent && !task.login_dispatched;
-        });
+        (it != seller_opens_.end() && it->second->Active() &&
+         !LoginConfirmed(*shop)) ||
+        (owner && !owner->login_dispatched);
     const auto started = PendingSubmission(id) ? submissions_.at(id)
                                                : base::TimeTicks();
     if (preparing || loaders_.contains(id) ||
@@ -3615,14 +3623,29 @@ class ShopService final : public base::SupportsUserData::Data,
                               weak_.GetWeakPtr(), id, started), true);
   }
 
+  PageTask* AgentLogin(const std::string& id) {
+    for (auto& [key, task] : tasks_) {
+      if (task.session_login && task.container_id == id &&
+          task.control == TaskControl::kAgent) {
+        return &task;
+      }
+    }
+    return nullptr;
+  }
+
+  static bool LoginConfirmed(const base::DictValue& shop) {
+    return Field(shop, "state") == "signed-in" || Field(shop, "state") == "ready";
+  }
+
   void DeliverLoginChecks(const std::string& id,
                           base::TimeTicks started,
                           std::string result) {
     const auto* shop = Metadata().FindDict(id);
     if (!started.is_null() && shop && submissions_.contains(id) &&
-        submissions_.at(id) == started &&
-        (Field(*shop, "state") == "signed-in" ||
-         Field(*shop, "state") == "ready")) {
+        submissions_.at(id) == started && LoginConfirmed(*shop)) {
+      if (auto* owner = AgentLogin(id); owner && owner->login_dispatched) {
+        owner->login_verified_at = base::TimeTicks::Now();
+      }
       submissions_.erase(id);
     }
     auto checks = std::move(login_checks_.at(id));
