@@ -207,7 +207,19 @@ main {
   min-width: 0;
   max-width: 1800px;
   margin: 0 auto;
-  padding: 43px 40px;
+  --workspace-inset: 43px;
+  padding: var(--workspace-inset) 40px;
+}
+#accounts-view {
+  padding-top: 0;
+}
+#accounts-view > .page-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: 0;
+  padding-block: var(--workspace-inset) 29px;
+  background: var(--bg);
 }
 .page-header {
   display: flex;
@@ -596,7 +608,8 @@ dialog label select {
     padding: 25px 10px;
   }
   main {
-    padding: 30px 22px;
+    --workspace-inset: 30px;
+    padding: var(--workspace-inset) 22px;
   }
   .help-strip {
     flex-wrap: wrap;
@@ -638,7 +651,8 @@ dialog label select {
     display: none;
   }
   main {
-    padding: 23px 15px;
+    --workspace-inset: 23px;
+    padding: var(--workspace-inset) 15px;
   }
   .page-header {
     align-items: flex-start;
