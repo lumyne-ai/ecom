@@ -92,7 +92,9 @@
   "localUpdateRecoveryVerified": false,
   "updateRoundTripVerified": false,
   "rollbackRoundTripVerified": false,
-  "published": false,
+  "published": true,
+  "publishedAt": "2026-12-18T16:56:01.641Z",
+  "publicPayloadVerified": true,
   "installedUpgradeVerified": false,
   "devValidation": {
     "verified": true,
