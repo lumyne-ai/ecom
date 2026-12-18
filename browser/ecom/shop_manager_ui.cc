@@ -6,10 +6,16 @@
 #include "brave/browser/ecom/url_routing.h"
 #include "brave/browser/ecom/url_routing_rules.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
+#include "base/command_line.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/task/thread_pool.h"
+#include "build/build_config.h"
 #include "base/memory/ref_counted_memory.h"
 #include "base/memory/weak_ptr.h"
 #include "brave/browser/ecom/memory_snapshot.h"
@@ -31,8 +37,88 @@
 #include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "base/apple/bundle_locations.h"
+#endif
+
 namespace ecom {
 namespace {
+constexpr std::string_view kShopFiles[] = {
+    "index.html", "manager.css", "manager.js", "model.js",
+    "routing.html", "routing.css", "routing.js", "routing-model.js",
+    "memory.html", "memory.css", "memory.js", "tasks.html", "tasks.css",
+    "tasks.js", "product-status.html", "product-status.js"};
+
+base::FilePath LiveShopDirectory() {
+#if BUILDFLAG(IS_MAC)
+  if (base::apple::MainBundleIdentifier() == "app.ecom.browser.dev" &&
+      base::CommandLine::ForCurrentProcess()->HasSwitch("ecom-dev-live-ui")) {
+    const auto app = base::apple::OuterBundlePath();
+    const auto build = app.DirName().DirName();
+    if (app.BaseName().value() == "Ecom Dev.app" &&
+        app.DirName().BaseName().value() == "mac-dev" &&
+        build.BaseName().value() == ".brave-build") {
+      return build.DirName().AppendASCII("browser/ecom/shop_manager");
+    }
+  }
+#endif
+  return {};
+}
+
+// Only the fixed WebUI filenames below can reach this worker. Never accept
+// paths from a URL parameter or a command line flag.
+scoped_refptr<base::RefCountedMemory> ReadLiveShopFile(
+    const base::FilePath& directory,
+    std::string name,
+    std::string fallback) {
+  auto result = [](std::string text) {
+    return base::MakeRefCounted<base::RefCountedString>(std::move(text));
+  };
+  if (base::MakeAbsoluteFilePath(directory) != directory) {
+    return result(std::move(fallback));
+  }
+  if (name == "dev-live.json") {
+    base::DictValue versions;
+    for (const auto file : kShopFiles) {
+      const auto path = directory.AppendASCII(file);
+      base::File::Info info;
+      if (!base::IsLink(path) && base::GetFileInfo(path, &info) &&
+          info.size > 0 && !info.is_directory) {
+        versions.Set(file, base::NumberToString(
+                               info.last_modified.ToInternalValue()));
+      }
+    }
+    return result(base::WriteJson(versions).value_or("{}"));
+  }
+  auto read = [&](std::string_view file, std::string& text) {
+    const auto path = directory.AppendASCII(file);
+    return !base::IsLink(path) &&
+           base::ReadFileToStringWithMaxSize(path, &text, 2 * 1024 * 1024) &&
+           !text.empty();
+  };
+  if (name.empty() || name == "routing.html") {
+    name = "index.html";
+  }
+  std::string text;
+  if (!read(name, text)) {
+    return result(std::move(fallback));
+  }
+  if (name == "index.html") {
+    constexpr std::string_view marker = "<!-- ECOM_ROUTING_VIEW -->";
+    const auto pos = text.find(marker);
+    std::string routing;
+    if (pos == std::string::npos || !read("routing.html", routing)) {
+      return result(std::move(fallback));
+    }
+    text.replace(pos, marker.size(), routing);
+  }
+  if (name.ends_with(".html")) {
+    text += R"(<script type="module" src="dev-live.js"></script>)";
+  }
+  return result(std::move(text));
+}
+
+
 std::string ProductLoginContainer(Profile* profile, const GURL& url) {
   std::string error;
   if (url.scheme() != "chrome" || url.host() != kShopManagerHost ||
@@ -215,18 +301,16 @@ ShopManagerUI::ShopManagerUI(content::WebUI* web_ui)
       Profile::FromWebUI(web_ui), kShopManagerHost);
   source->AddString("locale", g_browser_process->GetApplicationLocale());
   source->UseStringsJs();
+  const auto live = LiveShopDirectory();
   source->SetRequestFilter(
-      base::BindRepeating([](const std::string& request_path) {
+      base::BindRepeating([](bool dev, const std::string& request_path) {
         const auto path = request_path.substr(0, request_path.find_first_of("?#"));
-        return path.empty() || path == "index.html" || path == "manager.css" ||
-               path == "manager.js" || path == "model.js" ||
-               path == "memory.html" || path == "memory.js" || path == "memory.css" ||
-               path == "tasks.html" || path == "tasks.js" || path == "tasks.css" ||
-               path == "routing.html" || path == "routing.js" || path == "routing.css" || path == "routing-model.js" ||
-               path == "product-status.html" || path == "product-status.js" ||
-               path.starts_with("icons/");
-      }),
-      base::BindRepeating([](const std::string& request_path,
+        return path.empty() || path.starts_with("icons/") ||
+               std::ranges::find(kShopFiles, path) != std::end(kShopFiles) ||
+               (dev && (path == "dev-live.js" || path == "dev-live.json"));
+      }, !live.empty()),
+      base::BindRepeating([](const base::FilePath& directory,
+                             const std::string& request_path,
                              content::WebUIDataSource::GotDataCallback done) {
         const auto path = request_path.substr(0, request_path.find_first_of("?#"));
         const char* data = kShopManagerHtml;
@@ -272,9 +356,17 @@ ShopManagerUI::ShopManagerUI(content::WebUI* web_ui)
             return;
           }
         }
+        if (!directory.empty() && !path.starts_with("icons/")) {
+          base::ThreadPool::PostTaskAndReplyWithResult(
+              FROM_HERE, {base::MayBlock()},
+              base::BindOnce(&ReadLiveShopFile, directory, path,
+                             std::string(path.starts_with("dev-live.") ? "" : data)),
+              std::move(done));
+          return;
+        }
         std::move(done).Run(
             base::MakeRefCounted<base::RefCountedString>(std::string(data)));
-      }));
+      }, live));
   web_ui->AddMessageHandler(CreateShopSettingsHandler());
   web_ui->AddMessageHandler(std::make_unique<MemoryHandler>());
 }

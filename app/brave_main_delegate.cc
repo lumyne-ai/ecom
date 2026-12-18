@@ -38,6 +38,10 @@
 #include "google_apis/gaia/gaia_switches.h"
 #include "services/network/public/cpp/is_potentially_trustworthy.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "base/apple/bundle_locations.h"
+#endif
+
 #if BUILDFLAG(IS_LINUX)
 #include "base/linux_util.h"
 #endif
@@ -131,6 +135,19 @@ void BraveMainDelegate::AppendCommandLineOptions() {
   command_line->AppendSwitchASCII(switches::kLsoUrl, kDummyUrl);
 
   variations::AppendBraveCommandLineOptions(*command_line);
+#if BUILDFLAG(IS_MAC)
+  // Dev is only replaced after shutdown. The updater's temporary hard link
+  // otherwise gives Keychain a different application path on every launch.
+  if (base::apple::MainBundleIdentifier() == "app.ecom.browser.dev") {
+    auto disabled = command_line->GetSwitchValueASCII(switches::kDisableFeatures);
+    if (!disabled.empty()) {
+      disabled += ",";
+    }
+    command_line->RemoveSwitch(switches::kDisableFeatures);
+    command_line->AppendSwitchASCII(switches::kDisableFeatures,
+                                    disabled + "MacAppCodeSignClone");
+  }
+#endif
 }
 
 std::optional<int> BraveMainDelegate::BasicStartupComplete() {

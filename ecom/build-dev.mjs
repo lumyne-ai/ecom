@@ -233,6 +233,8 @@ async function main() {
     const fd = fs.openSync(log, 'wx', 0o600);
     const browserArgs = [
       '--user-data-dir=' + profile, '--restore-last-session',
+      // A pinned historical build must use its own embedded resources.
+      ...(args.length ? [] : ['--ecom-dev-live-ui']),
       ...(port ? ['--remote-debugging-port=' + port] : []),
     ];
     const crashpad = path.join(profile, 'Crashpad');
