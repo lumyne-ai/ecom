@@ -64,59 +64,54 @@
       </div>
     </aside>
     <main id="accounts-view">
-      <header class="page-header">
-        <div>
-          <div class="eyebrow">ECOM WORKSPACE</div>
+      <header class="account-header">
+        <div class="page-header">
           <h1 data-text="title"></h1>
           <p data-text="intro"></p>
+          <button class="primary" id="add">
+            <span aria-hidden="true">＋</span> <span data-text="add"></span>
+          </button>
         </div>
-        <button
-          class="primary"
-          id="add"
-        >
-          <span aria-hidden="true">＋</span> <span data-text="add"></span>
-        </button>
-      </header>
-      <section
-        class="workspace"
-        aria-label="账号列表"
-      >
-        <div class="list-toolbar">
-          <div class="search">
-            <span aria-hidden="true">⌕</span
-            ><input
-              id="search"
-              type="search"
-              data-placeholder="search"
-              aria-label="搜索店铺"
-            />
+        <div class="account-controls">
+          <div
+            class="state-tabs"
+            id="states"
+          >
+            <button
+              class="active"
+              data-state="all"
+              aria-pressed="true"
+              data-text="allStates"
+            ></button
+            ><button
+              data-state="ready"
+              aria-pressed="false"
+              data-text="loggedIn"
+            ></button
+            ><button
+              data-state="pending"
+              aria-pressed="false"
+              data-text="pending"
+            ></button>
           </div>
-          <button
-            id="refresh"
-            data-text="refresh"
-          ></button>
+          <div class="list-toolbar">
+            <div class="search">
+              <span aria-hidden="true">⌕</span
+              ><input
+                id="search"
+                type="search"
+                data-placeholder="search"
+                aria-label="搜索店铺"
+              />
+            </div>
+            <button
+              id="refresh"
+              data-text="refresh"
+            ></button>
+          </div>
         </div>
-        <div
-          class="state-tabs"
-          id="states"
-        >
-          <button
-            class="active"
-            data-state="all"
-            aria-pressed="true"
-            data-text="allStates"
-          ></button
-          ><button
-            data-state="ready"
-            aria-pressed="false"
-            data-text="loggedIn"
-          ></button
-          ><button
-            data-state="pending"
-            aria-pressed="false"
-            data-text="pending"
-          ></button>
-        </div>
+      </header>
+      <section class="workspace" aria-label="账号列表">
         <div
           id="message"
           role="status"

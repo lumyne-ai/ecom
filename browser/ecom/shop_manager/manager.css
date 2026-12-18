@@ -207,19 +207,41 @@ main {
   min-width: 0;
   max-width: 1800px;
   margin: 0 auto;
-  --workspace-inset: 43px;
-  padding: var(--workspace-inset) 40px;
+  padding: 43px 40px;
 }
 #accounts-view {
   padding-top: 0;
 }
-#accounts-view > .page-header {
+.account-header {
   position: sticky;
   top: 0;
   z-index: 1;
-  margin-bottom: 0;
-  padding-block: var(--workspace-inset) 29px;
   background: var(--bg);
+}
+.account-header .page-header {
+  margin: 0;
+  padding-block: 16px 12px;
+  align-items: center;
+  gap: 16px;
+}
+.account-header h1 {
+  margin: 0;
+  font-size: 22px;
+  white-space: nowrap;
+}
+.account-header .primary {
+  margin-left: auto;
+  padding: 8px 16px;
+}
+.account-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-inline: 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px 14px 0 0;
 }
 .page-header {
   display: flex;
@@ -253,15 +275,22 @@ h1 {
 .workspace {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 0 0 14px 14px;
+  border-top: 0;
   box-shadow: 0 3px 16px #182d4b03;
   overflow: hidden;
 }
 .list-toolbar {
   display: flex;
-  justify-content: space-between;
   gap: 12px;
-  padding: 23px 24px 12px;
+  justify-content: flex-end;
+  flex: 1;
+  min-width: 0;
+  padding-block: 10px;
+}
+#refresh {
+  padding: 7px 12px;
+  font-size: 13px;
 }
 .search {
   display: flex;
@@ -272,6 +301,7 @@ h1 {
   gap: 10px;
   padding: 0 12px;
   max-width: 420px;
+  min-width: 0;
   flex: 1;
 }
 .search span {
@@ -291,20 +321,19 @@ select {
   border: 0;
   flex: 1;
   background: transparent;
-  padding: 10px 0;
+  padding: 7px 0;
   width: 100%;
 }
 .state-tabs {
   display: flex;
-  gap: 25px;
-  border-bottom: 1px solid var(--line);
-  padding: 0 24px;
+  gap: 22px;
+  align-self: stretch;
 }
 .state-tabs button {
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
-  padding: 15px 0 13px;
+  padding: 10px 0 8px;
   font-size: 13px;
   color: var(--muted);
 }
@@ -608,8 +637,7 @@ dialog label select {
     padding: 25px 10px;
   }
   main {
-    --workspace-inset: 30px;
-    padding: var(--workspace-inset) 22px;
+    padding: 30px 22px;
   }
   .help-strip {
     flex-wrap: wrap;
@@ -651,8 +679,7 @@ dialog label select {
     display: none;
   }
   main {
-    --workspace-inset: 23px;
-    padding: var(--workspace-inset) 15px;
+    padding: 23px 15px;
   }
   .page-header {
     align-items: flex-start;
@@ -663,9 +690,19 @@ dialog label select {
   .page-header p {
     max-width: 240px;
   }
-  .list-toolbar {
-    padding: 17px 14px 10px;
+  .account-controls {
+    padding-inline: 14px;
   }
+}
+@media (max-width: 900px) {
+  .account-header p { display: none; }
+  .account-controls {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 0;
+  }
+  .list-toolbar { padding-bottom: 0; }
+  .search { max-width: none; }
 }
 
 .appearance-fields {
