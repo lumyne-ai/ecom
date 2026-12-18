@@ -45,6 +45,17 @@ test('manual groups can overlap across platforms and all includes unassigned acc
   assert.deepEqual(shopRequest('open',shops[3],'home'),{method:'shops.open',containerId:'douyin-a',service:'home'});
   assert.throws(()=>shopRequest('open',shops[3],'sycm'),/SERVICE_UNSUPPORTED/);
 });
+test('uncategorized accounts return only after leaving their last group',()=>{
+  const groups=[{id:'a',members:['shop-a','shop-b']},{id:'b',members:['shop-a']}];
+  const ids=(filters={})=>filterShops(rows,{scope:'ungrouped',groups,...filters}).map(row=>row.id);
+  assert.deepEqual(ids(),['general']);
+  groups.shift();
+  assert.deepEqual(ids(),['shop-b','general']);
+  assert.deepEqual(ids({state:'ready'}),[]);
+  groups.pop();
+  assert.deepEqual(ids(),rows.map(row=>row.id));
+  assert.deepEqual(ids({query:'平台店名'}),['shop-a']);
+});
 test('all shop service choices keep the same stable native container ID',()=>{
   for (const service of ['sycm','qianniu','alimama']) {
     assert.deepEqual(shopRequest('open',rows[0],service),{method:'shops.open',containerId:'shop-a',service});

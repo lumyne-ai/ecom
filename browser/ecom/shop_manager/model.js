@@ -27,11 +27,13 @@ export function filterShops(
   rows,
   { scope = 'all', groups = [], state = 'all', query = '' } = {},
 ) {
-  const members = scope === 'all' ? null :
-    new Set(groups.find(group => group.id === scope)?.members)
+  const ungrouped = scope === 'ungrouped'
+  const members = scope === 'all' ? null : new Set(ungrouped
+    ? groups.flatMap(group => group.members)
+    : groups.find(group => group.id === scope)?.members)
   const term = query.trim().toLocaleLowerCase()
   return rows.filter((row) => {
-    if (members && !members.has(row.id)) return false
+    if (members && members.has(row.id) === ungrouped) return false
     if (state === 'ready' && !['ready', 'signed-in'].includes(row.state))
       return false
     if (state === 'pending' && !pendingStates.has(row.state)) return false

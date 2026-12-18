@@ -23,7 +23,7 @@ const zh = {
   assignGroup: '设置分类', deleteGroup: '删除分类', groupSearch: '搜索名称',
   confirmGroup: '删除此分类？账号和登录状态会保留。',
   selectedCount: n => '已选择 ' + n + ' 项', noMatch: '没有匹配项',
-  INVALID_GROUP_NAME: '请填写有效的分类名称，“全部账号”为保留名称。',
+  INVALID_GROUP_NAME: '请填写有效的分类名称，“全部账号”和“未分类”为保留名称。',
   DUPLICATE_GROUP: '这个分类名称已存在。',
   GROUPS_CHANGED: '分类已更新，请关闭后重新编辑。',
   agentTasks: 'Agent 任务',
@@ -68,6 +68,7 @@ const zh = {
   title: '店铺管理',
   intro: '管理平台账号与登录状态，在同一个浏览器中切换店铺。',
   all: '全部账号',
+  ungrouped: '未分类',
   taobao: '淘宝 / 天猫',
   general: '普通容器',
   local: '会话保存在本机 Ecom',
@@ -145,7 +146,7 @@ const en = {
   assignGroup: 'Set groups', deleteGroup: 'Delete group', groupSearch: 'Search names',
   confirmGroup: 'Delete this group? Accounts and sessions will be preserved.',
   selectedCount: n => n + ' selected', noMatch: 'No matches',
-  INVALID_GROUP_NAME: 'Enter a valid name. All accounts is reserved.',
+  INVALID_GROUP_NAME: 'Enter a valid name. All accounts and Uncategorized are reserved.',
   DUPLICATE_GROUP: 'This group name already exists.',
   GROUPS_CHANGED: 'Groups changed. Close and reopen the editor.',
   agentTasks: 'Agent tasks',
@@ -190,6 +191,7 @@ const en = {
   title: 'Shop manager',
   intro: 'Manage accounts and sign-in status in one browser.',
   all: 'All accounts',
+  ungrouped: 'Uncategorized',
   taobao: 'Taobao / Tmall',
   general: 'General containers',
   local: 'Sessions stored in this Ecom',
@@ -1027,7 +1029,8 @@ async function saveGroup(remove) {
 }
 
 function render() {
-  if (scope !== 'all' && !accountGroups.some(group => group.id === scope)) scope = 'all'
+  if (scope !== 'all' && scope !== 'ungrouped' &&
+      !accountGroups.some(group => group.id === scope)) scope = 'all'
   if (manualRefresh && !busy && !rows.some(row => row.checking))
     manualRefresh = false
   $('refresh').disabled = busy || manualRefresh
@@ -1044,6 +1047,9 @@ function render() {
   lastRenderedSignature = signature
   const shown = filterShops(rows, { scope, groups: accountGroups, state, query: $('search').value })
   $('all-count').textContent = rows.length
+  $('ungrouped-count').textContent = filterShops(rows, {
+    scope: 'ungrouped', groups: accountGroups,
+  }).length
   renderGroups()
   $('result-count').textContent = copy.count(shown.length)
   $('empty').hidden = shown.length > 0

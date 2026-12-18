@@ -52,6 +52,7 @@ try {
   const save = {method:'shops.group-save', members:[a], expectedGroups:second.groups};
   for (const [changes, code] of [
     [{name:'全部账号'}, 'INVALID_GROUP_NAME'],
+    [{name:'未分类'}, 'INVALID_GROUP_NAME'],
     [{name:'team a'}, 'DUPLICATE_GROUP'],
     [{name:'Team C',members:['missing']}, 'INVALID_GROUP_MEMBER'],
     [{name:'Team C',expectedGroups:first.groups}, 'GROUPS_CHANGED'],

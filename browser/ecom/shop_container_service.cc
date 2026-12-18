@@ -4066,6 +4066,8 @@ class ShopService final : public base::SupportsUserData::Data,
       auto name = base::UTF8ToUTF16(Field(request, "name"));
       base::TrimWhitespace(name, base::TRIM_ALL, &name);
       if (name.empty() || name.size() > 40 || name == u"全部账号" ||
+          name == u"未分类" ||
+          base::EqualsCaseInsensitiveASCII(name, u"Uncategorized") ||
           base::EqualsCaseInsensitiveASCII(name, u"All accounts") ||
           std::ranges::any_of(name, [](char16_t c) { return c < 32; })) {
         return Error("INVALID_GROUP_NAME");

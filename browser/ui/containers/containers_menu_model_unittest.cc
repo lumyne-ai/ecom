@@ -65,6 +65,9 @@ TEST_F(ContainersMenuModelUnitTest, ModelContainsAllContainers) {
   EXPECT_EQ(IDC_OPEN_IN_CONTAINER_NO_CONTAINER, model.GetCommandIdAt(0));
 
   EXPECT_EQ(u"全部账号", model.GetLabelAt(1));
+  EXPECT_EQ(u"未分类", model.GetLabelAt(2));
+  ASSERT_TRUE(model.GetSubmenuModelAt(2));
+  EXPECT_EQ(containers.size(), model.GetSubmenuModelAt(2)->GetItemCount());
   auto* accounts = model.GetSubmenuModelAt(1);
   ASSERT_TRUE(accounts);
   EXPECT_EQ(containers.size(), accounts->GetItemCount());

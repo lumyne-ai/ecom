@@ -5,6 +5,7 @@
 
 #include "brave/browser/ui/containers/containers_menu_model.h"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -85,6 +86,17 @@ void ContainersMenuModel::BuildMenuItems(const base::ListValue& groups) {
     submenus_.push_back(std::move(menu));
   };
   add_group(u"全部账号", nullptr);
+  base::ListValue ungrouped;
+  for (const auto& item : items_) {
+    if (std::ranges::none_of(groups, [&](const base::Value& entry) {
+          const auto* group = entry.GetIfDict();
+          const auto* members = group ? group->FindList("members") : nullptr;
+          return members && members->contains(item.id());
+        })) {
+      ungrouped.Append(item.id());
+    }
+  }
+  add_group(u"未分类", &ungrouped);
   for (const auto& entry : groups) {
     const auto* group = entry.GetIfDict();
     const auto* name = group ? group->FindString("name") : nullptr;
