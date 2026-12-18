@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { canonicalRepository, git, assertCommittedBuildEntries } from './workspace.mjs';
 import { macosReleaseBuildArgs } from './build-macos.mjs';
 import { retainSimplifiedChinese, signMacBundle } from './package-macos.mjs';
-import { macDevSigningIdentity } from './mac-dev-signing.mjs';
+import { developerIDRequirement, macReleaseIdentity } from './macos-release-signing.mjs';
 
 const root = canonicalRepository(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const profile = path.join(root, '.brave-build/profiles/Ecom-Dev');
@@ -95,6 +95,17 @@ async function verifyInteractiveDev(instance, endpointFile) {
   return Number(port);
 }
 
+export const devRequirement = 'identifier "app.ecom.browser.dev" and ' + developerIDRequirement;
+
+export function devSigningIdentity() {
+  // A local self-signed certificate can get a different Keychain partition
+  // after every relink. Keep the Apple team and the Dev identifier stable.
+  return {
+    signArgs: ['--sign', macReleaseIdentity(), '--options', 'runtime', '--timestamp=none'],
+    hardened: true,
+  };
+}
+
 function stageReleaseDev(runDir, signing) {
   const output = process.arch === 'x64' ? 'Release' : 'Release_' + process.arch;
   const releaseApp = path.join(root, '.brave-build/src/out', output, 'Ecom.app');
@@ -117,6 +128,7 @@ function stageReleaseDev(runDir, signing) {
   fs.accessSync(binary, fs.constants.X_OK);
   retainSimplifiedChinese(staged, path.join(runDir, 'excluded-locales'));
   signMacBundle(staged, root, signing);
+  query('/usr/bin/codesign', ['--verify', '--strict', '-R=' + devRequirement, staged]);
   return staged;
 }
 
@@ -195,10 +207,7 @@ async function main() {
     if (backupProfile && !fs.lstatSync(profile).isDirectory()) {
       throw new Error('既有 Dev Profile 路径不是普通目录，已保留');
     }
-    const signing = macDevSigningIdentity(path.join(buildRoot, 'mac-dev-signing'));
-    if (signing.created) {
-      console.log('已创建长期复用的 Ecom Dev 本地签名身份。首次访问原钥匙串项目时 macOS 可能要求授权。');
-    }
+    const signing = devSigningIdentity();
     const staged = stageReleaseDev(runDir, signing);
     if (previous) {
       console.log('编译成功，正在正常退出 Ecom Dev…');

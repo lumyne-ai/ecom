@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { devRequirement, devSigningIdentity } from '../build-dev.mjs';
 import { macDevSigningIdentity } from '../mac-dev-signing.mjs';
 
 function run(file, args, input) {
@@ -62,12 +63,12 @@ test('two rebuilt Dev binaries share a designated requirement and retain access 
     assert.equal(first.requirement, second.requirement);
     const builds = ['write', 'read'].map((action, i) => {
       const executable = path.join(scratch, 'probe-' + i);
-      const signing = i === 0 ? first : second;
+      const signing = devSigningIdentity();
       run('/usr/bin/xcrun', ['clang', '-DBUILD_NUMBER=' + i, '-Wno-deprecated-declarations',
         '-framework', 'Security', '-framework', 'CoreFoundation', source, '-o', executable]);
       run('/usr/bin/codesign', ['--force', ...signing.signArgs,
-        '--identifier', 'app.ecom.browser.dev', '-r=designated => ' + signing.requirement, executable]);
-      run('/usr/bin/codesign', ['--verify', '-R=' + signing.requirement, executable]);
+        '--identifier', 'app.ecom.browser.dev', executable]);
+      run('/usr/bin/codesign', ['--verify', '-R=' + devRequirement, executable]);
       run(executable, [keychain, action]);
       const details = run('/usr/bin/codesign', ['-d', '--verbose=4', executable]);
       return /^CDHash=(\w+)$/m.exec(details)?.[1];
