@@ -976,6 +976,9 @@ class ShopService final : public base::SupportsUserData::Data,
     loaders_.clear();
     download_manager_.Reset();
     download_items_.RemoveAllObservations();
+    login_checks_.clear();
+    submissions_.clear();
+    homepage_logins_.clear();
     seller_opens_.clear();
     tasks_.clear();
     profile_->RemoveObserver(this);
@@ -1447,6 +1450,7 @@ class ShopService final : public base::SupportsUserData::Data,
       const auto* metadata = Metadata().FindDict(id);
       const auto platform_id = Field(*metadata, "platform");
       const bool background = request.FindBool("background").value_or(false);
+      const bool auto_wdt = metadata->FindBool("wdtAutoLogin").value_or(false);
       if (service == "buyer-login") {
         if (!UsesBuyerVerification(*metadata)) {
           Send(std::move(callback), Error("SERVICE_UNSUPPORTED"));
@@ -1598,16 +1602,25 @@ class ShopService final : public base::SupportsUserData::Data,
           !request.Find("businessOperation") &&
           CanOpenSellerLogin(profile_, id, url) && !LoginInProgress(id)) {
         seller_opens_[id] = std::make_unique<SellerOpen>(
-            params.navigated_or_inserted_contents, id, url);
+            params.navigated_or_inserted_contents, id, url,
+            base::BindOnce(&ShopService::Submitted, weak_.GetWeakPtr(), id));
       } else if ((platform_id == "custom" && IsMaterialLogin(GURL(url))) ||
                  (!background && platform_id == kWangdiantongPlatform &&
                   url == kWangdiantongLoginUrl && (service.empty() || service == "home"))) {
         VLOG(1) << "Homepage sign-in: observing account tab";
         static constexpr char kMaterialLoginKey[] = "ecom.materialLogin";
         content::WebContents* contents = params.navigated_or_inserted_contents;
-        contents->SetUserData(kMaterialLoginKey,
-                              std::make_unique<AccountLoginObserver>(
-                                  contents, GURL(url), id));
+        if (LoginInProgress(id)) {
+          MaybeSelectShopHomepageLogin(navigation.get());
+        } else {
+          if (platform_id != kWangdiantongPlatform || auto_wdt) {
+            homepage_logins_[id] = {contents->GetWeakPtr(),
+                                    base::TimeTicks::Now() + base::Seconds(60)};
+          }
+          contents->SetUserData(
+              kMaterialLoginKey, std::make_unique<AccountLoginObserver>(
+                                     contents, GURL(url), id));
+        }
       } else {
         MaybeSelectShopHomepageLogin(navigation.get());
       }
@@ -1651,7 +1664,11 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     if (method == "shops.verify") {
-      Verify(id, std::move(callback), true);
+      auto& checks = login_checks_[id];
+      checks.push_back(std::move(callback));
+      if (checks.size() == 1) {
+        VerifySession(id, base::TimeTicks::Now() + base::Seconds(25));
+      }
       return;
     }
     Send(std::move(callback), Error("UNSUPPORTED_COMMAND"));
@@ -3014,6 +3031,7 @@ class ShopService final : public base::SupportsUserData::Data,
       } else if (agree) {
         task.agreement_dispatched = true;
       } else {
+        Submitted(task.container_id);
         task.login_dispatched = true;
         task.login_document = frame->GetWeakDocumentPtr();
       }
@@ -3338,10 +3356,14 @@ class ShopService final : public base::SupportsUserData::Data,
   // away from the seller login. Never act on a later sign-out in this tab.
   class SellerOpen final : public content::WebContentsObserver {
    public:
-    SellerOpen(content::WebContents* page, std::string id, std::string entry)
+    SellerOpen(content::WebContents* page,
+               std::string id,
+               std::string entry,
+               base::OnceClosure submitted)
         : content::WebContentsObserver(page),
           id_(std::move(id)),
-          entry_(std::move(entry)) {
+          entry_(std::move(entry)),
+          submitted_(std::move(submitted)) {
       Schedule();
     }
 
@@ -3499,6 +3521,9 @@ class ShopService final : public base::SupportsUserData::Data,
       if (!web_contents()) {
         return;
       }
+      if (state == "dispatched") {
+        std::move(submitted_).Run();
+      }
       status_ = state;
       if (state == "terms-clicked") {
         terms_clicked_ = true;
@@ -3524,6 +3549,7 @@ class ShopService final : public base::SupportsUserData::Data,
 
     const std::string id_;
     const std::string entry_;
+    base::OnceClosure submitted_;
     bool terms_clicked_ = false;
     const base::TimeTicks started_ = base::TimeTicks::Now();
     const base::TimeTicks deadline_ = started_ + base::Seconds(20);
@@ -3538,7 +3564,75 @@ class ShopService final : public base::SupportsUserData::Data,
     base::WeakPtrFactory<SellerOpen> weak_{this};
   };
 
+  // A dispatched click is not authentication. Keep the reservation even
+  // after the form observer detaches or the submitting tab navigates away.
+  void Submitted(const std::string& id) {
+    submissions_[id] = base::TimeTicks::Now();
+  }
+
+  bool PendingSubmission(const std::string& id) const {
+    auto it = submissions_.find(id);
+    return it != submissions_.end() &&
+           base::TimeTicks::Now() - it->second < base::Seconds(30);
+  }
+
+  // Join concurrent CLI preflights and post-login checks. The CLI's own
+  // post-submit check must be able to proceed before task.finish.
+  void VerifySession(const std::string& id, base::TimeTicks deadline) {
+    const auto now = base::TimeTicks::Now();
+    const auto* shop = Metadata().FindDict(id);
+    if (!shop || !SupportsVerification(*shop) || now >= deadline) {
+      Send(base::BindOnce(&ShopService::FinishSessionCheck, weak_.GetWeakPtr(),
+                          id, base::TimeTicks()),
+           Error(shop ? "SESSION_LOGIN_IN_PROGRESS" : "CONTAINER_NOT_FOUND"));
+      return;
+    }
+    auto it = seller_opens_.find(id);
+    const bool preparing =
+        (it != seller_opens_.end() && it->second->Active()) ||
+        std::ranges::any_of(tasks_, [&](const auto& item) {
+          const auto& task = item.second;
+          return task.session_login && task.container_id == id &&
+                 task.control == TaskControl::kAgent && !task.login_dispatched;
+        });
+    const auto started = PendingSubmission(id) ? submissions_.at(id)
+                                               : base::TimeTicks();
+    if (preparing || loaders_.contains(id) ||
+        (!started.is_null() && now - started < base::Seconds(5))) {
+      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+          FROM_HERE, base::BindOnce(&ShopService::VerifySession,
+                                    weak_.GetWeakPtr(), id, deadline),
+          base::Milliseconds(250));
+      return;
+    }
+    Verify(id, base::BindOnce(&ShopService::FinishSessionCheck,
+                              weak_.GetWeakPtr(), id, started), true);
+  }
+
+  void FinishSessionCheck(const std::string& id,
+                          base::TimeTicks started,
+                          std::string result) {
+    const auto* shop = Metadata().FindDict(id);
+    if (!started.is_null() && shop && submissions_.contains(id) &&
+        submissions_.at(id) == started &&
+        (Field(*shop, "state") == "signed-in" ||
+         Field(*shop, "state") == "ready")) {
+      submissions_.erase(id);
+    }
+    auto checks = std::move(login_checks_.at(id));
+    login_checks_.erase(id);
+    for (auto& check : checks) {
+      std::move(check).Run(result);
+    }
+  }
+
   bool LoginInProgress(const std::string& id) const {
+    auto home = homepage_logins_.find(id);
+    if (PendingSubmission(id) ||
+        (home != homepage_logins_.end() && home->second.first &&
+         base::TimeTicks::Now() < home->second.second)) {
+      return true;
+    }
     auto it = seller_opens_.find(id);
     return (it != seller_opens_.end() && it->second->Active()) ||
            std::ranges::any_of(tasks_, [&](const auto& item) {
@@ -5386,6 +5480,11 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string name;
     base::Time created;
   };
+  std::map<std::string, std::vector<Reply>> login_checks_;
+  std::map<std::string, base::TimeTicks> submissions_;
+  std::map<std::string,
+           std::pair<base::WeakPtr<content::WebContents>, base::TimeTicks>>
+      homepage_logins_;
   std::map<std::string, PendingCheck> loaders_;
   std::map<std::string, DeletePlan> delete_plans_;
   std::map<std::string, PageTask> tasks_;
