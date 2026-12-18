@@ -252,6 +252,13 @@
             <label><span data-text="credentialPassword"></span>
               <input id="create-credential-password" type="password" maxlength="1024" autocomplete="new-password">
             </label>
+            <label id="create-buyer-login-field" hidden>
+              <span data-text="sellerLogin"></span>
+              <select id="create-buyer-login">
+                <option value="off" data-text="sellerLoginOff"></option>
+                <option value="on" data-text="buyerLoginOn"></option>
+              </select>
+            </label>
             <label id="create-seller-login-field" hidden>
               <span data-text="sellerLogin"></span>
               <select id="create-seller-login">
@@ -437,6 +444,13 @@
           <label><span data-text="credentialPassword"></span>
             <input id="credential-password" type="password" autocomplete="new-password" maxlength="1024">
           </label>
+            <label id="edit-buyer-login-field" hidden>
+              <span data-text="sellerLogin"></span>
+              <select id="edit-buyer-login">
+                <option value="off" data-text="sellerLoginOff"></option>
+                <option value="on" data-text="buyerLoginOn"></option>
+              </select>
+            </label>
             <label id="edit-seller-login-field" hidden>
               <span data-text="sellerLogin"></span>
               <select id="edit-seller-login">

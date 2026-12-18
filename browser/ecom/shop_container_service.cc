@@ -1287,6 +1287,7 @@ class ShopService final : public base::SupportsUserData::Data,
       }
       if (request.FindString("platform") || request.Find("accountType") ||
           request.Find("homeUrl") || request.Find("sellerAutoLogin") ||
+          request.Find("buyerAutoLogin") ||
           request.Find("customPlatformName") ||
           request.Find("entryUrl") || request.Find("webRtcPolicy") ||
           request.Find("browserLanguage") || request.Find("browserTimezone")) {
@@ -1382,6 +1383,7 @@ class ShopService final : public base::SupportsUserData::Data,
       std::string url;
       const auto* metadata = Metadata().FindDict(id);
       const auto platform_id = Field(*metadata, "platform");
+      const bool background = request.FindBool("background").value_or(false);
       if (service == "buyer-login") {
         if (!UsesBuyerVerification(*metadata)) {
           Send(std::move(callback), Error("SERVICE_UNSUPPORTED"));
@@ -1410,6 +1412,12 @@ class ShopService final : public base::SupportsUserData::Data,
         url = page->entry_url;
       } else if (service.empty() || service == "home") {
         url = HomeUrl(*metadata);
+        if (!background && url == kBuyerHome &&
+            Field(*metadata, "state") != "signed-in" &&
+            CanOpenSellerLogin(profile_, id, kBuyerLogin) &&
+            !LoginInProgress(id)) {
+          url = kBuyerLogin;
+        }
         if (!SafeEntry(url)) {
           Send(std::move(callback), Error("INVALID_HOME_URL"));
           return;
@@ -1438,7 +1446,6 @@ class ShopService final : public base::SupportsUserData::Data,
         Send(std::move(callback), Error("SERVICE_UNSUPPORTED"));
         return;
       }
-      const bool background = request.FindBool("background").value_or(false);
       if (background && request.FindBool("reuse").value_or(false)) {
         bool reused = false;
         base::DictValue restoration;
@@ -1502,8 +1509,7 @@ class ShopService final : public base::SupportsUserData::Data,
           !request.Find("businessOperation") &&
           CanOpenSellerLogin(profile_, id, url) && !LoginInProgress(id)) {
         seller_opens_[id] = std::make_unique<SellerOpen>(
-            params.navigated_or_inserted_contents, id,
-            url == kPinduoduoAccountLoginUrl);
+            params.navigated_or_inserted_contents, id, url);
       } else if (platform_id == "custom" && IsMaterialLogin(GURL(url))) {
         VLOG(1) << "Homepage sign-in: observing account tab";
         static constexpr char kMaterialLoginKey[] = "ecom.materialLogin";
@@ -2922,7 +2928,7 @@ class ShopService final : public base::SupportsUserData::Data,
       }
     };
     ActOnLoginForm(task.page.get(), frame, seller, seller_document, focus,
-                   submit, agree, red, mode, terms, update, mark, finish);
+                   submit, agree, red, mode, terms, false, update, mark, finish);
   }
 
   // Hidden Agent tasks and visible account tabs share the same AX validation
@@ -2937,6 +2943,7 @@ class ShopService final : public base::SupportsUserData::Data,
                              bool red,
                              bool mode,
                              bool terms,
+                             bool buyer_home,
                              ui::AXTreeUpdate& update,
                              base::FunctionRef<void(base::TimeTicks)> mark,
                              base::FunctionRef<void(std::string)> finish) {
@@ -3058,6 +3065,15 @@ class ShopService final : public base::SupportsUserData::Data,
           continue;
         }
       }
+      if (buyer_home && node.role == ax::mojom::Role::kCheckBox) {
+        ++boxes;
+        if (node.GetRestriction() == ax::mojom::Restriction::kNone &&
+            name == "*已阅读并同意以下协议淘宝平台服务协议、隐私权政策、"
+                    "法律声明、支付宝及客户端服务协议") {
+          box_id = node.id;
+          checked = node.GetCheckedState();
+        }
+      }
       if (node.IsTextField()) {
         if (node.HasState(ax::mojom::State::kProtected)) {
           ++passwords;
@@ -3087,6 +3103,25 @@ class ShopService final : public base::SupportsUserData::Data,
     if (!mode && !agree && (accounts != 1 || passwords != 1 || buttons != 1)) {
       finish("form-unavailable");
       return;
+    }
+    // Never toggle a checked box. Re-read the form after a single click.
+    if (buyer_home && filled) {
+      if (boxes != 1 || (checked != ax::mojom::CheckedState::kTrue &&
+                         checked != ax::mojom::CheckedState::kFalse)) {
+        finish("terms-unavailable");
+        return;
+      }
+      if (checked == ax::mojom::CheckedState::kFalse) {
+        if (terms) {
+          finish("terms-unconfirmed");
+          return;
+        }
+        terms = true;
+      } else {
+        terms = false;
+      }
+    } else if (buyer_home) {
+      terms = false;
     }
     if (red && !mode && filled) {
       if (boxes != 1 || agreements != 1 || policies != 1 || consent_labels != 1 ||
@@ -3154,6 +3189,10 @@ class ShopService final : public base::SupportsUserData::Data,
                    (focus ? "account-clicked" : "dispatched"));
   }
 
+  static constexpr char kBuyerHome[] = "https://www.taobao.com/";
+  static constexpr char kBuyerLogin[] =
+      "https://login.taobao.com/havanaone/login/login.htm?bizName=taobao"
+      "&redirectURL=https%3A%2F%2Fwww.taobao.com%2F";
   static constexpr char kSellerHome[] = "https://myseller.taobao.com/";
 
   static bool CanOpenSellerLogin(Profile* profile,
@@ -3162,6 +3201,16 @@ class ShopService final : public base::SupportsUserData::Data,
     const auto* shop = profile->GetPrefs()
                            ->GetDict(containers::prefs::kShopContainers)
                            .FindDict(id);
+    if (home == kBuyerLogin) {
+      if (!shop || !UsesBuyerVerification(*shop) || HomeUrl(*shop) != kBuyerHome ||
+          !shop->FindBool("buyerAutoLogin").value_or(false)) {
+        return false;
+      }
+      const auto origin = Field(*shop, "credentialOrigin");
+      return (origin == "https://login.taobao.com" ||
+              origin == "https://www.taobao.com") &&
+             shop->FindString("encryptedCredentials");
+    }
     if (!shop || HomeUrl(*shop) != home ||
         !shop->FindBool("sellerAutoLogin").value_or(true)) {
       return false;
@@ -3180,8 +3229,10 @@ class ShopService final : public base::SupportsUserData::Data,
   // away from the seller login. Never act on a later sign-out in this tab.
   class SellerOpen final : public content::WebContentsObserver {
    public:
-    SellerOpen(content::WebContents* page, std::string id, bool pdd)
-        : content::WebContentsObserver(page), id_(std::move(id)), pdd_(pdd) {
+    SellerOpen(content::WebContents* page, std::string id, std::string entry)
+        : content::WebContentsObserver(page),
+          id_(std::move(id)),
+          entry_(std::move(entry)) {
       Schedule();
     }
 
@@ -3222,9 +3273,11 @@ class ShopService final : public base::SupportsUserData::Data,
       }
       const auto& url = navigation->GetURL();
       const auto origin = url::Origin::Create(url).Serialize();
-      const bool allowed = pdd_ ? url == GURL(kPinduoduoAccountLoginUrl)
-                                : origin == "https://loginmyseller.taobao.com" ||
-                                      origin == "https://myseller.taobao.com";
+      const bool allowed =
+          entry_ == kSellerHome
+              ? origin == "https://loginmyseller.taobao.com" ||
+                    origin == "https://myseller.taobao.com"
+              : url == GURL(entry_);
       if (navigation->IsErrorPage() || pinned_ ||
           (!url.IsAboutBlank() && !allowed)) {
         Stop("navigation-changed");
@@ -3242,16 +3295,15 @@ class ShopService final : public base::SupportsUserData::Data,
              containers::GetContainerIdForWebContents(page) == id_ &&
              CanOpenSellerLogin(
                  Profile::FromBrowserContext(page->GetBrowserContext()), id_,
-                 pdd_ ? kPinduoduoAccountLoginUrl : kSellerHome);
+                 entry_);
     }
 
     content::RenderFrameHost* LoginFrame() const {
       auto* main = web_contents()->GetPrimaryMainFrame();
       const auto& url = main->GetLastCommittedURL();
-      if (pdd_) {
-        return url == GURL(kPinduoduoAccountLoginUrl) &&
-                       main->GetLastCommittedOrigin().Serialize() ==
-                           "https://mms.pinduoduo.com"
+      if (entry_ != kSellerHome) {
+        return url == GURL(entry_) &&
+                       main->GetLastCommittedOrigin() == url::Origin::Create(url)
                    ? main
                    : nullptr;
       }
@@ -3305,8 +3357,9 @@ class ShopService final : public base::SupportsUserData::Data,
       page->RequestAXTreeSnapshot(
           base::BindOnce(&SellerOpen::Snapshot, weak_.GetWeakPtr()),
           ui::kAXModeWebContentsOnly, 1500, base::Seconds(2),
-          pdd_ ? content::WebContents::AXTreeSnapshotPolicy::kSameOriginDirectDescendants
-               : content::WebContents::AXTreeSnapshotPolicy::kAll);
+          entry_ == kSellerHome
+              ? content::WebContents::AXTreeSnapshotPolicy::kAll
+              : content::WebContents::AXTreeSnapshotPolicy::kSameOriginDirectDescendants);
     }
 
     void Snapshot(ui::AXTreeUpdate& update) {
@@ -3321,14 +3374,21 @@ class ShopService final : public base::SupportsUserData::Data,
       std::string state;
       const bool focus = !focused_ && probes_ >= 2;
       ++probes_;
-      ActOnLoginForm(page, page->GetPrimaryMainFrame(), !pdd_, document_,
-                     focus, !focus, false, false, false, false, update,
+      ActOnLoginForm(page, page->GetPrimaryMainFrame(), entry_ == kSellerHome,
+                     document_, focus, !focus, false, false, false,
+                     terms_clicked_, entry_ == kBuyerLogin, update,
                      [&](base::TimeTicks time) { click_time_ = time; },
                      [&](std::string result) { state = std::move(result); });
       if (!web_contents()) {
         return;
       }
       status_ = state;
+      if (state == "terms-clicked") {
+        terms_clicked_ = true;
+        focused_ = true;
+        Schedule();
+        return;
+      }
       if (state == "account-clicked") {
         focused_ = true;
       }
@@ -3346,7 +3406,8 @@ class ShopService final : public base::SupportsUserData::Data,
     }
 
     const std::string id_;
-    const bool pdd_;
+    const std::string entry_;
+    bool terms_clicked_ = false;
     const base::TimeTicks started_ = base::TimeTicks::Now();
     const base::TimeTicks deadline_ = started_ + base::Seconds(20);
     std::string status_ = "opening";
@@ -3974,6 +4035,13 @@ class ShopService final : public base::SupportsUserData::Data,
         updated.Set(key, value->Clone());
       }
     }
+    if (UsesBuyerVerification(updated) && HomeUrl(updated) == kBuyerHome) {
+      if (auto enabled = request.FindBool("buyerAutoLogin")) {
+        updated.Set("buyerAutoLogin", *enabled);
+      }
+    } else {
+      updated.Remove("buyerAutoLogin");
+    }
     if (auto enabled = request.FindBool("sellerAutoLogin");
         enabled && (Field(updated, "platform") == "pinduoduo" ||
                     (Field(updated, "platform") == "taobao" &&
@@ -4032,6 +4100,9 @@ class ShopService final : public base::SupportsUserData::Data,
                    .spec());
     }
     item.Set("homeUrl", HomeUrl(request));
+    if (UsesBuyerVerification(request) && HomeUrl(request) == kBuyerHome) {
+      item.Set("buyerAutoLogin", request.FindBool("buyerAutoLogin").value_or(false));
+    }
     if (Field(request, "platform") == "pinduoduo" ||
         (Field(request, "platform") == "taobao" && !UsesBuyerVerification(request))) {
       item.Set("sellerAutoLogin", request.FindBool("sellerAutoLogin").value_or(true));

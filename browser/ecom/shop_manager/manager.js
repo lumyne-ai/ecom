@@ -55,6 +55,7 @@ const zh = {
   credentialWdtUsername: '账号名／手机号',
   credentialPassword: '登录密码',
   sellerLogin: '打开时自动登录',
+  buyerLoginOn: '开启 · 自动勾选同意淘宝登录协议并登录',
   sellerLoginOn: '开启 · 预填账号密码后自动点击登录',
   sellerLoginOff: '关闭 · 手动点击登录',
   credentialSave: '加密保存凭证',
@@ -178,6 +179,7 @@ const en = {
   credentialWdtUsername: 'Account name / mobile number',
   credentialPassword: 'Password',
   sellerLogin: 'Sign in on open',
+  buyerLoginOn: 'On · Accept the Taobao agreements and sign in',
   sellerLoginOn: 'On · Submit the autofilled sign-in form',
   sellerLoginOff: 'Off · Sign in manually',
   credentialSave: 'Save encrypted credentials',
@@ -519,6 +521,8 @@ function materialHint(site) {
 function syncSellerLogin(edit) {
   const platform = edit ? $('edit-platform').value : $('platform').selectedOptions[0]?.dataset.platform
   const home = $(edit ? 'edit-home-url' : 'home-url').value
+  $(edit ? 'edit-buyer-login-field' : 'create-buyer-login-field').hidden =
+    platform !== 'taobao' || home !== 'https://www.taobao.com/'
   $(edit ? 'edit-seller-login-field' : 'create-seller-login-field').hidden =
     !(platform === 'taobao' && home === 'https://myseller.taobao.com/') &&
     !(platform === 'pinduoduo' && home === 'https://mms.pinduoduo.com/login/?tab=1')
@@ -1168,6 +1172,7 @@ async function runAction(action, row) {
   if (action === 'edit') {
     editId = row.id
     $('edit-name').value = row.name
+    $('edit-buyer-login').value = row.buyerAutoLogin === true ? 'on' : 'off'
     $('edit-seller-login').value = row.sellerAutoLogin === false ? 'off' : 'on'
     $('edit-language').value = row.browserLanguage || 'inherit'
     $('edit-timezone').value = row.browserTimezone || 'inherit'
@@ -1306,6 +1311,7 @@ $('refresh').addEventListener('click', async () => {
 $('add').addEventListener('click', () => {
   if (busy) return
   $('create-error').textContent = ''
+  $('create-buyer-login').value = 'off'
   $('create-seller-login').value = 'on'
   $('create-appearance-settings').open = true
   $('create-dialog').showModal()
@@ -1360,6 +1366,8 @@ $('create-form').addEventListener('submit', async (event) => {
     }
     const result = await command({
       method: 'shops.create',
+      ...($('create-buyer-login-field').hidden ? {} :
+        {buyerAutoLogin: $('create-buyer-login').value === 'on'}),
       ...($('create-seller-login-field').hidden ? {} :
         {sellerAutoLogin: $('create-seller-login').value === 'on'}),
       webRtcPolicy: $('create-webrtc-policy').value,
@@ -1503,6 +1511,8 @@ $('edit-form').addEventListener('submit', async (event) => {
     request.browserTimezone = $('edit-timezone').value
     request.webRtcPolicy = $('edit-webrtc-policy').value
     request.homeUrl = normalizeHomeUrl($('edit-home-url').value)
+    if (!$('edit-buyer-login-field').hidden)
+      request.buyerAutoLogin = $('edit-buyer-login').value === 'on'
     if (!$('edit-seller-login-field').hidden)
       request.sellerAutoLogin = $('edit-seller-login').value === 'on'
     request.accountType = taobaoAccountType(request.platform, request.homeUrl)
