@@ -35,14 +35,26 @@ function swapStyle(name, version) {
   link.after(next)
 }
 
+// Chromium WebUI serves chrome:// resources through its URL loader.
+// Fetch does not support this scheme. Use an asynchronous same-origin XHR.
+function readVersions() {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('GET', 'dev-live.json')
+    request.responseType = 'json'
+    request.timeout = 5000
+    request.onload = () => resolve(request.status === 200 ? request.response : null)
+    request.onerror = request.ontimeout = reject
+    request.send()
+  })
+}
+
 async function check() {
   if (checking || document.hidden) return
   checking = true
   try {
-    const response = await fetch('dev-live.json', { cache: 'no-store' })
-    if (!response.ok) return
-    const current = await response.json()
-    if (!files.every(file => current[file])) return
+    const current = await readVersions()
+    if (!current || !files.every(file => current[file])) return
     if (previous) {
       for (const file of files) {
         if (current[file] === previous[file]) continue
