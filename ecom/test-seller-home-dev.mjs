@@ -17,6 +17,8 @@ const pem = execFileSync('openssl', [
 ]);
 const pin = createHash('sha256').update(createPublicKey(pem)
     .export({type:'spki',format:'der'})).digest('base64');
+const buyerHost = 'login.taobao.com';
+const buyerPath = '/havanaone/login/login.htm?bizName=taobao&redirectURL=https%3A%2F%2Fwww.taobao.com%2F';
 const pddHost = 'mms.pinduoduo.com';
 const pddPath = '/login/?tab=1';
 let mode;
@@ -27,10 +29,15 @@ const server = createServer({cert:pem,key:pem}, (req, res) => {
     clicks.push(host);
     return res.writeHead(204).end();
   }
+  if (host === buyerHost && req.url === '/terms') {
+    clicks.push('terms');
+    return res.writeHead(204).end();
+  }
+  const buyer = host === buyerHost && req.url === buyerPath;
   const pdd = host === pddHost;
   if (pdd && req.url === pddPath && mode === 'redirect')
     return res.writeHead(302, {Location:'/other'}).end();
-  if (pdd ? ![pddPath, '/other'].includes(req.url) : req.url !== '/')
+  if (pdd ? ![pddPath, '/other'].includes(req.url) : !buyer && req.url !== '/')
     return res.writeHead(404).end();
   if (host === 'myseller.taobao.com')
     return res.writeHead(302, {Location:'https://loginmyseller.taobao.com/'}).end();
@@ -38,6 +45,15 @@ const server = createServer({cert:pem,key:pem}, (req, res) => {
   const button = `<button onclick="fetch('/hit')">登录</button>`;
   if (host === 'loginmyseller.taobao.com')
     return res.end(button + '<iframe style="display:block;border:none;margin:60px;width:550px;height:420px" src="https://havanalogin.taobao.com/"></iframe>');
+  if (buyer) {
+    const terms = mode === 'changed' ? '其他协议' :
+        '* 已阅读并同意以下协议淘宝平台服务协议、隐私权政策、法律声明、支付宝及客户端服务协议';
+    return res.end(`<main>${mode === 'verification' ? '安全验证' : ''}
+      <input value="offline"><input type="password" value="dummy">
+      <label><input type="checkbox" ${mode === 'checked' ? 'checked' : ''}
+        onclick="fetch('/terms');${mode === 'blocked' ? 'return false' : ''}">${terms}</label>
+      ${button}</main>`);
+  }
   if (!pdd && host !== 'havanalogin.taobao.com') return res.end();
   const empty = mode === 'focus';
   res.end(`<main>${mode === 'verification' ? '安全验证' : ''}
@@ -61,18 +77,24 @@ try {
   const page = await context.newPage();
   await page.goto('ecom://shops/');
   const cases = ['enabled','focus','disabled','verification','manual'];
-  for (const platform of ['pinduoduo', 'qianniu']) {
+  for (const platform of ['taobao', 'pinduoduo', 'qianniu']) {
     const pdd = platform === 'pinduoduo';
-    for (mode of pdd ? [...cases, 'redirect', 'unsaved', 'takeover'] : cases) {
+    const buyer = platform === 'taobao';
+    const field = buyer ? 'buyer-login' : 'seller-login';
+    const scenarios = buyer
+        ? ['enabled', 'checked', 'blocked', 'changed', 'disabled', 'verification', 'manual']
+        : pdd ? [...cases, 'redirect', 'unsaved', 'takeover'] : cases;
+    for (mode of scenarios) {
       clicks.length = 0;
       const option = mode === 'disabled' ? 'off' : 'on';
       await page.bringToFront();
       await page.click('#add');
       await page.selectOption('#platform', 'taobao', {force:true});
       assert.equal(await page.isVisible('#create-seller-login'), false);
+      assert.equal(await page.inputValue('#create-buyer-login'), 'off');
       await page.selectOption('#platform', platform, {force:true});
-      assert.equal(await page.isVisible('#create-seller-login'), true);
-      await page.selectOption('#create-seller-login', option);
+      assert.equal(await page.isVisible('#create-' + field), true);
+      await page.selectOption('#create-' + field, option);
       const name = platform + '-' + mode;
       await page.fill('#shop-name', name);
       if (mode !== 'unsaved') {
@@ -83,7 +105,9 @@ try {
       await page.evaluate(() => document.querySelector('#create-form').requestSubmit());
       const seller = await opened;
       if (mode === 'manual') await page.bringToFront();
-      await seller.waitForURL(pdd
+      await seller.waitForURL(buyer
+          ? option === 'off' ? 'https://www.taobao.com/' : 'https://' + buyerHost + buyerPath
+          : pdd
           ? 'https://' + pddHost + (mode === 'redirect' ? '/other' : pddPath)
           : 'https://loginmyseller.taobao.com/');
       if (mode === 'takeover') await seller.keyboard.press('Tab');
@@ -96,19 +120,22 @@ try {
         return (await call({method:'shops.login-status', containerId:id})).lastHomeLogin;
       }, name);
       const expected = {
+        checked: 'dispatched', blocked: 'terms-unconfirmed', changed: 'terms-unavailable',
         enabled: 'dispatched', focus: 'dispatched', verification: 'verification-required',
         manual: 'hidden', redirect: 'navigation-changed', takeover: 'user-interaction',
       }[mode];
       assert.equal(lastHomeLogin, expected, name);
-      const target = pdd ? pddHost : 'havanalogin.taobao.com';
-      assert.deepEqual(clicks, expected === 'dispatched' ? [target] : [], name);
+      const target = buyer ? buyerHost : pdd ? pddHost : 'havanalogin.taobao.com';
+      const events = buyer && ['enabled', 'blocked'].includes(mode) ? ['terms'] : [];
+      if (expected === 'dispatched') events.push(target);
+      assert.deepEqual(clicks, events, name);
       await seller.close();
       await page.bringToFront();
       const row = page.locator('tbody tr').filter({hasText:name});
       await row.locator('.more-actions').click();
       await row.getByRole('button', {name: /^(管理|Manage)$/}).click();
-      await page.waitForSelector('#edit-seller-login');
-      assert.equal(await page.inputValue('#edit-seller-login'), option);
+      await page.waitForSelector('#edit-' + field);
+      assert.equal(await page.inputValue('#edit-' + field), option);
       await page.evaluate(() => document.querySelector('#edit-dialog').close());
       console.log(name, 'passed');
     }
