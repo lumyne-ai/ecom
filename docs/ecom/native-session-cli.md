@@ -81,7 +81,7 @@ node ecom/cli.mjs capabilities
 - `shops platforms` 返回平台入口、服务及自动核验能力。平台 ID 为 `taobao`、`douyin`、`pinduoduo`、`jd`、`xiaohongshu`、`wangdiantong`、`custom`。
 - `shops create --platform <ID> --name '<名称>' [--icon <0..10>] [--color '#RRGGBB']` 建立独立会话。自定义平台另需 `--custom-platform-name '<名称>' --entry-url '<HTTPS网址>'`。`shops configure` 为既有未设置平台的容器补充这些信息。已配置平台不能静默更换。
 - `shops open --container '<ID>' --service home` 打开该平台入口；淘宝另支持 `sycm|qianniu|alimama`。页面继续使用目标原生容器。
-- 旺店通归入「ERP账号」，默认首页为 `https://login.huice.com/`。在账号管理录入卖家账号、账号名和密码，通过网页完成登录。
+- 旺店通归入「ERP账号」，默认首页为 `https://login.huice.com/`。在账号管理录入卖家账号、账号名和密码。默认只预填。用户可按账号开启「打开时自动登录」，授权勾选慧策《隐私政策》和《服务协议》并提交一次。账号管理页「打开」、右键「＋」选择容器及前台 `shops open --service home` 共用此流程。切换标签、手动接管、验证提示或协议文案变化时停止。额外弹窗和产品线选择由用户处理。此开关通过管理页设置，CLI 沿用现有打开命令。旺店通尚无独立的后台登录核验，提交动作不代表 ERP 登录成功。
 - `shops update --container '<ID>' [--name '<名称>'] [--icon <0..10>] [--color '#RRGGBB']` 保留 ID、会话及绑定。不同平台的同名店铺可并存，CLI 名称不唯一时使用 ID。
 - `shops delete-preview --container '<ID>'` 返回目标、打开标签数和五分钟有效的 confirmationId；`shops delete --container '<ID>' --confirmation-id '<本次预览ID>'` 在目标无打开标签且无正在进行的核验时删除。确认参数是针对本次目标的明确删除授权，缺失或失效时拒绝。原生存储清理遵循已有容器引用与垃圾回收规则。
 - `shops refresh` 安排后台检查；`shops list` 返回当前状态、checking、最近检查时间、认证服务和 Cookie 期限参考。生意参谋接口码 `5810` 是该服务需要登录的证据；Cookie 未到期不替代服务响应。仅注册的淘宝检查器会发起自动请求，其他平台标明尚无适配器。
