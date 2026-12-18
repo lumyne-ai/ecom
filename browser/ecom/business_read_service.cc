@@ -222,10 +222,20 @@ std::optional<base::DictValue> ManagedDataRoute(
   for (auto [key, definition] : *fields) {
     const auto* field = definition.GetIfDict();
     const auto location = field ? Field(*field, "in") : "";
-    if (!field || (location != "query" && location != "body") ||
-        (location == "body" && method == "GET") ||
+    // A distinct location makes older readers reject nested requests.
+    const bool nested = location == "body-object";
+    if (!field || (location != "query" && location != "body" && !nested) ||
+        (location != "query" && method == "GET") ||
         fixed_query->contains(key) || fixed_body->contains(key)) {
       return std::nullopt;
+    }
+    auto* target = location == "query" ? &query : &body;
+    if (nested) {
+      const auto parent = Field(*field, "parent");
+      target = body.FindDict(parent);
+      if (parent.empty() || !target || target->contains(key)) {
+        return std::nullopt;
+      }
     }
     const auto* value = params.Find(key);
     if (!value) {
@@ -235,7 +245,7 @@ std::optional<base::DictValue> ManagedDataRoute(
       if (!ValidDataRouteValue(*value, *field)) {
         return std::nullopt;
       }
-      (location == "query" ? query : body).Set(key, value->Clone());
+      target->Set(key, value->Clone());
     } else if (field->FindBool("required").value_or(true)) {
       return std::nullopt;
     }
