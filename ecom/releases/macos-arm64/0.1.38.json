@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.38",
+  "packageName": "@lumyne/ecom-macos-arm64",
+  "channel": "latest",
+  "platform": "darwin",
+  "arch": "arm64",
+  "bundleId": "app.ecom.browser",
+  "appName": "Ecom.app",
+  "updateProtocol": 1,
+  "signing": "developer-id",
+  "notarized": true,
+  "updatePublicKey": "ahd1tamE/aHprv7mYpYLjW2p/4AKHKqb3mwjD2GL4FI=",
+  "sourceRevision": "b65e0587df3e94374070f50a8ab62486400cab92",
+  "archive": "Ecom.tar.xz",
+  "archiveSha256": "fb7247bbdd7b0c88c64fdd8ec4bf6834cc006d23ae8fc68809f198a41aab4262",
+  "archiveBytes": 132975084,
+  "releaseSignature": "RzO9Cwh8NqNodgDgCMKKpB3eeOq10teRfNRNtlkrlu1Pm/g72Pmm/W0aMRNeRbgMGu3BuTHaAFBitjfx38HgCQ==",
+  "dmg": "Ecom-0.1.38-macos-arm64.dmg",
+  "dmgSha256": "a448484090617db9ee0a11cfc39cfc42f94cf687066b4a21dd153a482c06f465",
+  "dmgNotary": {
+    "id": "5c5abd77-5b48-42da-94d0-b3f5d036888f",
+    "sha256": "719ef4816835b797687433e70d876a8f109103edaac68c11d28203de73e2707d",
+    "status": "Accepted"
+  },
+  "dmgInstallVerified": true,
+  "appNotary": {
+    "id": "20202094-95a4-45a3-a4b9-9e54c9cbcd6e",
+    "sha256": "2baf5dd77ab6b2cee13ae9834a710de998ec68fa01a6f70a18d95b2fb385320b",
+    "status": "Accepted"
+  },
+  "npmInstallVerified": true,
+  "tarball": "lumyne-ecom-macos-arm64-0.1.38.tgz",
+  "tarballSha256": "f0758609a0e362b62c53863e80028f5ac0272d37abcfa3ba42d81a0d4cf1b8fe",
+  "buildEnvironment": {
+    "node": "v24.22.2",
+    "xcode": "Xcode 26.5",
+    "sdk": "26.5",
+    "argsSha256": "ce4d1d096da68075b214324a728bd98bbcb337fc377fb012a20f196e6d5a2401"
+  },
+  "updaterSelfTest": true,
+  "codesignVerified": true,
+  "nativeSmokeTest": false,
+  "localUpdateRecoveryVerified": true,
+  "updateRoundTripVerified": false,
+  "published": false,
+  "tarballBytes": 133000180,
+  "integrity": "sha512-ZNK4RGpPbYKMKEJcIp5i6OPrkBRrbcgT1haLh94vcZ1xTqqLd5SXGtEeOoMSyzQ+gdXYTSIneg81SEPUN9nVbg==",
+  "dmgBytes": 202017342,
+  "legacyMigrationVerified": true,
+  "devValidation": {
+    "verified": true,
+    "sourceRevision": "b65e0587df3e94374070f50a8ab62486400cab92",
+    "evidencePath": "docs/ecom/release-evidence/dev-0.1.38.md"
+  },
+  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.38.md"
+}
