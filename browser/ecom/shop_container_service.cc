@@ -1117,7 +1117,28 @@ class ShopService final : public base::SupportsUserData::Data,
     download_items_.RemoveObservation(item);
   }
 
-  void Run(const base::DictValue& request, Reply callback) {
+  bool OpenStorefront(BrowserWindowInterface* browser, const std::string& id) {
+    if (!CanOpenSellerLogin(profile_, id, kAlibaba1688Login)) {
+      return false;
+    }
+    Run(base::DictValue()
+            .Set("method", "shops.open")
+            .Set("containerId", id)
+            .Set("service", "home"),
+        base::BindOnce([](std::string) {}), browser->GetWeakPtr());
+    return true;
+  }
+
+  using TargetWindow = std::optional<base::WeakPtr<BrowserWindowInterface>>;
+
+  void Run(const base::DictValue& request,
+           Reply callback,
+           TargetWindow target_window = std::nullopt,
+           bool storefront_checked = false) {
+    if (target_window && !*target_window) {
+      Send(std::move(callback), Error("WINDOW_NOT_FOUND"));
+      return;
+    }
     const auto method = Field(request, "method");
     if (profile_ && !profile_->IsOffTheRecord() && method == "shops.manage") {
       OpenShopManager(profile_);
@@ -1419,10 +1440,27 @@ class ShopService final : public base::SupportsUserData::Data,
             !LoginInProgress(id)) {
           url = kBuyerLogin;
         } else if (!background && url == kAlibaba1688Storefront &&
-                   Field(*metadata, "state") != "signed-in" &&
                    CanOpenSellerLogin(profile_, id, kAlibaba1688Login) &&
                    !LoginInProgress(id)) {
-          url = kAlibaba1688Login;
+          // A previously authenticated session can expire between opens.
+          // Reuse an in-flight check and revalidate the container on return.
+          if (!storefront_checked && Field(*metadata, "state") == "signed-in") {
+            auto resume = base::BindOnce(&ShopService::Run, weak_.GetWeakPtr(),
+                                         request.Clone(), std::move(callback),
+                                         target_window, true);
+            auto pending = loaders_.find(id);
+            if (pending != loaders_.end()) {
+              auto& reply = pending->second.callback;
+              reply = std::move(reply).Then(std::move(resume));
+            } else {
+              Verify(id, base::BindOnce([](std::string) {}).Then(std::move(resume)),
+                     true);
+            }
+            return;
+          }
+          if (Field(*metadata, "state") != "signed-in") {
+            url = kAlibaba1688Login;
+          }
         }
         if (!SafeEntry(url)) {
           Send(std::move(callback), Error("INVALID_HOME_URL"));
@@ -1497,7 +1535,11 @@ class ShopService final : public base::SupportsUserData::Data,
         Send(std::move(callback), Error("URL_CONTAINER_CONFLICT"));
         return;
       }
-      NavigateParams params(profile_, GURL(url), ui::PAGE_TRANSITION_FROM_API);
+      auto params = target_window
+                        ? NavigateParams(target_window->get(), GURL(url),
+                                         ui::PAGE_TRANSITION_TYPED)
+                        : NavigateParams(profile_, GURL(url),
+                                         ui::PAGE_TRANSITION_FROM_API);
       params.disposition = background
                                ? WindowOpenDisposition::NEW_BACKGROUND_TAB
                                : WindowOpenDisposition::NEW_FOREGROUND_TAB;
@@ -5646,6 +5688,15 @@ ShopService* GetShopService(Profile* profile) {
   return service;
 }
 }  // namespace
+
+bool MaybeOpenStorefrontInContainer(BrowserWindowInterface* browser,
+                                    const std::string& container_id) {
+  auto* profile = browser->GetProfile();
+  if (GetShopHomepage(profile, container_id) != GURL(kAlibaba1688Storefront)) {
+    return false;
+  }
+  return GetShopService(profile)->OpenStorefront(browser, container_id);
+}
 
 void RunShopCommand(Profile* profile, std::string request, Reply callback) {
   if (request.size() > 32768) {

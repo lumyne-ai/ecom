@@ -1184,6 +1184,13 @@ void OpenUrlInContainer(BrowserWindowInterface* bwi,
 
   CHECK(container);
 
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  if (!is_link && NewTabUI::IsNewTab(url) &&
+      ecom::MaybeOpenStorefrontInContainer(bwi, container->id)) {
+    return;
+  }
+#endif
+
   NavigateParams params(
       bwi, url, is_link ? ui::PAGE_TRANSITION_LINK : ui::PAGE_TRANSITION_TYPED);
   params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
