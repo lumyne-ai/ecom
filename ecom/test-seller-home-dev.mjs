@@ -19,6 +19,13 @@ const pin = createHash('sha256').update(createPublicKey(pem)
     .export({type:'spki',format:'der'})).digest('base64');
 const buyerHost = 'login.taobao.com';
 const buyerPath = '/havanaone/login/login.htm?bizName=taobao&redirectURL=https%3A%2F%2Fwww.taobao.com%2F';
+function wholesaleLanding(mode) {
+  const url = new URL('https://login.taobao.com/');
+  url.searchParams.set('from', mode === 'wrong-source' ? 'other' : '1688web');
+  url.searchParams.set('redirect_url', mode === 'wrong-return'
+      ? 'https://example.org/member/jump.htm' : 'https://login.1688.com/member/jump.htm');
+  return url;
+}
 const pddHost = 'mms.pinduoduo.com';
 const pddPath = '/login/?tab=1';
 let mode;
@@ -33,11 +40,14 @@ const server = createServer({cert:pem,key:pem}, (req, res) => {
     clicks.push('terms');
     return res.writeHead(204).end();
   }
+  if (host === 'login.1688.com' && req.url === '/member/signin.htm')
+    return res.writeHead(302, {Location:wholesaleLanding(mode).href}).end();
+  const wholesale = host === buyerHost && req.url === '/' + wholesaleLanding(mode).search;
   const buyer = host === buyerHost && req.url === buyerPath;
   const pdd = host === pddHost;
   if (pdd && req.url === pddPath && mode === 'redirect')
     return res.writeHead(302, {Location:'/other'}).end();
-  if (pdd ? ![pddPath, '/other'].includes(req.url) : !buyer && req.url !== '/')
+  if (pdd ? ![pddPath, '/other'].includes(req.url) : !buyer && !wholesale && req.url !== '/')
     return res.writeHead(404).end();
   if (host === 'myseller.taobao.com')
     return res.writeHead(302, {Location:'https://loginmyseller.taobao.com/'}).end();
@@ -54,7 +64,10 @@ const server = createServer({cert:pem,key:pem}, (req, res) => {
         onclick="fetch('/terms');${mode === 'blocked' ? 'return false' : ''}">${terms}</label>
       ${button}</main>`);
   }
-  if (!pdd && host !== 'havanalogin.taobao.com') return res.end();
+  if (wholesale && mode === 'terms')
+    return res.end('<input value="offline"><input type="password" value="dummy">' +
+        '<label><input type="checkbox">阅读并同意协议</label>' + button);
+  if (!wholesale && !pdd && host !== 'havanalogin.taobao.com') return res.end();
   const empty = mode === 'focus';
   res.end(`<main>${mode === 'verification' ? '安全验证' : ''}
     <input value="${empty ? '' : 'offline'}" onclick="this.value='offline';this.nextElementSibling.value='dummy'">
@@ -77,11 +90,14 @@ try {
   const page = await context.newPage();
   await page.goto('ecom://shops/');
   const cases = ['enabled','focus','disabled','verification','manual'];
-  for (const platform of ['taobao', 'pinduoduo', 'qianniu']) {
+  for (const platform of ['1688-home', 'taobao', 'pinduoduo', 'qianniu']) {
     const pdd = platform === 'pinduoduo';
     const buyer = platform === 'taobao';
-    const field = buyer ? 'buyer-login' : 'seller-login';
-    const scenarios = buyer
+    const wholesale = platform === '1688-home';
+    const field = wholesale ? 'storefront-login' : buyer ? 'buyer-login' : 'seller-login';
+    const scenarios = wholesale
+        ? [...cases, 'unsaved', 'wrong-source', 'wrong-return', 'terms']
+        : buyer
         ? ['enabled', 'checked', 'blocked', 'changed', 'disabled', 'verification', 'manual']
         : pdd ? [...cases, 'redirect', 'unsaved', 'takeover'] : cases;
     for (mode of scenarios) {
@@ -92,6 +108,11 @@ try {
       await page.selectOption('#platform', 'taobao', {force:true});
       assert.equal(await page.isVisible('#create-seller-login'), false);
       assert.equal(await page.inputValue('#create-buyer-login'), 'off');
+      if (wholesale) {
+        await page.selectOption('#platform', '1688-seller', {force:true});
+        assert.equal(await page.isVisible('#create-storefront-login'), false);
+        assert.equal(await page.inputValue('#create-storefront-login'), 'off');
+      }
       await page.selectOption('#platform', platform, {force:true});
       assert.equal(await page.isVisible('#create-' + field), true);
       await page.selectOption('#create-' + field, option);
@@ -105,7 +126,9 @@ try {
       await page.evaluate(() => document.querySelector('#create-form').requestSubmit());
       const seller = await opened;
       if (mode === 'manual') await page.bringToFront();
-      await seller.waitForURL(buyer
+      await seller.waitForURL(wholesale
+          ? ['disabled', 'unsaved'].includes(mode) ? 'https://www.1688.com/' : wholesaleLanding(mode).href
+          : buyer
           ? option === 'off' ? 'https://www.taobao.com/' : 'https://' + buyerHost + buyerPath
           : pdd
           ? 'https://' + pddHost + (mode === 'redirect' ? '/other' : pddPath)
@@ -120,12 +143,14 @@ try {
         return (await call({method:'shops.login-status', containerId:id})).lastHomeLogin;
       }, name);
       const expected = {
+        'wrong-source': 'navigation-changed', 'wrong-return': 'navigation-changed',
+        terms: 'terms-unavailable',
         checked: 'dispatched', blocked: 'terms-unconfirmed', changed: 'terms-unavailable',
         enabled: 'dispatched', focus: 'dispatched', verification: 'verification-required',
         manual: 'hidden', redirect: 'navigation-changed', takeover: 'user-interaction',
       }[mode];
       assert.equal(lastHomeLogin, expected, name);
-      const target = buyer ? buyerHost : pdd ? pddHost : 'havanalogin.taobao.com';
+      const target = buyer || wholesale ? buyerHost : pdd ? pddHost : 'havanalogin.taobao.com';
       const events = buyer && ['enabled', 'blocked'].includes(mode) ? ['terms'] : [];
       if (expected === 'dispatched') events.push(target);
       assert.deepEqual(clicks, events, name);
