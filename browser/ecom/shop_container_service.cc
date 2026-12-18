@@ -151,6 +151,7 @@ constexpr char kXiaohongshuFrontOrigin[] = "https://www.xiaohongshu.com/";
 constexpr char kXiaohongshuMerchantLoginApi[] =
     "https://ark.xiaohongshu.com/api/edith/seller/info/v2";
 constexpr char kAlibaba1688Storefront[] = "https://www.1688.com/";
+constexpr char kAlibaba1688Login[] = "https://login.1688.com/member/signin.htm";
 constexpr char kAlibaba1688AccountApi[] =
     "https://gobuy.1688.com/pc/base/account?callback=ecomLoginCheck";
 enum class AccountLoginPlatform { kPinduoduo, kXiaohongshu, kAlibaba1688 };
@@ -1287,7 +1288,7 @@ class ShopService final : public base::SupportsUserData::Data,
       }
       if (request.FindString("platform") || request.Find("accountType") ||
           request.Find("homeUrl") || request.Find("sellerAutoLogin") ||
-          request.Find("buyerAutoLogin") ||
+          request.Find("buyerAutoLogin") || request.Find("storefrontAutoLogin") ||
           request.Find("customPlatformName") ||
           request.Find("entryUrl") || request.Find("webRtcPolicy") ||
           request.Find("browserLanguage") || request.Find("browserTimezone")) {
@@ -1417,6 +1418,11 @@ class ShopService final : public base::SupportsUserData::Data,
             CanOpenSellerLogin(profile_, id, kBuyerLogin) &&
             !LoginInProgress(id)) {
           url = kBuyerLogin;
+        } else if (!background && url == kAlibaba1688Storefront &&
+                   Field(*metadata, "state") != "signed-in" &&
+                   CanOpenSellerLogin(profile_, id, kAlibaba1688Login) &&
+                   !LoginInProgress(id)) {
+          url = kAlibaba1688Login;
         }
         if (!SafeEntry(url)) {
           Send(std::move(callback), Error("INVALID_HOME_URL"));
@@ -2766,7 +2772,7 @@ class ShopService final : public base::SupportsUserData::Data,
         GetXiaohongshuSurface(*shop) == XiaohongshuSurface::kMerchant &&
         initial == GURL(kXiaohongshuMerchantOrigin);
     const bool wholesale = native && shop && UsesAlibaba1688Verification(*shop) &&
-        initial == GURL("https://login.1688.com/member/signin.htm");
+        initial == GURL(kAlibaba1688Login);
     const bool pdd = native && shop && Field(*shop, "platform") == "pinduoduo" &&
                      initial == GURL(kPinduoduoAccountLoginUrl);
     const bool dev = base::CommandLine::ForCurrentProcess()->GetProgram()
@@ -2928,7 +2934,7 @@ class ShopService final : public base::SupportsUserData::Data,
       }
     };
     ActOnLoginForm(task.page.get(), frame, seller, seller_document, focus,
-                   submit, agree, red, mode, terms, false, update, mark, finish);
+                   submit, agree, red, mode, terms, {}, update, mark, finish);
   }
 
   // Hidden Agent tasks and visible account tabs share the same AX validation
@@ -2943,11 +2949,12 @@ class ShopService final : public base::SupportsUserData::Data,
                              bool red,
                              bool mode,
                              bool terms,
-                             bool buyer_home,
+                             std::string_view foreground_entry,
                              ui::AXTreeUpdate& update,
                              base::FunctionRef<void(base::TimeTicks)> mark,
                              base::FunctionRef<void(std::string)> finish) {
     ui::AXTree tree;
+    const bool buyer_home = foreground_entry == kBuyerLogin;
     ui::AXNode* login_root = nullptr;
     if (seller) {
       auto* child = seller_document.AsRenderFrameHostIfValid();
@@ -3064,6 +3071,12 @@ class ShopService final : public base::SupportsUserData::Data,
         if (name == "请选择选项") {
           continue;
         }
+      }
+      if (foreground_entry == kAlibaba1688Login &&
+          (node.role == ax::mojom::Role::kCheckBox ||
+           name.find("阅读并同意") != std::string::npos)) {
+        finish("terms-unavailable");
+        return;
       }
       if (buyer_home && node.role == ax::mojom::Role::kCheckBox) {
         ++boxes;
@@ -3201,6 +3214,17 @@ class ShopService final : public base::SupportsUserData::Data,
     const auto* shop = profile->GetPrefs()
                            ->GetDict(containers::prefs::kShopContainers)
                            .FindDict(id);
+    if (home == kAlibaba1688Login) {
+      if (!shop || !UsesAlibaba1688Verification(*shop) ||
+          HomeUrl(*shop) != kAlibaba1688Storefront ||
+          !shop->FindBool("storefrontAutoLogin").value_or(false)) {
+        return false;
+      }
+      const auto origin = Field(*shop, "credentialOrigin");
+      return (origin == "https://login.taobao.com" ||
+              origin == "https://www.1688.com") &&
+             shop->FindString("encryptedCredentials");
+    }
     if (home == kBuyerLogin) {
       if (!shop || !UsesBuyerVerification(*shop) || HomeUrl(*shop) != kBuyerHome ||
           !shop->FindBool("buyerAutoLogin").value_or(false)) {
@@ -3277,7 +3301,8 @@ class ShopService final : public base::SupportsUserData::Data,
           entry_ == kSellerHome
               ? origin == "https://loginmyseller.taobao.com" ||
                     origin == "https://myseller.taobao.com"
-              : url == GURL(entry_);
+              : url == GURL(entry_) ||
+                    (entry_ == kAlibaba1688Login && Is1688SignInLanding(url));
       if (navigation->IsErrorPage() || pinned_ ||
           (!url.IsAboutBlank() && !allowed)) {
         Stop("navigation-changed");
@@ -3301,6 +3326,13 @@ class ShopService final : public base::SupportsUserData::Data,
     content::RenderFrameHost* LoginFrame() const {
       auto* main = web_contents()->GetPrimaryMainFrame();
       const auto& url = main->GetLastCommittedURL();
+      if (entry_ == kAlibaba1688Login) {
+        return Is1688SignInLanding(url) &&
+                       main->GetLastCommittedOrigin().Serialize() ==
+                           "https://login.taobao.com"
+                   ? main
+                   : nullptr;
+      }
       if (entry_ != kSellerHome) {
         return url == GURL(entry_) &&
                        main->GetLastCommittedOrigin() == url::Origin::Create(url)
@@ -3376,7 +3408,7 @@ class ShopService final : public base::SupportsUserData::Data,
       ++probes_;
       ActOnLoginForm(page, page->GetPrimaryMainFrame(), entry_ == kSellerHome,
                      document_, focus, !focus, false, false, false,
-                     terms_clicked_, entry_ == kBuyerLogin, update,
+                     terms_clicked_, entry_, update,
                      [&](base::TimeTicks time) { click_time_ = time; },
                      [&](std::string result) { state = std::move(result); });
       if (!web_contents()) {
@@ -4035,6 +4067,14 @@ class ShopService final : public base::SupportsUserData::Data,
         updated.Set(key, value->Clone());
       }
     }
+    if (UsesAlibaba1688Verification(updated) &&
+        HomeUrl(updated) == kAlibaba1688Storefront) {
+      if (auto enabled = request.FindBool("storefrontAutoLogin")) {
+        updated.Set("storefrontAutoLogin", *enabled);
+      }
+    } else {
+      updated.Remove("storefrontAutoLogin");
+    }
     if (UsesBuyerVerification(updated) && HomeUrl(updated) == kBuyerHome) {
       if (auto enabled = request.FindBool("buyerAutoLogin")) {
         updated.Set("buyerAutoLogin", *enabled);
@@ -4100,6 +4140,11 @@ class ShopService final : public base::SupportsUserData::Data,
                    .spec());
     }
     item.Set("homeUrl", HomeUrl(request));
+    if (UsesAlibaba1688Verification(request) &&
+        HomeUrl(request) == kAlibaba1688Storefront) {
+      item.Set("storefrontAutoLogin",
+               request.FindBool("storefrontAutoLogin").value_or(false));
+    }
     if (UsesBuyerVerification(request) && HomeUrl(request) == kBuyerHome) {
       item.Set("buyerAutoLogin", request.FindBool("buyerAutoLogin").value_or(false));
     }

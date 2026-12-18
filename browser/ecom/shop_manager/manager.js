@@ -521,6 +521,8 @@ function materialHint(site) {
 function syncSellerLogin(edit) {
   const platform = edit ? $('edit-platform').value : $('platform').selectedOptions[0]?.dataset.platform
   const home = $(edit ? 'edit-home-url' : 'home-url').value
+  $(edit ? 'edit-storefront-login-field' : 'create-storefront-login-field').hidden =
+    platform !== 'custom' || home !== 'https://www.1688.com/'
   $(edit ? 'edit-buyer-login-field' : 'create-buyer-login-field').hidden =
     platform !== 'taobao' || home !== 'https://www.taobao.com/'
   $(edit ? 'edit-seller-login-field' : 'create-seller-login-field').hidden =
@@ -1172,6 +1174,7 @@ async function runAction(action, row) {
   if (action === 'edit') {
     editId = row.id
     $('edit-name').value = row.name
+    $('edit-storefront-login').value = row.storefrontAutoLogin === true ? 'on' : 'off'
     $('edit-buyer-login').value = row.buyerAutoLogin === true ? 'on' : 'off'
     $('edit-seller-login').value = row.sellerAutoLogin === false ? 'off' : 'on'
     $('edit-language').value = row.browserLanguage || 'inherit'
@@ -1311,6 +1314,7 @@ $('refresh').addEventListener('click', async () => {
 $('add').addEventListener('click', () => {
   if (busy) return
   $('create-error').textContent = ''
+  $('create-storefront-login').value = 'off'
   $('create-buyer-login').value = 'off'
   $('create-seller-login').value = 'on'
   $('create-appearance-settings').open = true
@@ -1366,6 +1370,8 @@ $('create-form').addEventListener('submit', async (event) => {
     }
     const result = await command({
       method: 'shops.create',
+      ...($('create-storefront-login-field').hidden ? {} :
+        {storefrontAutoLogin: $('create-storefront-login').value === 'on'}),
       ...($('create-buyer-login-field').hidden ? {} :
         {buyerAutoLogin: $('create-buyer-login').value === 'on'}),
       ...($('create-seller-login-field').hidden ? {} :
@@ -1511,6 +1517,8 @@ $('edit-form').addEventListener('submit', async (event) => {
     request.browserTimezone = $('edit-timezone').value
     request.webRtcPolicy = $('edit-webrtc-policy').value
     request.homeUrl = normalizeHomeUrl($('edit-home-url').value)
+    if (!$('edit-storefront-login-field').hidden)
+      request.storefrontAutoLogin = $('edit-storefront-login').value === 'on'
     if (!$('edit-buyer-login-field').hidden)
       request.buyerAutoLogin = $('edit-buyer-login').value === 'on'
     if (!$('edit-seller-login-field').hidden)
