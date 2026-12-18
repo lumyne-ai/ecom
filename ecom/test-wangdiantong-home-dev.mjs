@@ -67,7 +67,9 @@ try {
   const page = await context.newPage();
   await page.goto('ecom://shops/');
 
-  for (const enabled of [false, true]) {
+  // --menu waits for a real right-click on the tab strip's + button.
+  const menu = process.argv.includes('--menu');
+  for (const enabled of menu ? [true] : [false, true]) {
     const name = enabled ? 'WDT-auto' : 'WDT-manual';
     mode = 'signed-in';
     events = [];
@@ -91,11 +93,16 @@ try {
     await page.waitForSelector('#edit-wdt-login');
     assert.equal(await page.inputValue('#edit-wdt-login'), enabled ? 'on' : 'off');
     await page.evaluate(() => document.querySelector('#edit-dialog').close());
-    for (mode of enabled ? ['normal','checked','changed','blocked','other','challenge',
+    for (mode of menu ? ['normal', 'signed-in'] : enabled ? ['normal','checked','changed','blocked','other','challenge',
                               'takeover','hidden','signed-in'] : ['manual']) {
       events = [];
-      const next = context.waitForEvent('page');
-      await row.locator('button.open').click();
+      const next = context.waitForEvent('page', {timeout:menu ? 120000 : 6000});
+      if (menu) {
+        await page.evaluate(() => { document.title = 'WDT-auto fixture'; });
+        console.log(mode, 'Right-click + and select All accounts > WDT-auto');
+      } else {
+        await row.locator('button.open').click();
+      }
       const login = await next;
       await login.waitForSelector(mode === 'signed-in' ? 'main' : '.form-container');
       if (mode === 'takeover') await login.keyboard.press('Tab');
