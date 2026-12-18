@@ -5851,10 +5851,7 @@ ShopService* GetShopService(Profile* profile) {
 bool MaybeOpenStorefrontInContainer(BrowserWindowInterface* browser,
                                     const std::string& container_id) {
   auto* profile = browser->GetProfile();
-  const auto home = GetShopHomepage(profile, container_id);
-  if (home != GURL(kAlibaba1688Storefront) && home != GURL(kWangdiantongLoginUrl) &&
-      home != GURL(kBuyerHome) && home != GURL(kSellerHome) &&
-      home != GURL(kPinduoduoAccountLoginUrl)) {
+  if (!GetShopHomepage(profile, container_id).is_valid()) {
     return false;
   }
   return GetShopService(profile)->OpenStorefront(browser, container_id);
