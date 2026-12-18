@@ -55,6 +55,7 @@ const zh = {
   credentialWdtUsername: '账号名／手机号',
   credentialPassword: '登录密码',
   sellerLogin: '打开时自动登录',
+  wdtLoginOn: '开启 · 同意慧策《隐私政策》和《服务协议》并登录',
   buyerLoginOn: '开启 · 自动勾选同意淘宝登录协议并登录',
   sellerLoginOn: '开启 · 预填账号密码后自动点击登录',
   sellerLoginOff: '关闭 · 手动点击登录',
@@ -179,6 +180,7 @@ const en = {
   credentialWdtUsername: 'Account name / mobile number',
   credentialPassword: 'Password',
   sellerLogin: 'Sign in on open',
+  wdtLoginOn: 'On · Accept Huice Privacy Policy and Service Agreement and sign in',
   buyerLoginOn: 'On · Accept the Taobao agreements and sign in',
   sellerLoginOn: 'On · Submit the autofilled sign-in form',
   sellerLoginOff: 'Off · Sign in manually',
@@ -521,6 +523,8 @@ function materialHint(site) {
 function syncSellerLogin(edit) {
   const platform = edit ? $('edit-platform').value : $('platform').selectedOptions[0]?.dataset.platform
   const home = $(edit ? 'edit-home-url' : 'home-url').value
+  $(edit ? 'edit-wdt-login-field' : 'create-wdt-login-field').hidden =
+    platform !== 'wangdiantong' || home !== 'https://login.huice.com/'
   $(edit ? 'edit-storefront-login-field' : 'create-storefront-login-field').hidden =
     platform !== 'custom' || home !== 'https://www.1688.com/'
   $(edit ? 'edit-buyer-login-field' : 'create-buyer-login-field').hidden =
@@ -1174,6 +1178,7 @@ async function runAction(action, row) {
   if (action === 'edit') {
     editId = row.id
     $('edit-name').value = row.name
+    $('edit-wdt-login').value = row.wdtAutoLogin === true ? 'on' : 'off'
     $('edit-storefront-login').value = row.storefrontAutoLogin === true ? 'on' : 'off'
     $('edit-buyer-login').value = row.buyerAutoLogin === true ? 'on' : 'off'
     $('edit-seller-login').value = row.sellerAutoLogin === false ? 'off' : 'on'
@@ -1314,6 +1319,7 @@ $('refresh').addEventListener('click', async () => {
 $('add').addEventListener('click', () => {
   if (busy) return
   $('create-error').textContent = ''
+  $('create-wdt-login').value = 'off'
   $('create-storefront-login').value = 'off'
   $('create-buyer-login').value = 'off'
   $('create-seller-login').value = 'on'
@@ -1370,6 +1376,8 @@ $('create-form').addEventListener('submit', async (event) => {
     }
     const result = await command({
       method: 'shops.create',
+      ...($('create-wdt-login-field').hidden ? {} :
+        {wdtAutoLogin: $('create-wdt-login').value === 'on'}),
       ...($('create-storefront-login-field').hidden ? {} :
         {storefrontAutoLogin: $('create-storefront-login').value === 'on'}),
       ...($('create-buyer-login-field').hidden ? {} :
@@ -1517,6 +1525,8 @@ $('edit-form').addEventListener('submit', async (event) => {
     request.browserTimezone = $('edit-timezone').value
     request.webRtcPolicy = $('edit-webrtc-policy').value
     request.homeUrl = normalizeHomeUrl($('edit-home-url').value)
+    if (!$('edit-wdt-login-field').hidden)
+      request.wdtAutoLogin = $('edit-wdt-login').value === 'on'
     if (!$('edit-storefront-login-field').hidden)
       request.storefrontAutoLogin = $('edit-storefront-login').value === 'on'
     if (!$('edit-buyer-login-field').hidden)

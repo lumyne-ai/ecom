@@ -291,53 +291,77 @@ constexpr char16_t kSelectDouyinEmailLogin[] = uR"JS((() => {
 })())JS";
 
 constexpr char16_t kFillWangdiantongCredentials[] = uR"JS((credentials => {
-  const observer = new MutationObserver(fill);
-  const timeout = setTimeout(stop, 10000);
-  const listeners = new AbortController();
-  const options = {capture: true, signal: listeners.signal};
-
+  const events = new AbortController();
+  const deadline = performance.now() + 10000;
+  let filled, agreed = false;
   function stop() {
-    clearTimeout(timeout);
-    observer.disconnect();
-    listeners.abort();
+    clearInterval(timer);
+    events.abort();
   }
-
-  function fill() {
-    if (location.origin !== 'https://login.huice.com' || location.pathname !== '/') {
-      stop();
-      return;
-    }
-    const seller = document.querySelector('input[name="merchantId"][type="text"]');
+  const visible = el => el?.getClientRects().length &&
+      getComputedStyle(el).visibility === 'visible';
+  function one(root, selector) {
+    const matches = [...root.querySelectorAll(selector)].filter(visible);
+    return matches.length === 1 ? matches[0] : null;
+  }
+  function step() {
+    if (performance.now() > deadline ||
+        !['https://login.huice.com/', 'https://login.huice.com/#/'].includes(location.href) ||
+        (credentials.submit && document.hidden)) return stop();
+    const seller = one(document, 'input[name="merchantId"][type="text"]');
     const form = seller?.closest('.form-container');
+    if (!form) return;
     const fields = [
       [seller, credentials.sellerAccount],
-      [form?.querySelector('input[type="text"][placeholder="账号名/手机号"]'),
-        credentials.username],
-      [form?.querySelector('input[type="password"][name="password"]'),
-        credentials.password],
+      [one(form, 'input[type="text"][placeholder="账号名/手机号"]'), credentials.username],
+      [one(form, 'input[type="password"][name="password"]'), credentials.password],
     ];
-    if (fields.some(([field]) =>
-      !field?.getClientRects().length || field.disabled || field.readOnly)) return;
-    stop();
-    if (fields.some(([field, value]) => field.value && field.value !== value)) return;
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    for (const [field, value] of fields) {
-      if (!field.value) {
-        setValue.call(field, value);
-        field.dispatchEvent(new Event('input', {bubbles: true}));
+    if (fields.some(([field]) => !field || field.disabled || field.readOnly)) return;
+    if (fields.some(([field, value]) => field.value && field.value !== value)) return stop();
+    if (!filled) {
+      filled = fields.map(([field]) => field);
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      for (const [field, value] of fields) {
+        if (!field.value) {
+          setValue.call(field, value);
+          field.dispatchEvent(new Event('input', {bubbles: true}));
+        }
       }
+      if (!credentials.submit) stop();
+      return;
     }
+    if (fields.some(([field, value], i) => field !== filled[i] || field.value !== value))
+      return stop();
+    if ([...document.querySelectorAll(
+        '[role=dialog],.el-message-box,.el-overlay,.el-form-item__error,' +
+        'input[autocomplete=one-time-code],input[name*=captcha i],iframe[src*=captcha i]'
+    )].some(visible) || /安全验证|滑块|请输入验证码|请完成验证/.test(document.body.innerText))
+      return stop();
+    const box = one(form, '.agree-cont input[type=checkbox]');
+    const button = one(form, 'button.login-submit-account');
+    if (!box || box.disabled ||
+        box.closest('.agree-cont').innerText.replace(/\s/g, '') !==
+          '我已阅读并同意《隐私政策》《服务协议》' ||
+        !button || button.innerText.replace(/\s/g, '') !== '登录') return stop();
+    if (!box.checked) {
+      if (agreed) return stop();
+      agreed = true;
+      box.click();
+      return;
+    }
+    if (button.disabled || button.getAttribute('aria-disabled') === 'true') return;
+    stop();
+    button.click();
   }
-
-  window.addEventListener('pagehide', stop, options);
-  document.addEventListener('input', event => {
-    if (event.isTrusted && event.target.matches?.('.form-container input')) stop();
-  }, options);
-  observer.observe(document, {
-    childList: true, subtree: true, attributes: true,
-    attributeFilter: ['class', 'style', 'hidden', 'disabled', 'readonly'],
-  });
-  fill();
+  const timer = setInterval(step, 300);
+  for (const type of ['pointerdown', 'keydown', 'paste', 'drop', 'compositionstart',
+                      'pagehide', 'hashchange', 'visibilitychange']) {
+    addEventListener(type, e => {
+      if (e.isTrusted && !(type === 'hashchange' && location.href === 'https://login.huice.com/#/'))
+        stop();
+    }, {capture:true, signal:events.signal});
+  }
+  step();
 }))JS";
 
 // Keep redirect identity on the committed document before the storefront
@@ -515,7 +539,8 @@ class ShopHomepageLoginSetup
  public:
   static void Prepare(content::RenderFrameHost* frame,
                       const GURL& home,
-                      const std::string& id) {
+                      const std::string& id,
+                      bool explicit_open = false) {
     VLOG(1) << "Homepage sign-in: document ready";
     auto* contents = content::WebContents::FromRenderFrameHost(frame);
     if (containers::GetContainerIdForWebContents(contents) != id) {
@@ -531,7 +556,7 @@ class ShopHomepageLoginSetup
     if (encrypted && crypto) {
       crypto->GetInstance(base::BindOnce(
           &ShopHomepageLoginSetup::FillHomepageCredentials,
-          frame->GetWeakDocumentPtr(), home, id, *encrypted));
+          frame->GetWeakDocumentPtr(), home, id, *encrypted, explicit_open));
     }
   }
 
@@ -541,11 +566,14 @@ class ShopHomepageLoginSetup
       GURL home,
       std::string container_id,
       std::string encrypted,
+      bool explicit_open,
       scoped_refptr<os_crypt_async::Encryptor> encryptor) {
     VLOG(1) << "Homepage sign-in: validating document";
     auto* frame = document.AsRenderFrameHostIfValid();
     if (!frame || !frame->IsInPrimaryMainFrame() ||
-        frame->GetLastCommittedURL() != home) {
+        (frame->GetLastCommittedURL() != home &&
+         !(home == GURL(kWangdiantongLoginUrl) &&
+           frame->GetLastCommittedURL() == GURL("https://login.huice.com/#/")))) {
       return;
     }
     auto* contents = content::WebContents::FromRenderFrameHost(frame);
@@ -584,6 +612,9 @@ class ShopHomepageLoginSetup
         return;
       }
       credentials.Set("home", home.spec());
+    } else {
+      credentials.Set("submit", explicit_open &&
+          shop->FindBool("wdtAutoLogin").value_or(false));
     }
     for (const char* key : {"sellerAccount", "username", "password"}) {
       if (material && std::string_view(key) == "sellerAccount") {
@@ -614,10 +645,10 @@ NAVIGATION_HANDLE_USER_DATA_KEY_IMPL(ShopHomepageLoginSetup);
 
 // Observe only the first committed document in a newly opened account tab.
 // The initial navigation handle may be replaced while establishing the partition.
-class MaterialLoginObserver final : public base::SupportsUserData::Data,
+class AccountLoginObserver final : public base::SupportsUserData::Data,
                                     public content::WebContentsObserver {
  public:
-  MaterialLoginObserver(content::WebContents* contents,
+  AccountLoginObserver(content::WebContents* contents,
                         GURL home,
                         std::string id)
       : content::WebContentsObserver(contents),
@@ -627,6 +658,10 @@ class MaterialLoginObserver final : public base::SupportsUserData::Data,
  private:
   void DidFinishNavigation(content::NavigationHandle* navigation) override {
     if (!navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted()) {
+      return;
+    }
+    if (home_ == GURL(kWangdiantongLoginUrl) && navigation->IsSameDocument() &&
+        navigation->GetURL() == GURL("https://login.huice.com/#/")) {
       return;
     }
     VLOG(1) << "Homepage sign-in: commit matches " << (navigation->GetURL() == home_);
@@ -650,9 +685,11 @@ class MaterialLoginObserver final : public base::SupportsUserData::Data,
     }
     VLOG(1) << "Homepage sign-in: DOM ready";
     Observe(nullptr);
-    if (committed_ && frame->GetLastCommittedURL() == home_ &&
+    if (committed_ && (frame->GetLastCommittedURL() == home_ ||
+                       (home_ == GURL(kWangdiantongLoginUrl) &&
+                        frame->GetLastCommittedURL() == GURL("https://login.huice.com/#/"))) &&
         base::TimeTicks::Now() - started_ < base::Seconds(60)) {
-      ShopHomepageLoginSetup::Prepare(frame, home_, id_);
+      ShopHomepageLoginSetup::Prepare(frame, home_, id_, true);
     }
   }
 
@@ -1118,7 +1155,10 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
   bool OpenStorefront(BrowserWindowInterface* browser, const std::string& id) {
-    if (!CanOpenSellerLogin(profile_, id, kAlibaba1688Login)) {
+    const auto* shop = Metadata().FindDict(id);
+    const bool wdt = shop && Field(*shop, "platform") == kWangdiantongPlatform &&
+                     HomeUrl(*shop) == kWangdiantongLoginUrl;
+    if (!wdt && !CanOpenSellerLogin(profile_, id, kAlibaba1688Login)) {
       return false;
     }
     Run(base::DictValue()
@@ -1309,6 +1349,7 @@ class ShopService final : public base::SupportsUserData::Data,
       }
       if (request.FindString("platform") || request.Find("accountType") ||
           request.Find("homeUrl") || request.Find("sellerAutoLogin") ||
+          request.Find("wdtAutoLogin") ||
           request.Find("buyerAutoLogin") || request.Find("storefrontAutoLogin") ||
           request.Find("customPlatformName") ||
           request.Find("entryUrl") || request.Find("webRtcPolicy") ||
@@ -1558,12 +1599,14 @@ class ShopService final : public base::SupportsUserData::Data,
           CanOpenSellerLogin(profile_, id, url) && !LoginInProgress(id)) {
         seller_opens_[id] = std::make_unique<SellerOpen>(
             params.navigated_or_inserted_contents, id, url);
-      } else if (platform_id == "custom" && IsMaterialLogin(GURL(url))) {
+      } else if ((platform_id == "custom" && IsMaterialLogin(GURL(url))) ||
+                 (!background && platform_id == kWangdiantongPlatform &&
+                  url == kWangdiantongLoginUrl && (service.empty() || service == "home"))) {
         VLOG(1) << "Homepage sign-in: observing account tab";
         static constexpr char kMaterialLoginKey[] = "ecom.materialLogin";
         content::WebContents* contents = params.navigated_or_inserted_contents;
         contents->SetUserData(kMaterialLoginKey,
-                              std::make_unique<MaterialLoginObserver>(
+                              std::make_unique<AccountLoginObserver>(
                                   contents, GURL(url), id));
       } else {
         MaybeSelectShopHomepageLogin(navigation.get());
@@ -4109,6 +4152,14 @@ class ShopService final : public base::SupportsUserData::Data,
         updated.Set(key, value->Clone());
       }
     }
+    if (Field(updated, "platform") == kWangdiantongPlatform &&
+        HomeUrl(updated) == kWangdiantongLoginUrl) {
+      if (auto enabled = request.FindBool("wdtAutoLogin")) {
+        updated.Set("wdtAutoLogin", *enabled);
+      }
+    } else {
+      updated.Remove("wdtAutoLogin");
+    }
     if (UsesAlibaba1688Verification(updated) &&
         HomeUrl(updated) == kAlibaba1688Storefront) {
       if (auto enabled = request.FindBool("storefrontAutoLogin")) {
@@ -4182,6 +4233,9 @@ class ShopService final : public base::SupportsUserData::Data,
                    .spec());
     }
     item.Set("homeUrl", HomeUrl(request));
+    if (platform == kWangdiantongPlatform && HomeUrl(item) == kWangdiantongLoginUrl) {
+      item.Set("wdtAutoLogin", request.FindBool("wdtAutoLogin").value_or(false));
+    }
     if (UsesAlibaba1688Verification(request) &&
         HomeUrl(request) == kAlibaba1688Storefront) {
       item.Set("storefrontAutoLogin",
@@ -5692,7 +5746,8 @@ ShopService* GetShopService(Profile* profile) {
 bool MaybeOpenStorefrontInContainer(BrowserWindowInterface* browser,
                                     const std::string& container_id) {
   auto* profile = browser->GetProfile();
-  if (GetShopHomepage(profile, container_id) != GURL(kAlibaba1688Storefront)) {
+  const auto home = GetShopHomepage(profile, container_id);
+  if (home != GURL(kAlibaba1688Storefront) && home != GURL(kWangdiantongLoginUrl)) {
     return false;
   }
   return GetShopService(profile)->OpenStorefront(browser, container_id);
