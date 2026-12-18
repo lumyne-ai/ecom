@@ -1161,7 +1161,13 @@ class ShopService final : public base::SupportsUserData::Data,
     const auto* shop = Metadata().FindDict(id);
     const bool wdt = shop && Field(*shop, "platform") == kWangdiantongPlatform &&
                      HomeUrl(*shop) == kWangdiantongLoginUrl;
-    if (!wdt && !CanOpenSellerLogin(profile_, id, kAlibaba1688Login)) {
+    if (!shop) {
+      return false;
+    }
+    const auto home = HomeUrl(*shop);
+    const auto entry = home == kAlibaba1688Storefront ? kAlibaba1688Login
+                       : home == kBuyerHome ? kBuyerLogin : home;
+    if (!wdt && !CanOpenSellerLogin(profile_, id, entry)) {
       return false;
     }
     Run(base::DictValue()
@@ -3582,7 +3588,7 @@ class ShopService final : public base::SupportsUserData::Data,
     const auto now = base::TimeTicks::Now();
     const auto* shop = Metadata().FindDict(id);
     if (!shop || !SupportsVerification(*shop) || now >= deadline) {
-      Send(base::BindOnce(&ShopService::FinishSessionCheck, weak_.GetWeakPtr(),
+      Send(base::BindOnce(&ShopService::DeliverLoginChecks, weak_.GetWeakPtr(),
                           id, base::TimeTicks()),
            Error(shop ? "SESSION_LOGIN_IN_PROGRESS" : "CONTAINER_NOT_FOUND"));
       return;
@@ -3605,11 +3611,11 @@ class ShopService final : public base::SupportsUserData::Data,
           base::Milliseconds(250));
       return;
     }
-    Verify(id, base::BindOnce(&ShopService::FinishSessionCheck,
+    Verify(id, base::BindOnce(&ShopService::DeliverLoginChecks,
                               weak_.GetWeakPtr(), id, started), true);
   }
 
-  void FinishSessionCheck(const std::string& id,
+  void DeliverLoginChecks(const std::string& id,
                           base::TimeTicks started,
                           std::string result) {
     const auto* shop = Metadata().FindDict(id);
@@ -5846,7 +5852,9 @@ bool MaybeOpenStorefrontInContainer(BrowserWindowInterface* browser,
                                     const std::string& container_id) {
   auto* profile = browser->GetProfile();
   const auto home = GetShopHomepage(profile, container_id);
-  if (home != GURL(kAlibaba1688Storefront) && home != GURL(kWangdiantongLoginUrl)) {
+  if (home != GURL(kAlibaba1688Storefront) && home != GURL(kWangdiantongLoginUrl) &&
+      home != GURL(kBuyerHome) && home != GURL(kSellerHome) &&
+      home != GURL(kPinduoduoAccountLoginUrl)) {
     return false;
   }
   return GetShopService(profile)->OpenStorefront(browser, container_id);
