@@ -55,7 +55,7 @@ const zh = {
   credentialWdtUsername: '账号名／手机号',
   credentialPassword: '登录密码',
   sellerLogin: '打开时自动登录',
-  sellerLoginOn: '开启 · 千牛预填账号密码后自动点击登录',
+  sellerLoginOn: '开启 · 预填账号密码后自动点击登录',
   sellerLoginOff: '关闭 · 手动点击登录',
   credentialSave: '加密保存凭证',
   credentialSaved: '密码已保存，留空可保留原密码',
@@ -178,7 +178,7 @@ const en = {
   credentialWdtUsername: 'Account name / mobile number',
   credentialPassword: 'Password',
   sellerLogin: 'Sign in on open',
-  sellerLoginOn: 'On · Submit the autofilled Qianniu sign-in form',
+  sellerLoginOn: 'On · Submit the autofilled sign-in form',
   sellerLoginOff: 'Off · Sign in manually',
   credentialSave: 'Save encrypted credentials',
   credentialSaved: 'Password saved. Leave it blank to keep it.',
@@ -520,7 +520,8 @@ function syncSellerLogin(edit) {
   const platform = edit ? $('edit-platform').value : $('platform').selectedOptions[0]?.dataset.platform
   const home = $(edit ? 'edit-home-url' : 'home-url').value
   $(edit ? 'edit-seller-login-field' : 'create-seller-login-field').hidden =
-    platform !== 'taobao' || home !== 'https://myseller.taobao.com/'
+    !(platform === 'taobao' && home === 'https://myseller.taobao.com/') &&
+    !(platform === 'pinduoduo' && home === 'https://mms.pinduoduo.com/login/?tab=1')
 }
 
 function syncPlatformFields(edit = false) {

@@ -1499,10 +1499,11 @@ class ShopService final : public base::SupportsUserData::Data,
       }
       if (!background && (service.empty() || service == "home" ||
                           service == "qianniu") &&
-          !request.Find("businessOperation") && url == kSellerHome &&
-          CanOpenSellerLogin(profile_, id) && !LoginInProgress(id)) {
+          !request.Find("businessOperation") &&
+          CanOpenSellerLogin(profile_, id, url) && !LoginInProgress(id)) {
         seller_opens_[id] = std::make_unique<SellerOpen>(
-            params.navigated_or_inserted_contents, id);
+            params.navigated_or_inserted_contents, id,
+            url == kPinduoduoAccountLoginUrl);
       } else if (platform_id == "custom" && IsMaterialLogin(GURL(url))) {
         VLOG(1) << "Homepage sign-in: observing account tab";
         static constexpr char kMaterialLoginKey[] = "ecom.materialLogin";
@@ -3154,15 +3155,22 @@ class ShopService final : public base::SupportsUserData::Data,
 
   static constexpr char kSellerHome[] = "https://myseller.taobao.com/";
 
-  static bool CanOpenSellerLogin(Profile* profile, const std::string& id) {
-    if (!IsTaobaoMerchantContainer(profile, id)) {
-      return false;
-    }
+  static bool CanOpenSellerLogin(Profile* profile,
+                                 const std::string& id,
+                                 const std::string& home) {
     const auto* shop = profile->GetPrefs()
                            ->GetDict(containers::prefs::kShopContainers)
                            .FindDict(id);
-    return shop && HomeUrl(*shop) == kSellerHome &&
-           shop->FindBool("sellerAutoLogin").value_or(true) &&
+    if (!shop || HomeUrl(*shop) != home ||
+        !shop->FindBool("sellerAutoLogin").value_or(true)) {
+      return false;
+    }
+    if (home == kPinduoduoAccountLoginUrl) {
+      return Field(*shop, "platform") == "pinduoduo" &&
+             Field(*shop, "credentialOrigin") == "https://mms.pinduoduo.com" &&
+             shop->FindString("encryptedCredentials");
+    }
+    return home == kSellerHome && IsTaobaoMerchantContainer(profile, id) &&
            (shop->FindDict("identity") ||
             Field(*shop, "credentialOrigin") == "https://havanalogin.taobao.com");
   }
@@ -3171,8 +3179,8 @@ class ShopService final : public base::SupportsUserData::Data,
   // away from the seller login. Never act on a later sign-out in this tab.
   class SellerOpen final : public content::WebContentsObserver {
    public:
-    SellerOpen(content::WebContents* page, std::string id)
-        : content::WebContentsObserver(page), id_(std::move(id)) {
+    SellerOpen(content::WebContents* page, std::string id, bool pdd)
+        : content::WebContentsObserver(page), id_(std::move(id)), pdd_(pdd) {
       Schedule();
     }
 
@@ -3207,10 +3215,12 @@ class ShopService final : public base::SupportsUserData::Data,
         return;
       }
       const auto& url = navigation->GetURL();
+      const auto origin = url::Origin::Create(url).Serialize();
+      const bool allowed = pdd_ ? url == GURL(kPinduoduoAccountLoginUrl)
+                                : origin == "https://loginmyseller.taobao.com" ||
+                                      origin == "https://myseller.taobao.com";
       if (navigation->IsErrorPage() || pinned_ ||
-          (!url.IsAboutBlank() && url::Origin::Create(url).Serialize() !=
-                                      "https://loginmyseller.taobao.com" &&
-           url::Origin::Create(url).Serialize() != "https://myseller.taobao.com")) {
+          (!url.IsAboutBlank() && !allowed)) {
         Stop("navigation-changed");
       }
     }
@@ -3225,12 +3235,20 @@ class ShopService final : public base::SupportsUserData::Data,
       return Active() && page->GetVisibility() != content::Visibility::HIDDEN &&
              containers::GetContainerIdForWebContents(page) == id_ &&
              CanOpenSellerLogin(
-                 Profile::FromBrowserContext(page->GetBrowserContext()), id_);
+                 Profile::FromBrowserContext(page->GetBrowserContext()), id_,
+                 pdd_ ? kPinduoduoAccountLoginUrl : kSellerHome);
     }
 
     content::RenderFrameHost* LoginFrame() const {
       auto* main = web_contents()->GetPrimaryMainFrame();
       const auto& url = main->GetLastCommittedURL();
+      if (pdd_) {
+        return url == GURL(kPinduoduoAccountLoginUrl) &&
+                       main->GetLastCommittedOrigin().Serialize() ==
+                           "https://mms.pinduoduo.com"
+                   ? main
+                   : nullptr;
+      }
       if (main->GetLastCommittedOrigin().Serialize() !=
               "https://loginmyseller.taobao.com" ||
           url.path() != "/" || url.has_username() || url.has_password()) {
@@ -3281,7 +3299,8 @@ class ShopService final : public base::SupportsUserData::Data,
       page->RequestAXTreeSnapshot(
           base::BindOnce(&SellerOpen::Snapshot, weak_.GetWeakPtr()),
           ui::kAXModeWebContentsOnly, 1500, base::Seconds(2),
-          content::WebContents::AXTreeSnapshotPolicy::kAll);
+          pdd_ ? content::WebContents::AXTreeSnapshotPolicy::kSameOriginDirectDescendants
+               : content::WebContents::AXTreeSnapshotPolicy::kAll);
     }
 
     void Snapshot(ui::AXTreeUpdate& update) {
@@ -3296,7 +3315,7 @@ class ShopService final : public base::SupportsUserData::Data,
       std::string state;
       const bool focus = !focused_ && probes_ >= 2;
       ++probes_;
-      ActOnLoginForm(page, page->GetPrimaryMainFrame(), true, document_,
+      ActOnLoginForm(page, page->GetPrimaryMainFrame(), !pdd_, document_,
                      focus, !focus, false, false, false, false, update,
                      [&] { dispatching_ = true; },
                      [&](std::string result) { state = std::move(result); });
@@ -3319,6 +3338,7 @@ class ShopService final : public base::SupportsUserData::Data,
     }
 
     const std::string id_;
+    const bool pdd_;
     const base::TimeTicks started_ = base::TimeTicks::Now();
     const base::TimeTicks deadline_ = started_ + base::Seconds(20);
     std::string status_ = "opening";
@@ -3947,8 +3967,9 @@ class ShopService final : public base::SupportsUserData::Data,
       }
     }
     if (auto enabled = request.FindBool("sellerAutoLogin");
-        enabled && Field(updated, "platform") == "taobao" &&
-        !UsesBuyerVerification(updated)) {
+        enabled && (Field(updated, "platform") == "pinduoduo" ||
+                    (Field(updated, "platform") == "taobao" &&
+                     !UsesBuyerVerification(updated)))) {
       updated.Set("sellerAutoLogin", *enabled);
     }
     if (old && Field(*old, "platform") != Field(updated, "platform")) {
@@ -4003,7 +4024,8 @@ class ShopService final : public base::SupportsUserData::Data,
                    .spec());
     }
     item.Set("homeUrl", HomeUrl(request));
-    if (Field(request, "platform") == "taobao" && !UsesBuyerVerification(request)) {
+    if (Field(request, "platform") == "pinduoduo" ||
+        (Field(request, "platform") == "taobao" && !UsesBuyerVerification(request))) {
       item.Set("sellerAutoLogin", request.FindBool("sellerAutoLogin").value_or(true));
     }
     item.Set("state", SupportsVerification(item) ? "awaiting-login"
