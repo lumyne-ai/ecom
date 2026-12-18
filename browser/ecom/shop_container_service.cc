@@ -2907,7 +2907,7 @@ class ShopService final : public base::SupportsUserData::Data,
                                .Set("tabId", task.tab_id)
                                .Set("taskId", id));
     };
-    auto mark = [&] {
+    auto mark = [&](base::TimeTicks) {
       if (mode) {
         task.switched_account_mode = true;
       } else if (terms) {
@@ -2938,7 +2938,7 @@ class ShopService final : public base::SupportsUserData::Data,
                              bool mode,
                              bool terms,
                              ui::AXTreeUpdate& update,
-                             base::FunctionRef<void()> mark,
+                             base::FunctionRef<void(base::TimeTicks)> mark,
                              base::FunctionRef<void(std::string)> finish) {
     ui::AXTree tree;
     ui::AXNode* login_root = nullptr;
@@ -3138,7 +3138,8 @@ class ShopService final : public base::SupportsUserData::Data,
       finish("layout-unavailable");
       return;
     }
-    mark();
+    const auto click_time = base::TimeTicks::Now();
+    mark(click_time);
     using Event = blink::WebMouseEvent;
     for (auto type : {Event::Type::kMouseDown, Event::Type::kMouseUp}) {
       const int flags = type == Event::Type::kMouseDown
@@ -3146,7 +3147,7 @@ class ShopService final : public base::SupportsUserData::Data,
                             : 0;
       view->GetRenderWidgetHost()->ForwardMouseEvent(Event(
           type, point, point, Event::Button::kLeft, 1, flags,
-          base::TimeTicks::Now()));
+          click_time));
     }
     finish(mode ? "mode-selected" : terms ? "terms-clicked" :
            agree ? "agreement-dispatched" :
@@ -3204,10 +3205,15 @@ class ShopService final : public base::SupportsUserData::Data,
         Stop("hidden");
       }
     }
-    void DidGetUserInteraction(const blink::WebInputEvent&) override {
-      if (!dispatching_) {
-        Stop("user-interaction");
+    void DidGetUserInteraction(const blink::WebInputEvent& event) override {
+      // Input notifications can arrive after ForwardMouseEvent returns.
+      // Ignore only the exact mouse-down generated for this form.
+      if (!click_time_.is_null() &&
+          event.GetType() == blink::WebInputEvent::Type::kMouseDown &&
+          event.TimeStamp() == click_time_) {
+        return;
       }
+      Stop("user-interaction");
     }
     void DidFinishNavigation(content::NavigationHandle* navigation) override {
       if (!navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted() ||
@@ -3317,9 +3323,11 @@ class ShopService final : public base::SupportsUserData::Data,
       ++probes_;
       ActOnLoginForm(page, page->GetPrimaryMainFrame(), !pdd_, document_,
                      focus, !focus, false, false, false, false, update,
-                     [&] { dispatching_ = true; },
+                     [&](base::TimeTicks time) { click_time_ = time; },
                      [&](std::string result) { state = std::move(result); });
-      dispatching_ = false;
+      if (!web_contents()) {
+        return;
+      }
       status_ = state;
       if (state == "account-clicked") {
         focused_ = true;
@@ -3347,7 +3355,7 @@ class ShopService final : public base::SupportsUserData::Data,
     int probes_ = 0;
     bool pinned_ = false;
     bool focused_ = false;
-    bool dispatching_ = false;
+    base::TimeTicks click_time_;
     base::OneShotTimer timer_;
     base::WeakPtrFactory<SellerOpen> weak_{this};
   };
