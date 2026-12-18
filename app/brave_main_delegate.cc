@@ -136,9 +136,11 @@ void BraveMainDelegate::AppendCommandLineOptions() {
 
   variations::AppendBraveCommandLineOptions(*command_line);
 #if BUILDFLAG(IS_MAC)
-  // Dev is only replaced after shutdown. The updater's temporary hard link
-  // otherwise gives Keychain a different application path on every launch.
-  if (base::apple::MainBundleIdentifier() == "app.ecom.browser.dev") {
+  // Both EcomUpdater and the Dev installer wait for the browser to exit
+  // before replacing its bundle. Chromium's live staged-update clone would
+  // leave a full app tree behind whenever the cleanup helper cannot run.
+  const auto bundle_id = base::apple::MainBundleIdentifier();
+  if (bundle_id == "app.ecom.browser" || bundle_id == "app.ecom.browser.dev") {
     auto disabled = command_line->GetSwitchValueASCII(switches::kDisableFeatures);
     if (!disabled.empty()) {
       disabled += ",";
