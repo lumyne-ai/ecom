@@ -115,6 +115,10 @@ For 「万相台 AI 无界 → 洞察 → 流量解析 → 市场数据趋势」
 
 For 「生意参谋 → 服务 → 绩效明细 → 接待明细 → 旺旺咨询明细」, load the [consultation and chat reference](references/topics/sycm-chat-records.md). Use the requested dates, exact customer service Wangwang name when supplied, and caller-selected consultation page cap. Check the returned completion status before reporting coverage.
 
+For Qianniu income, platform charges and fee refunds, load [bill details](references/qianniu-bills.md). Discover fee codes in the same store before reading pages.
+
+For Wangdiantong refunds and return receipts, load [after-sales orders](references/erp/wangdiantong-refunds.md). Keep application, settlement and stock-in times separate.
+
 For ERP order data or the product cost reported with a Wangdiantong order, load [Wangdiantong orders](references/erp/wangdiantong-orders.md). Resolve the ERP container, preserve the payment-time filters, and report the order and line cost fields with their documented scope.
 
 For the shop product list, 商品创建时间, or 商品发布时间, use [Qianniu My Products](references/queries/qianniu-products.md). Read the complete platform response in each `pages[].response` and use the fields needed by the calling application. Keep creation and publication times separate and preserve missing platform values. For the explicitly requested 上架时间 column in 观数「智能选款」, load the [first listing date reference](references/queries/alimama-item-first-listed.md). Read the shop's Alimama material pages and match the requested product by item ID.

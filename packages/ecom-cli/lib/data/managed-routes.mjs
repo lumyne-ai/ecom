@@ -5,6 +5,8 @@ import {fileURLToPath} from 'node:url';
 import {fail} from '../common.mjs';
 import {discover, registeredReadInConnection} from '../browser/session.mjs';
 import {assertPublicParams, paramsObject} from './taobao/sycm.mjs';
+import {billResult, validateBillQuery, billCatalog, billDetail} from './taobao/qianniu-bills.mjs';
+import {refundResult, validateRefundQuery, wangdiantongRefunds} from './erp/wangdiantong/refunds.mjs';
 import {orderResult, validateOrderPeriod, wangdiantongOrders} from './erp/wangdiantong/orders.mjs';
 
 export const dataRoutePublicKey = crypto.createPublicKey({
@@ -49,8 +51,10 @@ export function validateDataDefinition(definition) {
       method === 'POST' && ['query', 'body'].includes(authPlacement));
   if (!adapterValid) throw fail('DATA_ROUTE_INVALID', 'Authentication does not match the route');
   for (const [name, field] of Object.entries(fields)) {
-    if (!record(field) || !['query', 'body'].includes(field.in) ||
-        (field.in === 'body' && method === 'GET') || Object.hasOwn(query, name) ||
+    if (!record(field) || !['query', 'body', 'body-object'].includes(field.in) ||
+        (field.in === 'body-object' && (typeof field.parent !== 'string' || !field.parent ||
+          !Object.hasOwn(body,field.parent) || !record(body[field.parent]) || Object.hasOwn(body[field.parent],name))) ||
+        (field.in !== 'query' && method === 'GET') || Object.hasOwn(query, name) ||
         Object.hasOwn(body, name) || !['integer', 'boolean', 'string'].includes(field.type) ||
         (field.type === 'integer' && (!int32(field.min) || !int32(field.max) || field.min > field.max)) ||
         (Object.hasOwn(field, 'required') && typeof field.required !== 'boolean') ||
@@ -146,6 +150,9 @@ export async function readDataRoute(options, deps = {}) {
       throw fail('INVALID_ARGUMENT', 'Missing value for ' + name);
     }
   }
+  if ([billDetail,billCatalog].includes(definition.id)) validateBillQuery(definition.id,params);
+  if (definition.id === wangdiantongRefunds) validateRefundQuery(params, options['shop-id']);
+  else if (Object.hasOwn(options,'shop-id')) throw fail('INVALID_ARGUMENT','--shop-id requires '+wangdiantongRefunds);
   if (definition.id === wangdiantongOrders) validateOrderPeriod(params);
   const connection = (deps.discover ?? discover)(options);
   const result = await (deps.request ?? registeredReadInConnection)(
@@ -157,6 +164,9 @@ export async function readDataRoute(options, deps = {}) {
         {operationId:result.operationId, executed:true});
     }
   }
-  const data = definition.id === wangdiantongOrders ? orderResult(result, params) : result.data;
+  let data = result.data;
+  if ([billDetail,billCatalog].includes(definition.id)) data = billResult(definition.id,result,params);
+  if (definition.id === wangdiantongOrders) data = orderResult(result, params);
+  if (definition.id === wangdiantongRefunds) data = refundResult(result, params, options['shop-id']);
   return {...result, data, businessStatus:'success'};
 }

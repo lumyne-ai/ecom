@@ -49,3 +49,9 @@ ecom-cli data read --operation data.wangdiantong-orders --container ERP_CONTAINE
 ## 网页接口
 
 固定向 `https://erp.huice.com/api/main/oms/tradeQuery/query` 发起只读 JSON POST。签名定义固定 `pageTab=ALL_ORDER` 和总数查询。要求平台响应 `success=true`、`errorCode=200`，并校验订单列表和分页元数据。CLI 返回订单、订单明细及成本字段，收件资料和备注不进入结果。
+
+## 运单和商品
+
+在订单头查看 `logisticsNo`、`logisticsName`、`logisticsStatus` 和可选的 `logisticsNoInfoList`。同店同单按承运商和运单号查重，单号与列表重复时只计一次。商品行按店铺、`tradeId`、行 `id`（缺失时核对 `tradeItemId`）识别。只有明确的行号或运单号对应关系才能用于多包裹分配。缺少关系时保持订单级关联。
+
+例如模拟订单 `{"tradeId":"T1","logisticsNoInfoList":[{"logisticsNo":"L1"},{"logisticsNo":"L2"}],"items":[{"id":"I1","weight":"0.30","goodsCost":"2.30"}]}` 无法确定 I1 属于哪个包裹。订单、运单及商品行的 `weight`、`volume` 仅在源返回时具有数值，单位和体积可用性待实测。缺失标量为 null。付款窗口无法覆盖此前付款的订单在窗口内的变更。

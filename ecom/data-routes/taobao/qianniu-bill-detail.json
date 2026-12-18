@@ -1,0 +1,80 @@
+{
+  "version": 2,
+  "purpose": "ecom-data-read",
+  "id": "data.qianniu-bill-detail",
+  "category": "finance",
+  "description": "千牛收支账单明细（账期，按 hasNext 翻页）",
+  "sideEffect": "none",
+  "platform": "taobao",
+  "origin": "https://fundtax.taobao.com",
+  "path": "/api/union/billDetail/queryBillDetail",
+  "method": "POST",
+  "auth": "browser-cookie",
+  "expiresAt": 1827878400,
+  "query": {
+    "_input_charset": "utf-8"
+  },
+  "body": {
+    "searchCondition": {}
+  },
+  "fields": {
+    "billDirection": {
+      "type": "string",
+      "in": "body"
+    },
+    "billCode": {
+      "in": "body-object",
+      "parent": "searchCondition",
+      "type": "string"
+    },
+    "bizCode": {
+      "in": "body-object",
+      "parent": "searchCondition",
+      "type": "string"
+    },
+    "subBizCode": {
+      "in": "body-object",
+      "parent": "searchCondition",
+      "type": "string"
+    },
+    "billCycleFrom": {
+      "in": "body-object",
+      "parent": "searchCondition",
+      "type": "string"
+    },
+    "billCycleTo": {
+      "in": "body-object",
+      "parent": "searchCondition",
+      "type": "string"
+    },
+    "pageNo": {
+      "in": "body",
+      "type": "integer",
+      "min": 1,
+      "max": 2147483647,
+      "default": 1
+    },
+    "pageSize": {
+      "in": "body",
+      "type": "integer",
+      "min": 1,
+      "max": 10,
+      "default": 10
+    }
+  },
+  "response": [
+    {
+      "path": [
+        "success"
+      ],
+      "equals": true
+    },
+    {
+      "path": [
+        "content",
+        "data"
+      ],
+      "type": "array"
+    }
+  ]
+}

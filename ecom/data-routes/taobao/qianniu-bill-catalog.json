@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "purpose": "ecom-data-read",
+  "id": "data.qianniu-bill-catalog",
+  "category": "finance",
+  "description": "千牛店铺收支账单费项目录（INCOME 或 EXPENSE）",
+  "sideEffect": "none",
+  "platform": "taobao",
+  "origin": "https://fundtax.taobao.com",
+  "path": "/api/union/billDetail/renderBillDetailPage",
+  "method": "GET",
+  "auth": "browser-cookie",
+  "expiresAt": 1827878400,
+  "query": {
+    "_input_charset": "utf-8"
+  },
+  "body": {},
+  "fields": {
+    "billDirection": {
+      "type": "string",
+      "in": "query"
+    }
+  },
+  "response": [
+    {
+      "path": [
+        "success"
+      ],
+      "equals": true
+    },
+    {
+      "path": [
+        "content",
+        "billTypeTreeVO"
+      ],
+      "type": "array"
+    }
+  ]
+}

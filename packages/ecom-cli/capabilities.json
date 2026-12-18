@@ -1531,6 +1531,10 @@
           "type": "string",
           "required": true
         },
+        "--shop-id": {
+          "type": "string",
+          "description": "Required only for data.wangdiantong-refunds. Filter each ERP page by exact shop ID. Continue until pagination.hasMore is false."
+        },
         "--params-json": {
           "type": "string"
         },

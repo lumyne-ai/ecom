@@ -1,0 +1,69 @@
+{
+  "version": 2,
+  "purpose": "ecom-data-read",
+  "id": "data.wangdiantong-refunds",
+  "category": "erp",
+  "description": "旺店通售后单（申请时间，需 --shop-id 按店过滤，分页为 ERP 全范围）",
+  "sideEffect": "none",
+  "platform": "wangdiantong",
+  "origin": "https://erp.huice.com",
+  "path": "/api/main/oms/trade/refund/order/page/query",
+  "method": "POST",
+  "auth": "browser-cookie",
+  "expiresAt": 1827878400,
+  "query": {},
+  "body": {
+    "pageTab": "AFTER_SALE",
+    "containRemarkFlag": 1,
+    "remarkFlagList": [],
+    "customRemarkField": 1,
+    "customRemarkType": 0,
+    "containSkuSuiteType": 0,
+    "containSkuSuiteGoodsType": 0
+  },
+  "fields": {
+    "applyTimeBegin": {
+      "in": "body",
+      "type": "string"
+    },
+    "applyTimeEnd": {
+      "in": "body",
+      "type": "string"
+    },
+    "currentPage": {
+      "in": "body",
+      "type": "integer",
+      "min": 1,
+      "max": 2147483647,
+      "default": 1
+    },
+    "pageSize": {
+      "in": "body",
+      "type": "integer",
+      "min": 1,
+      "max": 200,
+      "default": 50
+    }
+  },
+  "response": [
+    {
+      "path": [
+        "success"
+      ],
+      "equals": true
+    },
+    {
+      "path": [
+        "errorCode"
+      ],
+      "equals": 200
+    },
+    {
+      "path": [
+        "data",
+        "data"
+      ],
+      "type": "array"
+    }
+  ]
+}
