@@ -107,6 +107,13 @@ button.primary:hover {
 }
 .sidebar { overflow-y: auto; }
 .sidebar > * { flex-shrink: 0; }
+#scopes .nav-item,
+#group-new {
+  min-height: 36px;
+  padding-block: 6px;
+  margin-block: 1px;
+}
+#scopes .nav-icon { line-height: 1; }
 #group-new { color: var(--accent); padding-left: 16px; }
 .group-row { display: flex; align-items: center; }
 .group-row .nav-item { min-width: 0; flex: 1; padding-right: 6px; }
