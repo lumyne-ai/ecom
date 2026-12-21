@@ -89,6 +89,7 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
       const visible = e => e && e.getClientRects().length && getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).opacity !== '0';
       const bodyText = document.body?.innerText.slice(0,500) || '';
       const warning = document.title + '\n' + bodyText;
+      if (/^https:\/\/(?:passport|login)\.xiaohongshu\.com$/.test(location.origin)) return {state:'login-required'};
       if (/请求过于频繁|访问过于频繁|操作频繁|稍后再试.*频繁|Too Many Requests/i.test(warning)) return {state:'rate-limited'};
       if (/安全限制|访问受限|禁止访问|暂时无法访问/.test(warning)) return {state:'access-restricted'};
       if (/安全验证|请完成验证|滑动验证/.test(warning)) return {state:'verification-required'};

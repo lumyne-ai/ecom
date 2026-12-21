@@ -7,7 +7,7 @@ inline constexpr char kTaobaoTaskPage[] = R"JS((({href, keyword}) => {
   const current = new URL(location.href);
   const text = document.body?.innerText ?? '';
   if (/^(login|passport)([.-]|$)/.test(current.hostname)) return {status: 'login'};
-  if (/安全验证|拖动滑块|访问异常提示|当前访问存在异常/.test(text) ||
+  if (/安全限制|请求过于频繁|访问受限|安全验证|拖动滑块|访问异常提示|当前访问存在异常/.test(text) ||
       document.querySelector('#baxia-punish #nocaptcha')) return {status: 'restricted'};
   const productHosts = ['item.taobao.com', 'detail.tmall.com'];
   const product = url => productHosts.includes(url.hostname) && url.pathname === '/item.htm';

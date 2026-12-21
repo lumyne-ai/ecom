@@ -859,6 +859,10 @@ private:
       Fail("TASK_STATE_CHANGED");
       return;
     }
+    if (status == 429) {
+      Fail("RATE_LIMITED");
+      return;
+    }
     if (body && body->size() <= 2097152) {
       auto parsed = base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC);
       if (parsed) {
@@ -880,6 +884,12 @@ private:
           return;
         }
         const auto message = Field(*parsed, "message") + Field(*parsed, "msg");
+        if (message.find("请登录") != std::string::npos ||
+            message.find("未登录") != std::string::npos ||
+            message.find("登录失效") != std::string::npos) {
+          Fail("AUTH_REQUIRED");
+          return;
+        }
         if (message.find("安全限制") != std::string::npos ||
             message.find("访问受限") != std::string::npos ||
             message.find("安全验证") != std::string::npos) {
@@ -919,10 +929,6 @@ private:
         loader_->NetError() == net::OK && status == 200 && body;
     loader_.reset();
     if (!success) {
-      if (status == 429) {
-        Fail("RATE_LIMITED");
-        return;
-      }
       Fail(status == 401 || status == 403 ? "AUTH_OR_RISK_CHALLENGE"
                                           : "REQUEST_FAILED");
       return;
@@ -944,7 +950,7 @@ private:
       Fail("NON_JSON_RESPONSE");
       return;
     }
-    if (Field(*spec_, "service") == "dmp") {
+    {
       const auto* statuses = json->GetDict().FindList("ret");
       if (statuses) {
         for (const auto& entry : *statuses) {

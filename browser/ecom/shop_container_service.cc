@@ -1724,7 +1724,14 @@ class ShopService final : public base::SupportsUserData::Data,
         task.control != TaskControl::kAgent || !TaskTabMatches(task) ||
         task.busy || task.query) return nullptr;
     task.last_activity = base::TimeTicks::Now();
-    task.query_step = std::string(step);
+    if (step != "reading") {
+      task.query_step = step == "loading" ? "小红书 · 加载页面"
+                        : step == "auth" ? "小红书 · 检查登录"
+                        : step == "note-data" ? "小红书 · 读取笔记"
+                        : step.starts_with("note-") ? "小红书 · 读取评论"
+                        : step.starts_with("search-") ? "小红书 · 读取搜索结果"
+                        : "小红书 · 等待页面响应";
+    }
     return task.research.get();
   }
 

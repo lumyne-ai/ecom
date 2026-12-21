@@ -164,7 +164,7 @@ class PageRead {
       return;
     }
     if (const auto* code = value->FindString("errorCode");
-        code && (*code == "AUTH_REQUIRED" || *code == "TAOBAO_ACCESS_RESTRICTED" ||
+        code && (*code == "TAOBAO_LIMITED_PRODUCT_PAGE" || *code == "AUTH_REQUIRED" || *code == "TAOBAO_ACCESS_RESTRICTED" ||
                  *code == "TAOBAO_LOGIN_REQUIRED" || *code == "PDD_VERIFICATION_REQUIRED")) {
       Fail(code->c_str());
       return;
@@ -262,7 +262,7 @@ class PageRead {
             (document.querySelector('[role=alert],.error-page,.error-wrapper')?.innerText ||
              (document.body?.innerText || '').slice(0, 320));
           if (/请求过于频繁|操作过于频繁|访问过于频繁|Too Many Requests/i.test(message)) return 'RATE_LIMITED';
-          if (/安全限制|访问受限|禁止访问/.test(message)) return 'ACCESS_RESTRICTED';
+          if (/安全限制|访问受限|禁止访问|访问异常提示|当前访问存在异常/.test(message)) return 'ACCESS_RESTRICTED';
           if (/安全验证|请完成验证|滑动验证/.test(message)) return 'VERIFICATION_REQUIRED';
           return 'clear';
         })())JS",
