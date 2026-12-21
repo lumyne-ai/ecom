@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {callMailbox} from '../../browser/session.mjs';
 import {fail} from '../../common.mjs';
+import {searchEndpoint,withSearchCard} from './card-page.mjs';
 
 const blockCodes = {
   'rate-limited':'XHS_RATE_LIMITED',
@@ -20,7 +21,7 @@ export async function withResearch(connection, container, query, run, deps = {})
   const identity = {sessionId, containerId:container.id};
   if (connection.endpoint.xhsTaskProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED','Ecom must support xhsTaskProtocol 1');
-  const taskId = deps.resumeTask ?? sessionId;
+  const taskId = deps.resumeTask ?? deps.card?.taskId ?? sessionId;
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(taskId))
     throw fail('INVALID_ARGUMENT','Expected a task UUID');
   const recovery = {taskId,containerId:container.id,instanceId:connection.endpoint.instanceId,
@@ -35,6 +36,7 @@ export async function withResearch(connection, container, query, run, deps = {})
     return receipt;
   }
   let attached = false;
+  let cardStep;
   const inbox = [];
   let result;
   async function request(action, message = {}) {
@@ -48,14 +50,14 @@ export async function withResearch(connection, container, query, run, deps = {})
   try {
     const opened = await request('open',{...query,taskId});
     attached = true;
-    {
-      const status = await task('status');
-      if (!status.tabOpen || status.panelState !== 'running')
-        throw fail('TASK_STATE_CHANGED','Original task is no longer running',{executed:true});
-      recovery.tabId = status.tabId;
-    }
+    const status = await task('status');
+    if (!status.tabOpen || status.panelState !== 'running' ||
+        (deps.card && (status.tabId !== deps.card.tabId || status.targetId !== deps.card.targetId)))
+      throw fail('TASK_STATE_CHANGED','Original task is no longer running',{executed:'unknown'});
+    recovery.tabId = status.tabId;
     async function step(action = 'poll', argument) {
-      const result = await request('step',{action,...(argument === undefined ? {} : {argument})});
+      const result = cardStep ? await cardStep(action,argument) :
+        await request('step',{action,...(argument === undefined ? {} : {argument})});
       if (!Array.isArray(result.events)) throw fail('PROTOCOL_MISMATCH','Browser returned invalid Xiaohongshu response events',{executed:true});
       for (const event of result.events) {
         const msg = String(event.response?.msg ?? event.response?.message ?? '');
@@ -101,17 +103,31 @@ export async function withResearch(connection, container, query, run, deps = {})
     const requestWaitsMs = [];
     // Check for restrictions before each action. The application schedules commands.
     const checkAccess = () => step();
-    result = await run({step,until,response,advance,checkAccess,requestWaitsMs,operationId:opened.operationId});
+    const execute = () => run({step,until,response,advance,checkAccess,requestWaitsMs,operationId:opened.operationId});
+    result = deps.card ? await (deps.withSearchCard ?? withSearchCard)(connection,deps.card,deps.cardId,()=>task('status'),
+      bound => { cardStep = bound; return execute(); },deps.observeComments) : await execute();
     {
       const partial = result.completeness?.failure;
-      const receipt = await task(partial ? 'handoff' : 'finish');
+      let keep = !!deps.card;
+      if (!keep && query.keyword && result.items?.length && connection.folder && status.targetId) {
+        try {
+          await searchEndpoint(connection);
+          result.cardTarget = status.targetId;
+          keep = true;
+        } catch (error) { result.cardUnavailable = error.code; }
+      }
+      const receipt = await task(partial ? 'handoff' : keep ? 'heartbeat' : 'finish');
+      if (keep && !partial && (!receipt.tabOpen || receipt.panelState !== 'running' ||
+          receipt.targetId !== status.targetId))
+        throw fail('TASK_STATE_CHANGED','Search task changed during the read',{executed:'unknown'});
+      if (keep && !partial) result.searchTaskOpen = true;
       Object.assign(result,{taskId,tabId:receipt.tabId,taskState:receipt.panelState,
         transport:'agent-task-page',pageClosed:!receipt.tabOpen});
       if (partial) partial.recovery = recovery;
     }
     return result;
   } catch (error) {
-    if (attached || deps.resumeTask || error.executed === 'unknown') {
+    if (attached || deps.card || deps.resumeTask || error.executed === 'unknown') {
       error.recovery = recovery;
       if (attached && error.executed !== 'unknown') {
         try { recovery.state = (await task('handoff')).panelState; }

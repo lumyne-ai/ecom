@@ -10,16 +10,19 @@ const native=name=>read('../../../browser/ecom/'+name);
 const commands=['item media','pinduoduo product-overview','1688 media','taobao qianniu-products',
   'xhs search','xhs note get','xhs auth status'];
 
-test('registered business reads have no debugging transport',()=>{
+test('business reads stay in Ecom and card reads use the bound task target',()=>{
   const contracts=JSON.parse(read('../capabilities.json')).commandContracts;
   for(const command of commands) {
     assert.equal(contracts[command].requires.nativeReadProtocol,1);
-    assert.doesNotMatch(JSON.stringify(contracts[command]),/9223|\bCDP\b/i);
+    assert.doesNotMatch(JSON.stringify(contracts[command]),/9223|9224/);
   }
   const data=new URL('../lib/data/',import.meta.url);
   for(const file of readdirSync(data,{recursive:true}).filter(x=>x.endsWith('.mjs')))
     assert.doesNotMatch(readFileSync(new URL(file.replaceAll('\\','/'),data),'utf8'),
-      /9223|browser\/cdp|withCdpTarget|cdpCommand|DevToolsActivePort|Runtime\.evaluate|Network\.getResponseBody|WebSocket/);
+      /9223|9224|DevToolsActivePort|new WebSocket|Target\.createTarget|Page\.bringToFront/);
+  const card=read('../lib/data/xiaohongshu/card-page.mjs');
+  assert.match(card,/task\.targetId !== targetId/);
+  assert.doesNotMatch(card,/Page\.navigate|Target\.activateTarget|Network\.getCookies/);
   for(const file of ['native_read.cc','page_read.h','product_read.h','alibaba1688_offer_capture.cc',
     'qianniu_products_response.cc','xhs_research_session.cc','native_session_service.cc'])
     assert.doesNotMatch(native(file),/DevToolsAgentHost|DispatchProtocolMessage|Runtime\.evaluate|Network\.enable|9223/);

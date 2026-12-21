@@ -178,9 +178,10 @@ export async function searchXhs(options, dependencies={}) {
   async function finish(doc) {
     if (output) await exportSearch(doc,output);
     const warnings = [];
-    try { rememberNoteLinks(connection,container.id,doc.items); }
+    try { rememberNoteLinks(connection,container.id,doc.items,doc); }
     catch { warnings.push('NOTE_LINK_CACHE_FAILED'); }
-    return {...doc,...(output ? {output} : {}),warnings};
+    const {cardTarget,...report} = doc;
+    return {...report,...(output ? {output} : {}),warnings};
   }
   return finish({...context,...await researchSearch(connection,container,query,
     {...dependencies,resumeTask:options['task-id']})});

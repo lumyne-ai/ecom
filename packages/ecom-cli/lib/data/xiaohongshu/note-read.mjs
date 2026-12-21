@@ -4,7 +4,7 @@ import {exists, fail, writeNew} from '../../common.mjs';
 import {discover, inspectInConnection, instanceOf} from '../../browser/session.mjs';
 import {downloadObservedMedia} from './media-download.mjs';
 import {researchNote} from './comments.mjs';
-import {lookupNoteLink} from './note-links.mjs';
+import {lookupNoteSource} from './note-links.mjs';
 
 const noteOrigin = 'https://www.xiaohongshu.com';
 const noteId = /^[a-f0-9]{24}$/;
@@ -27,6 +27,11 @@ export function parseNoteUrl(value) {
 }
 
 export function noteReadOptions(options) {
+  const source = options['search-task-id'];
+  if (source !== undefined && (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(source) ||
+      (options['task-id'] && options['task-id'] !== source))) {
+    throw fail('INVALID_ARGUMENT','Use the same search task UUID for handback');
+  }
   const hasId = options.id !== undefined;
   const hasUrl = options.url !== undefined;
   let target = hasId && noteId.test(options.id) ?
@@ -147,14 +152,23 @@ export async function readXhsNote(options, deps = {}) {
   }
   if (connection.endpoint.xhsTaskProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED','Use Ecom with xhsTaskProtocol 1');
+  const sourceTask = options['search-task-id'];
+  if (sourceTask && query.shareUrl)
+    throw fail('INVALID_ARGUMENT','Use the exact search result ID or note URL');
   let target = query.shareUrl ? await resolveShare(query.shareUrl,deps.resolveShare) : query;
-  if (options.id) {
-    const cached = parseNoteUrl(lookupNoteLink(connection,container.id,target.id));
+  const source = lookupNoteSource(connection,container.id,target.id,sourceTask ?? options['task-id']);
+  const card = source?.context;
+  if (sourceTask && !card)
+    throw fail('XHS_SEARCH_CONTEXT_MISSING','Use a note from this search in the original instance and container');
+  if (card && !card.targetId)
+    throw fail('CDP_NOT_ENABLED','Enable CDP on the selected Ecom instance and perform a new search');
+  if (options.id && !card) {
+    const cached = parseNoteUrl(source?.link);
     if (cached?.id === target.id) target = cached;
   }
   const {id,url} = target;
   const collected = await researchNote(connection,container,{id,url,commentScope},
-    {...deps,resumeTask:options['task-id']});
+    {...deps,card,resumeTask:options['task-id']});
   const note = projectPlatformNote(collected.rawNote,id);
   const {operationId,taskId,tabId,taskState,transport} = collected;
   let media;
@@ -171,6 +185,7 @@ export async function readXhsNote(options, deps = {}) {
   const result = {ok:!failure,schemaVersion:1,operationId,capturedAt:new Date().toISOString(),
     instance:instanceOf(connection),container:{id:container.id,name:container.name},
     transport,taskId,tabId,taskState,noteId:id,noteUrl:noteOrigin + '/explore/' + id,note,
+    ...(card ? {searchTaskId:card.taskId,navigation:'search-card',searchTaskOpen:!!collected.searchTaskOpen} : {}),
     coverage:{media:'platform-note',comments:commentScope === 'none' ? 'not-requested' : collected.completeness.complete ? 'complete' : 'partial'},
     ...(collected ? {rawNote:collected.rawNote,pageClosed:collected.pageClosed,requestWaitsMs:collected.requestWaitsMs} : {}),
     ...(collected?.comments ? {comments:collected.comments,source:{commentPages:collected.pages},

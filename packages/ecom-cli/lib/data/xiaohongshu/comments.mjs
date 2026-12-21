@@ -73,11 +73,26 @@ export class CommentPages {
 }
 
 export async function researchNote(connection, container, {url,id,commentScope}, deps) {
-  return withResearch(connection,container,{url},async flow => {
+  const query = deps.card ? {keyword:deps.card.keyword} : {url};
+  return withResearch(connection,container,query,async flow => {
+    if (deps.card && !deps.resumeTask) {
+      const prepared = await flow.step('card-prepare');
+      if (prepared.state === 'returning') {
+        await flow.until(async () => (await flow.step()).state === 'card-ready',
+          'XHS_SEARCH_CONTEXT_MISSING','Original result list is not visible');
+      } else if (!['card-ready','already-open'].includes(prepared.state)) {
+        throw fail('XHS_SEARCH_CONTEXT_MISSING','Original search page changed',{executed:true});
+      }
+      if (prepared.state !== 'already-open') {
+        const opened = await flow.step('card-open');
+        if (!['advanced','already-open'].includes(opened.state))
+          throw fail('XHS_CARD_UNAVAILABLE','No unique visible cover for this note on the original page',{executed:true});
+      }
+    }
     const rawNote = await flow.until(async () => {
       const result = await flow.step('note-data');
       return result.state === 'ready' && result.note?.noteId === id ? result.note : null;
-    },'XHS_NOTE_NOT_READY','Site did not load the requested note; use a current search result access link');
+    },'XHS_NOTE_NOT_READY','The requested note did not finish loading. Inspect the original task before continuing');
     if (commentScope === 'none') return {rawNote,operationId:flow.operationId,requestWaitsMs:[]};
     const comments = new CommentPages(id);
     const capture = async (kind,cursor,root = '') => {
@@ -101,5 +116,5 @@ export async function researchNote(connection, container, {url,id,commentScope},
       }
     } catch (error) { failure = error; }
     return {operationId:flow.operationId,rawNote,requestWaitsMs:flow.requestWaitsMs,...comments.summary(failure)};
-  },deps);
+  },{...deps,cardId:id,observeComments:commentScope !== 'none'});
 }

@@ -3055,10 +3055,12 @@
         "items": "id, title, author, likes, url, optional accessUrl, page, rank, type, author and media fields where returned",
         "pagination": "mode, requested pages returned, pageSize=20, hasMore (null if platform evidence is unavailable)",
         "source": "Redacted platform pages",
-        "taskId": "Agent task UUID, also in error.recovery on interruption",
-        "taskState": "completed, waiting or human",
+        "taskId": "Use as --search-task-id with a returned note ID while the original tab is open.",
+        "taskState": "running while a search tab is held for card reads, completed, waiting or human",
         "tabId": "Original tab",
-        "pageClosed": "Actual tab closure at receipt"
+        "pageClosed": "Actual tab closure at receipt",
+        "searchTaskOpen": "When true, finish this task explicitly after the last read",
+        "cardUnavailable": "Code when the selected Ecom profile has no usable CDP endpoint"
       },
       "compatibility": "Requires xhsTaskProtocol 1. Upgrade older desktops before reading.",
       "requires": {
@@ -3496,7 +3498,7 @@
         },
         "--url": {
           "type": "string",
-          "semantics": "HTTPS www.xiaohongshu.com note URL or xhslink.com share URL; prefer search accessUrl for a direct lookup"
+          "semantics": "HTTPS www.xiaohongshu.com note URL or xhslink.com share URL. Matching search results reuse the search tab."
         },
         "--comments": {
           "type": "string",
@@ -3520,6 +3522,10 @@
         "--task-id": {
           "type": "string",
           "semantics": "After handback, read only the same task and target without replaying navigation or actions"
+        },
+        "--search-task-id": {
+          "type": "string",
+          "semantics": "Search task UUID in the same instance and container. Requires Ecom CDP. No direct navigation fallback."
         }
       },
       "sideEffects": "none",
@@ -3532,9 +3538,12 @@
         "media": "With --download-media, local directory and per-asset status, byte count and SHA-256",
         "transport": "agent-task-page",
         "taskId": "Agent task UUID, also in error.recovery on interruption",
-        "taskState": "completed, waiting or human",
+        "taskState": "running while a search tab is held for card reads, completed, waiting or human",
         "tabId": "Original tab",
-        "pageClosed": "Actual tab closure at receipt"
+        "pageClosed": "Actual tab closure at receipt",
+        "searchTaskId": "Original search task UUID when reading a card",
+        "navigation": "search-card when reusing the search tab",
+        "searchTaskOpen": "When true, finish this task explicitly after the last read"
       },
       "errors": [
         "INVALID_ARGUMENT",
@@ -3551,9 +3560,17 @@
         "PROTOCOL_MISMATCH",
         "XHS_RATE_LIMITED",
         "TASK_STATE_CHANGED",
-        "XHS_CHECKPOINT_REQUIRED"
+        "XHS_CHECKPOINT_REQUIRED",
+        "XHS_SEARCH_CONTEXT_MISSING",
+        "XHS_CARD_UNAVAILABLE",
+        "CDP_NOT_ENABLED",
+        "CDP_ENDPOINT_INVALID",
+        "CDP_UNREACHABLE",
+        "CDP_COMMAND_FAILED",
+        "CDP_TIMEOUT",
+        "CDP_DISCONNECTED"
       ],
-      "compatibility": "Requires xhsTaskProtocol 1. Upgrade older desktops before reading.",
+      "compatibility": "Requires xhsTaskProtocol 1. Search cards use the verified CDP endpoint of the selected Ecom instance. Handback reads the original page without clicking.",
       "requires": {
         "nativeReadProtocol": 1,
         "xhsTaskProtocol": 1,

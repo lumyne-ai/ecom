@@ -15,13 +15,16 @@ function cacheFiles(folder, container) {
     .sort().reverse();
 }
 
-export function rememberNoteLinks(connection, container, items) {
+export function rememberNoteLinks(connection, container, items, search) {
   if (!connection.folder || !/^[a-f0-9-]{36}$/.test(container)) return;
   const links = Object.fromEntries(items.filter(item => item.accessUrl).map(item => [item.id,item.accessUrl]));
-  if (!Object.keys(links).length) return;
+  const context = search?.taskId
+    ? {instanceId:connection.endpoint.instanceId,taskId:search.taskId,tabId:search.tabId,
+       targetId:search.cardTarget,keyword:search.keyword,ids:items.map(item => item.id)} : null;
+  if (!context && !Object.keys(links).length) return;
   const now = Date.now();
   const previous = cacheFiles(connection.folder,container);
-  writeNew(path.join(connection.folder, `xhs-links-${container}-${now}-${randomUUID()}.json`), {createdAt:now,links});
+  writeNew(path.join(connection.folder, `xhs-links-${container}-${now}-${randomUUID()}.json`), {createdAt:now,links,context});
   for (const name of previous) {
     const file = path.join(connection.folder,name);
     try {
@@ -31,7 +34,7 @@ export function rememberNoteLinks(connection, container, items) {
   }
 }
 
-export function lookupNoteLink(connection, container, id) {
+export function lookupNoteSource(connection, container, id, taskId) {
   if (!connection.folder) return null;
   for (const name of cacheFiles(connection.folder,container).slice(0,64)) {
     const file = path.join(connection.folder,name);
@@ -40,7 +43,11 @@ export function lookupNoteLink(connection, container, id) {
       if (fs.statSync(file).size > 2 * 1024 * 1024) continue;
       const parsed = JSON.parse(fs.readFileSync(file,'utf8'));
       if (Date.now() - parsed.createdAt > ttl) break;
-      if (typeof parsed.links?.[id] === 'string') return parsed.links[id];
+      const context = parsed.context;
+      if (context && context.instanceId !== connection.endpoint.instanceId) continue;
+      if (taskId && taskId !== context?.taskId) continue;
+      if (context?.ids?.includes(id)) return {context};
+      if (!context && typeof parsed.links?.[id] === 'string') return {link:parsed.links[id]};
     } catch { /* A missing entry simply requires a current note URL. */ }
   }
   return null;
