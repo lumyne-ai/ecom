@@ -1,24 +1,40 @@
-import {requireNativeRead} from '../native-product.mjs';
-import {randomInt,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {callMailbox} from '../../browser/session.mjs';
 import {fail} from '../../common.mjs';
 
 const blockCodes = {
+  'rate-limited':'XHS_RATE_LIMITED',
   'login-required':'XHS_LOGIN_REQUIRED',
   'verification-required':'XHS_VERIFICATION_REQUIRED',
   'access-restricted':'XHS_ACCESS_RESTRICTED',
 };
 
 export async function withResearch(connection, container, query, run, deps = {}) {
-  requireNativeRead(connection);
-  if (connection.endpoint.xhsResearchProtocol !== 1) {
+  if (connection.endpoint.nativeReadProtocol !== 1 || connection.endpoint.xhsResearchProtocol !== 1) {
     throw fail('BROWSER_UPGRADE_REQUIRED','Use Ecom with xhsResearchProtocol 1');
   }
   const call = deps.call ?? callMailbox;
   const wait = deps.wait ?? sleep;
   const sessionId = randomUUID();
   const identity = {sessionId, containerId:container.id};
+  if (connection.endpoint.xhsTaskProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED','Ecom must support xhsTaskProtocol 1');
+  const taskId = deps.resumeTask ?? sessionId;
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(taskId))
+    throw fail('INVALID_ARGUMENT','Expected a task UUID');
+  const recovery = {taskId,containerId:container.id,instanceId:connection.endpoint.instanceId,
+    action:'Inspect task status. Take over the original tab, resolve the restriction, return control and use --task-id with the same target. Do not repeat navigation.'};
+  async function task(action) {
+    const receipt = await call(connection,{method:'task.'+action,taskId,
+      ...(action==='handoff' ? {deferActivation:true} : {})},10000);
+    if (receipt.taskId !== taskId || receipt.containerId !== container.id ||
+        (recovery.tabId !== undefined && receipt.tabId !== recovery.tabId) ||
+        (action === 'finish' && receipt.panelState !== 'completed'))
+      throw fail('PROTOCOL_MISMATCH','Unexpected Agent task',{executed:'unknown'});
+    return receipt;
+  }
+  let attached = false;
   const inbox = [];
   let result;
   async function request(action, message = {}) {
@@ -30,14 +46,29 @@ export async function withResearch(connection, container, query, run, deps = {})
     return result;
   }
   try {
-    const opened = await request('open',query);
+    const opened = await request('open',{...query,taskId});
+    attached = true;
+    {
+      const status = await task('status');
+      if (!status.tabOpen || status.panelState !== 'running')
+        throw fail('TASK_STATE_CHANGED','Original task is no longer running',{executed:true});
+      recovery.tabId = status.tabId;
+    }
     async function step(action = 'poll', argument) {
       const result = await request('step',{action,...(argument === undefined ? {} : {argument})});
       if (!Array.isArray(result.events)) throw fail('PROTOCOL_MISMATCH','Browser returned invalid Xiaohongshu response events',{executed:true});
+      for (const event of result.events) {
+        const msg = String(event.response?.msg ?? event.response?.message ?? '');
+        const code = event.httpStatus === 429 || /频繁|限流/.test(msg) ? 'XHS_RATE_LIMITED'
+          : event.httpStatus === 401 || /请登录|未登录|登录失效/.test(msg) ? 'XHS_LOGIN_REQUIRED'
+          : /验证|验证码/.test(msg) ? 'XHS_VERIFICATION_REQUIRED'
+          : event.httpStatus === 403 || /安全限制|访问受限/.test(msg) ? 'XHS_ACCESS_RESTRICTED' : null;
+        if (code) throw fail(code,'Xiaohongshu stopped this read',{executed:true,httpStatus:event.httpStatus});
+      }
       inbox.push(...result.events);
       if (inbox.length > 30) throw fail('XHS_UNEXPECTED_RESPONSES','Too many unmatched Xiaohongshu responses',{executed:true});
       const blocker = Object.hasOwn(blockCodes,result.state) ? blockCodes[result.state] : null;
-      if (blocker) throw fail(blocker,'Open the Xiaohongshu front site in the same Ecom container and check its current access state',
+      if (blocker) throw fail(blocker,'Check access on the original Xiaohongshu page',
         {executed:true,operationId:result.operationId});
       return result;
     }
@@ -50,34 +81,48 @@ export async function withResearch(connection, container, query, run, deps = {})
       } while (performance.now() < deadline);
       throw fail(code,label,{executed:true,operationId:opened.operationId});
     }
-    async function response(matches, code, waitingAction) {
+    async function response(matches, code) {
       const result = await until(async () => {
         const index = inbox.findIndex(matches);
         if (index >= 0) return inbox.splice(index,1)[0];
-        await step(waitingAction);
-        if (waitingAction) await wait(250);
+        await step();
       },code,'Site did not return the expected Xiaohongshu response');
       if (result.httpStatus === 429) throw fail('XHS_RATE_LIMITED','Xiaohongshu rate limited this read',{executed:true,httpStatus:429});
       if (result.httpStatus !== 200) throw fail('XHS_HTTP_ERROR','Xiaohongshu did not return HTTP 200',{executed:true,httpStatus:result.httpStatus});
       if (result.response?.success !== true) throw fail('XHS_REQUEST_REJECTED','Xiaohongshu rejected this read',{executed:true});
       return result;
     }
-    const advance = (action, argument) => until(async () =>
-      (await step(action,argument)).state === 'advanced', 'XHS_CONTROL_UNAVAILABLE',
-    'Xiaohongshu did not expose the required visible control');
-    const requestWaitsMs = [];
-    const pace = async () => {
-      const delay = randomInt(2000,3001);
-      requestWaitsMs.push(delay);
-      await wait(delay);
+    const advance = (action, argument) => {
+      if (deps.resumeTask) throw fail('XHS_CHECKPOINT_REQUIRED','Resume only reads data already present on the original page',{executed:true});
+      return until(async () =>
+        (await step(action,argument)).state === 'advanced', 'XHS_CONTROL_UNAVAILABLE',
+        'Xiaohongshu did not expose the required visible control');
     };
-    result = await run({step,until,response,advance,pace,requestWaitsMs,operationId:opened.operationId});
+    const requestWaitsMs = [];
+    // Check for restrictions before each action. The application schedules commands.
+    const checkAccess = () => step();
+    result = await run({step,until,response,advance,checkAccess,requestWaitsMs,operationId:opened.operationId});
+    {
+      const partial = result.completeness?.failure;
+      const receipt = await task(partial ? 'handoff' : 'finish');
+      Object.assign(result,{taskId,tabId:receipt.tabId,taskState:receipt.panelState,
+        transport:'agent-task-page',pageClosed:!receipt.tabOpen});
+      if (partial) partial.recovery = recovery;
+    }
+    return result;
+  } catch (error) {
+    if (attached || deps.resumeTask || error.executed === 'unknown') {
+      error.recovery = recovery;
+      if (attached && error.executed !== 'unknown') {
+        try { recovery.state = (await task('handoff')).panelState; }
+        catch { recovery.state = 'inspect'; }
+      }
+    }
+    throw error;
   } finally {
-    if (result) result.pageClosed = false;
-    try {
-      await request('close');
-      if (result) result.pageClosed = true;
-    } catch { /* The browser expires a lost session. */ }
+    // A managed session detaches only the reader lease. The task owns its tab.
+    if (attached) {
+      try { await request('close'); } catch { /* Lease expires independently. */ }
+    }
   }
-  return result;
 }

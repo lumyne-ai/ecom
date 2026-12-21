@@ -28,12 +28,13 @@ test('registered business reads have no debugging transport',()=>{
 test('reject old builds before navigation and mismatched native receipts',async()=>{
   const container={id:'a'},query={method:'taobao.item.media'},connection={endpoint:{}};
   let calls=0;
-  const receipt={productRead:{},operationId:'op',containerId:'a',closeRequested:true,visibleTabsCreated:false};
+  const receipt={productRead:{},operationId:'op',containerId:'a',closeRequested:false,taskId:'t',taskState:'completed',visibleTabsCreated:false};
   const call=async()=>{calls++;return receipt;};
   await assert.rejects(readProduct(connection,container,query,call),{code:'BROWSER_UPGRADE_REQUIRED'});
   assert.equal(calls,0);
   connection.endpoint.nativeReadProtocol=1;
-  for(const change of [{containerId:'b'},{closeRequested:false},{visibleTabsCreated:true},{productRead:null}])
+  connection.endpoint.managedPageReadProtocol=1;
+  for(const change of [{containerId:'b'},{closeRequested:true},{visibleTabsCreated:true},{productRead:null}])
     await assert.rejects(readProduct(connection,container,query,async()=>({...receipt,...change})),{code:'PROTOCOL_MISMATCH'});
   assert.equal((await readProduct(connection,container,query,call)).operationId,'op');
 });
@@ -128,4 +129,32 @@ test('Taobao callback reader preserves site behavior and ignores unrelated scrip
   assert.equal(seen,payload);
   assert.equal(page.mtopjsonp22,original);
   assert.deepEqual(JSON.parse(page.__ecomReadBatch().events[0].body),payload);
+});
+
+test('the shipped XHS script stops before a click even on a plain security page',()=>{
+  const source=native('xhs_research_session.cc').split('R"JS(')[1].split(')JS"')[0];
+  for (const [text,state] of [['安全限制','access-restricted'],['访问受限','access-restricted'],
+    ['请求过于频繁','rate-limited'],['请完成验证','verification-required']]) {
+    const run=runInNewContext(source,{document:{title:'',body:{innerText:text}},
+      location:{origin:'https://www.xiaohongshu.com'}});
+    assert.equal(run({action:'search-filter'}).state,state);
+  }
+  const id='0123456789abcdef01234567';
+  const note={noteId:id,desc:'原文',imageList:[{index:1},{index:2}]};
+  const run=runInNewContext(source,{document:{title:'',body:{innerText:''},querySelectorAll:()=>[]},
+    location:{origin:'https://www.xiaohongshu.com',pathname:'/explore/'+id},
+    window:{__INITIAL_STATE__:{note:{noteDetailMap:{[id]:{note}}}}}});
+  assert.equal(run({action:'note-data',id}).note,note);
+});
+
+test('managed read paths do not create a mirror or close the original tab on failure',()=>{
+  const page=native('page_read.h');
+  assert.doesNotMatch(page,/WebContents::Create\(|ClosePage\(|NEW_BACKGROUND_TAB/);
+  assert.match(page,/ManagedReadPage/);
+  const service=native('shop_container_service.cc');
+  const open=service.slice(service.indexOf('  base::DictValue OpenTask('),service.indexOf('  void ProbeTaskLogin('));
+  assert.ok(open.indexOf('make_unique<NativeRead>')>=0);
+  assert.ok(open.indexOf('make_unique<NativeRead>')<open.indexOf('LoadURL('));
+  assert.equal(open.match(/LoadURL\(/g).length,1);
+  assert.ok(open.indexOf('if (defer)')<open.indexOf('LoadURL('));
 });

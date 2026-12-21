@@ -1,8 +1,7 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {exists,fail} from '../../common.mjs';
-import {discover,inspectInConnection,callMailbox} from '../../browser/session.mjs';
+import {discover,inspectInConnection} from '../../browser/session.mjs';
 import {parseNoteUrl} from './note-read.mjs';
 import {withResearch} from './research.mjs';
 import {rememberNoteLinks} from './note-links.mjs';
@@ -81,7 +80,7 @@ export function projectSearchPages(keyword, pages) {
         interactions:card.interact_info ?? null,cover:card.cover ?? null,images:card.image_list ?? null});
     }
   }
-  return {transport:'hidden-page-network',pageClosed:true,keyword,count:items.length,noteCount:items.length,otherItems,items,
+  return {transport:'agent-task-page',pageClosed:false,keyword,count:items.length,noteCount:items.length,otherItems,items,
     pagination:{mode:'platform',pages:pages.map(page => page.page),pageSize:20,hasMore:pages.at(-1).response.data.has_more},
     source:{pages}};
 }
@@ -90,10 +89,10 @@ async function researchSearch(connection, container, query, dependencies) {
   const {keyword,startPage,pages,selections} = query;
   return withResearch(connection,container,{keyword},async flow => {
     const active = [];
-    const readPage = async (expected, waitingAction) => {
+    const readPage = async (expected) => {
       const event = await flow.response(event => event.kind === 'search' && event.page === expected &&
         active.every(({type,tag}) => event.filters?.some(filter => filter.type === type && filter.tags?.includes(tag))),
-      'XHS_SEARCH_RESPONSE_MISSING',waitingAction);
+      'XHS_SEARCH_RESPONSE_MISSING');
       if (event.pageSize !== 20) throw fail('XHS_PAGE_SIZE_CHANGED','Xiaohongshu changed its search page size',{executed:true});
       if (!Array.isArray(event.response.data?.items) || typeof event.response.data.has_more !== 'boolean') {
         throw fail('XHS_SEARCH_REJECTED','Xiaohongshu did not return a valid search page',{executed:true});
@@ -102,7 +101,7 @@ async function researchSearch(connection, container, query, dependencies) {
     };
     let current = await readPage(1);
     for (const selection of selections) {
-      await flow.pace();
+      await flow.checkAccess();
       try {
         await flow.advance('search-filter',selection.group + '|' + selection.label);
         active.push(selection);
@@ -121,9 +120,9 @@ async function researchSearch(connection, container, query, dependencies) {
     for (let page = 1; ; page++) {
       if (page >= startPage) captured.push(current);
       if (page === end || !current.response.data.has_more) break;
-      await flow.pace();
+      await flow.checkAccess();
       await flow.advance('search-next');
-      current = await readPage(page+1,'search-next');
+      current = await readPage(page+1);
     }
     if (!captured.length) throw fail('START_PAGE_UNAVAILABLE','The website ended before the requested start page',{executed:true});
     return {operationId:flow.operationId,...projectSearchPages(keyword,captured),requestWaitsMs:flow.requestWaitsMs};
@@ -169,12 +168,9 @@ export async function searchXhs(options, dependencies={}) {
   }
   const connect=dependencies.discover??discover;
   const inspect=dependencies.inspect??inspectInConnection;
-  const call=dependencies.call??callMailbox;
   const connection=connect(options);
-  if (connection.endpoint.xhsResearchProtocol !== 1 && (connection.endpoint.xhsPageSearchProtocol !== 1 ||
-      startPage !== 1 || pages !== 1 || selections.length)) {
-    throw fail('BROWSER_UPGRADE_REQUIRED','Use Ecom with xhsResearchProtocol 1 for search filters and pagination');
-  }
+  if (connection.endpoint.xhsTaskProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED','Use Ecom with xhsTaskProtocol 1');
   const {container}=await inspect(connection,options.container);
   if(container.platform!=='xiaohongshu')throw fail('XHS_CONTAINER_REQUIRED','Select a Xiaohongshu account container');
   const context = {ok:true,schemaVersion:1,instance:{id:connection.endpoint.instanceId,channel:connection.channel},
@@ -186,14 +182,6 @@ export async function searchXhs(options, dependencies={}) {
     catch { warnings.push('NOTE_LINK_CACHE_FAILED'); }
     return {...doc,...(output ? {output} : {}),warnings};
   }
-  if (connection.endpoint.xhsResearchProtocol === 1) {
-    const doc = {...context,...await researchSearch(connection,container,query,dependencies)};
-    return finish(doc);
-  }
-  const searchId=((BigInt(Date.now())<<64n)+BigInt(crypto.randomInt(2147483647))).toString(36).toUpperCase();
-  const result=await call(connection,{method:'business.read',operation:'xhs.search-page',containerId:container.id,params:{keyword,search_id:searchId}},30000);
-  if(result.containerId!==container.id||result.businessOperation!=='xhs.search-page')
-    throw fail('PROTOCOL_MISMATCH','Search response does not match the pinned container',{executed:'unknown',operationId:result.operationId});
-  const doc = {...context,operationId:result.operationId,...validateSearchResult(result.data,keyword)};
-  return finish(doc);
+  return finish({...context,...await researchSearch(connection,container,query,
+    {...dependencies,resumeTask:options['task-id']})});
 }

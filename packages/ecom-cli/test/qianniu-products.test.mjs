@@ -16,7 +16,7 @@ function result() {
         newPlatformField:{values:[null,0,false,'']}}],column:[{name:'startDate_m'}]},
     }}}},
   };
-  return {containerId:'shop-1',visibleTabsCreated:false,closeRequested:true,
+  return {containerId:'shop-1',visibleTabsCreated:false,closeRequested:false,taskId:'t',taskState:'completed',
     pagination:{pages:1,total:1,pageSize:20,complete:true},
     pages:[{page:1,hasPublishedAt:true,items:[{...item}],response}]};
 }

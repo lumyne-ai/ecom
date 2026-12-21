@@ -134,7 +134,7 @@ export async function requestInConnection(connection,options) {
   const container=resolveContainer(listed.containers,options.container);
   const body=await callMailbox(connection,{method:'session.get',containerId:container.id,url},60000);
   if(body.containerId!==container.id||body.httpStatus!==200||!Object.hasOwn(body,'data'))throw fail('PROTOCOL_MISMATCH','Session response does not match selected container or JSON response contract',{operationId:body.operationId,executed:'unknown'});
-  return {ok:true,schemaVersion:1,operationId:body.operationId,instance:instanceOf(connection),container,request:{method:'GET',url},httpStatus:body.httpStatus,data:body.data,businessStatus:'not-evaluated'};
+  return {ok:true,schemaVersion:1,operationId:body.operationId,taskId:body.taskId,taskState:body.taskState,instance:instanceOf(connection),container,request:{method:'GET',url},httpStatus:body.httpStatus,data:body.data,businessStatus:'not-evaluated'};
 }
 export async function registeredReadInConnection(connection,options,operation,params,registryHash,route,signedRoute) {
   if(connection.endpoint.businessReadProtocol!==1)throw fail('BROWSER_UPGRADE_REQUIRED','This operation needs an Ecom build with native business read protocol 1');
@@ -149,7 +149,7 @@ export async function registeredReadInConnection(connection,options,operation,pa
     throw error;
   });
   if(body.containerId!==container.id||body.businessOperation!==operation||body.httpStatus!==200||!Object.hasOwn(body,'data'))throw fail('PROTOCOL_MISMATCH','Registered response differs from the pinned container or operation',{operationId:body.operationId,executed:'unknown'});
-  return {ok:true,schemaVersion:1,operationId:body.operationId,instance:instanceOf(connection),container,operation,httpStatus:body.httpStatus,data:body.data,...(Array.isArray(body.dataFlows)&&body.dataFlows.length?{dataFlows:body.dataFlows}:{}),transport:'native-business-read',identityBinding:'container-bound-account',...(managed?{signedDataReadProtocol:1}:signedRoute?{signedBusinessRouteProtocol:1}:useRoute?{businessRouteProtocol:1}:{registryHash})};
+  return {ok:true,schemaVersion:1,operationId:body.operationId,taskId:body.taskId,taskState:body.taskState,instance:instanceOf(connection),container,operation,httpStatus:body.httpStatus,data:body.data,...(Array.isArray(body.dataFlows)&&body.dataFlows.length?{dataFlows:body.dataFlows}:{}),transport:'native-business-read',identityBinding:'container-bound-account',...(managed?{signedDataReadProtocol:1}:signedRoute?{signedBusinessRouteProtocol:1}:useRoute?{businessRouteProtocol:1}:{registryHash})};
 }
 export async function openBusinessPageInConnection(connection,options,operation,entryUrl,registryHash,route) {
   const useRoute=connection.endpoint.businessRouteProtocol===1&&route!==undefined;
@@ -191,6 +191,9 @@ function safeDiagnostics(value) {
   return Object.keys(result).length?result:undefined;
 }
 export async function callMailbox({folder,endpoint},payload,timeoutMs=10000) {
+  if ((['session.get','business.read'].includes(payload.method) || /^sycm[.].+[.]report$/.test(payload.method)) &&
+      endpoint.managedPageReadProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED','Use Ecom with managedPageReadProtocol 1');
   checkMailboxPath(folder,true);checkMailboxPath(path.join(folder,'endpoint.json'));
   const current=JSON.parse(fs.readFileSync(path.join(folder,'endpoint.json'),'utf8'));
   if(current.pid!==endpoint.pid || current.instanceId!==endpoint.instanceId || current.authToken!==endpoint.authToken) throw fail('INSTANCE_CHANGED','Instance changed before submission; discover it again');
@@ -214,7 +217,10 @@ export async function callMailbox({folder,endpoint},payload,timeoutMs=10000) {
       if(body.ok!==true) {
         const code=/^[A-Z][A-Z0-9_]{0,63}$/.test(body.error?.code??'')?body.error.code:'BROWSER_ERROR';
         const diagnostics=safeDiagnostics(body.error?.diagnostics);
-        throw fail(code,'Ecom refused the request: '+code,{operationId:id,executed:body.error?.executed??'unknown',...(Number.isInteger(body.error?.httpStatus)?{httpStatus:body.error.httpStatus}:{}),...(diagnostics?{diagnostics}:{})});
+        const recovery = /^[0-9a-f-]{36}$/.test(body.taskId ?? '') ? {
+          taskId:body.taskId,instanceId:endpoint.instanceId,action:'Inspect and take over this task before any further request',
+        } : undefined;
+        throw fail(code,'Ecom refused the request: '+code,{operationId:id,recovery,executed:body.error?.executed??'unknown',...(Number.isInteger(body.error?.httpStatus)?{httpStatus:body.error.httpStatus}:{}),...(diagnostics?{diagnostics}:{})});
       }
       return body;
     }

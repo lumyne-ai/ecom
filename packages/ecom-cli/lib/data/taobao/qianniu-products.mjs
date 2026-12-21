@@ -47,7 +47,7 @@ function validateResponse(page,total) {
 
 export function validateQianniuProductResult(result,containerId,input) {
   const {pagination,pages}=result;
-  if(result.containerId!==containerId||result.visibleTabsCreated!==false||result.closeRequested!==true||
+  if(result.containerId!==containerId||result.visibleTabsCreated!==false||result.closeRequested!==false||!result.taskId||result.taskState!=='completed'||
       !Number.isSafeInteger(pagination?.total)||pagination.total<0||pagination.pageSize!==pageSize||
       !Array.isArray(pages)||!pages.length||pages.length!==pagination.pages||
       typeof pagination.complete!=='boolean'||pages.length>(input.all?maxPages:input.maxPages)) {
@@ -108,15 +108,15 @@ export async function qianniuProducts(options) {
   try {
     result=await read();
   } catch(error) {
-    if(recovered||error.executed==='unknown'||error.code!=='QIANNIU_LOGIN_REQUIRED')throw error;
+    if(error.recovery?.taskId||recovered||error.executed==='unknown'||error.code!=='QIANNIU_LOGIN_REQUIRED')throw error;
     await recoverLogin();
     recovered=true;
     result=await read();
   }
   const data=validateQianniuProductResult(result,container.id,input);
   const unchanged=before===await snapshot();
-  return {ok:true,schemaVersion:1,businessStatus:'success',operationId:result.operationId,
+  return {ok:true,schemaVersion:1,businessStatus:'success',operationId:result.operationId,taskId:result.taskId,taskState:result.taskState,
     instance:instanceOf(connection),container:{id:container.id,name:container.name},source:page,
     transport:'qianniu-background-page',filters:input.filters,...data,loginRecovered:recovered,
-    visibleTabs:{createdByRead:false,unchanged},cleanup:'closed'};
+    visibleTabs:{createdByRead:false,unchanged},cleanup:'task-managed'};
 }

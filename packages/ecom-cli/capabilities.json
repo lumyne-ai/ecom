@@ -41,18 +41,20 @@
         }
       },
       "requires": {
-        "transport": "native Ecom mailbox and hidden container page",
+        "transport": "native Ecom mailbox and Agent task page",
         "alibaba1688OfferProtocol": 1,
-        "nativeReadProtocol": 1
+        "nativeReadProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "sideEffects": "local-write",
-      "authorization": "Read one exact 1688 offer in the selected Ecom account's hidden page and write a new private JSON report",
+      "authorization": "Read one exact 1688 offer in the selected Ecom account's Agent task page and write a new private JSON report",
       "output": {
         "status": "completed or partial capture",
         "output": "One JSON file. Report fields include mainImages, galleryImages, mainVideos, price, skus, attributes, certificates, packaging and descriptionImages",
         "coverage": "Per-category count and captured, absent, partial or unavailable status"
       },
-      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization.",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "item open": {
       "description": "Open or reuse a readable Taobao or Tmall product tab in the selected buyer container; managed tasks finish after verification and close after five minutes",
@@ -199,11 +201,12 @@
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Read a product in the selected container on a hidden page and write a new private media report",
+      "authorization": "Read a product in the selected container on an Agent task page and write a new private media report",
       "requires": {
-        "transport": "native Ecom mailbox and hidden container page",
+        "transport": "native Ecom mailbox and Agent task page",
         "verifiedPlatform": "macOS",
-        "nativeReadProtocol": 1
+        "nativeReadProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "output": {
         "status": "completed or partial",
@@ -211,7 +214,8 @@
         "output": "New private JSON report. Each detail.skus entry includes price (displayed price text) and priceLabel (its platform title or null) when a displayed price is observed, and paidPrice (price text titled 到手价) when observed. Unobserved prices are omitted.",
         "operationId": "Native operation ID of selected attempt"
       },
-      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization.",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "cdp endpoint": {
       "options": {
@@ -1399,7 +1403,11 @@
         "INSTANCE_CHANGED",
         "PROTOCOL_MISMATCH",
         "OPERATION_TIMEOUT"
-      ]
+      ],
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "taobao qianniu-products": {
       "description": "Read the complete platform responses for the selected Qianniu My Products on-sale pages.",
@@ -1438,7 +1446,8 @@
       },
       "requires": {
         "qianniuProductsRawProtocol": 1,
-        "nativeReadProtocol": 1
+        "nativeReadProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "sideEffects": "local-write",
       "browserEffects": "Reads the shop page in a browser-owned background context without creating tabs",
@@ -1450,7 +1459,8 @@
       },
       "operationEffect": "read",
       "externalSideEffects": "may-submit-login",
-      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization.",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "pinduoduo product-overview": {
       "description": "Read the eight displayed 商品概况 metrics and matching trend for an exact Shanghai date or inclusive range.",
@@ -1482,7 +1492,8 @@
         "browser": "Ecom with native background reads",
         "ocr": "Tesseract with English data",
         "nativeReadProtocol": 1,
-        "optionalOcrResizing": "ImageMagick magick"
+        "optionalOcrResizing": "ImageMagick magick",
+        "managedPageReadProtocol": 1
       },
       "sideEffects": "local-write",
       "browserEffects": "Hidden read task. On AUTH_REQUIRED verify the account and recover in an isolated window before at most one read retry.",
@@ -1496,7 +1507,8 @@
       },
       "externalSideEffects": "may-submit-login",
       "operationEffect": "read",
-      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization.",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "data routes": {
       "description": "List signed read definitions shipped by the CLI.",
@@ -1549,10 +1561,12 @@
         }
       },
       "requires": {
-        "signedDataReadProtocol": 1
+        "signedDataReadProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "sideEffects": "none",
-      "authorization": "Signed read using the selected store's Ecom session. Authentication stays inside the browser."
+      "authorization": "Signed read using the selected store's Ecom session. Authentication stays inside the browser.",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "erp wangdiantong-orders": {
       "description": "Read complete Wangdiantong orders for a specified shop and payment-date range and return separate orders and orderItems arrays.",
@@ -1590,7 +1604,8 @@
         }
       },
       "requires": {
-        "signedDataReadProtocol": 1
+        "signedDataReadProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "sideEffects": "none",
       "authorization": "Read-only web queries in the selected Wangdiantong ERP container.",
@@ -1599,7 +1614,8 @@
         "data.orders": "Order rows keyed by tradeId.",
         "data.orderItems": "Item rows joined by orderTradeId to orders.tradeId; itemIndex preserves line order.",
         "coverage": "Verified page and row counts for each payment date."
-      }
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm operations": {
       "options": {
@@ -1658,7 +1674,11 @@
         "dateType": "day",
         "supportedDateRange": "First and last selectable calendar days",
         "productStatuses": "Platform codes and labels for online and delisted products"
-      }
+      },
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-roi create": {
       "description": "Create a temporary daily Shengyicanmou item ROI report with all currently available fields and both product statuses.",
@@ -1692,7 +1712,8 @@
       "sideEffects": "local-write",
       "authorization": "Creates one non-updating temporary platform report in the selected shop.",
       "requires": {
-        "sycmRoiReportProtocol": 1
+        "sycmRoiReportProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "output": {
         "reportId": "Temporary report ID to pass to read and cleanup",
@@ -1703,7 +1724,8 @@
         "itemIds": "Empty array for all products"
       },
       "operationEffect": "external-write",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-roi read": {
       "description": "Retrieve one platform workbook and deliver the original Excel file, decoded JSON, or both. Resume from a retained receipt without contacting the platform.",
@@ -1754,7 +1776,11 @@
         "recovery": "Local workbook and receipt paths for resuming without platform access."
       },
       "operationEffect": "external-write",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-roi cleanup": {
       "description": "Remove a temporary ROI report created by this running Ecom instance in the same container.",
@@ -1780,14 +1806,16 @@
       "sideEffects": "local-write",
       "authorization": "Deletes only the temporary report owned by the selected native instance and container.",
       "requires": {
-        "sycmRoiReportProtocol": 1
+        "sycmRoiReportProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "output": {
         "reportId": "Report identity",
         "temporaryReportDeleted": "True on successful deletion"
       },
       "operationEffect": "external-write",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-report list": {
       "description": "List the supported 商品 reports and exact platform paths.",
@@ -1796,7 +1824,11 @@
           "type": "boolean"
         }
       },
-      "sideEffects": "none"
+      "sideEffects": "none",
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-report catalog": {
       "description": "Read the live date window, filters and fields for a 商品 report.",
@@ -1872,8 +1904,10 @@
         "filters": "Available enum codes and selected values for this report"
       },
       "requires": {
-        "sycmItemTableReportProtocol": 1
-      }
+        "sycmItemTableReportProtocol": 1,
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-report create": {
       "description": "Create one non-updating 商品 report using all applicable fields.",
@@ -1950,7 +1984,8 @@
       "sideEffects": "local-write",
       "authorization": "Creates one non-updating temporary platform report in the selected shop.",
       "requires": {
-        "sycmItemTableReportProtocol": 1
+        "sycmItemTableReportProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "output": {
         "reportId": "Temporary report ID to pass to read and cleanup",
@@ -1963,7 +1998,8 @@
         "device": "The platform terminal scope: overall, pc or wireless"
       },
       "operationEffect": "external-write",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-report read": {
       "description": "Retrieve one platform workbook and deliver the original Excel file, decoded JSON, or both. Resume from a retained receipt without contacting the platform.",
@@ -2037,10 +2073,12 @@
         "recovery": "Local workbook and receipt paths for resuming without platform access."
       },
       "requires": {
-        "sycmItemTableReportProtocol": 1
+        "sycmItemTableReportProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "operationEffect": "external-write",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-report cleanup": {
       "description": "Remove a temporary 商品 report created by this instance and verify deletion.",
@@ -2087,14 +2125,16 @@
       "sideEffects": "local-write",
       "authorization": "Deletes only the temporary report owned by the selected native instance and container.",
       "requires": {
-        "sycmItemTableReportProtocol": 1
+        "sycmItemTableReportProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "output": {
         "reportId": "Report identity",
         "temporaryReportDeleted": "True on successful deletion"
       },
       "operationEffect": "external-write",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-overall catalog": {
       "description": "Read the live date grains, date window, authorized shop, product statuses and terminal fields for 商品-整体.",
@@ -2146,8 +2186,10 @@
         "dateTypes": "All currently supported grains"
       },
       "requires": {
-        "sycmItemOverallReportProtocol": 1
-      }
+        "sycmItemOverallReportProtocol": 1,
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-overall create": {
       "description": "Create a temporary 商品-整体 report for the requested grain and terminal, with every applicable field.",
@@ -2200,7 +2242,8 @@
       "sideEffects": "local-write",
       "authorization": "Creates one non-updating temporary platform report in the selected shop.",
       "requires": {
-        "sycmItemOverallReportProtocol": 1
+        "sycmItemOverallReportProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "output": {
         "reportId": "Temporary report ID to pass to read and cleanup",
@@ -2213,7 +2256,8 @@
         "device": "The platform terminal scope: overall, pc or wireless"
       },
       "operationEffect": "external-write",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "dmp competitor-report": {
       "description": "Read DMP product growth path and all five audience dimensions for one competitor product.",
@@ -2297,13 +2341,15 @@
       "authorization": "Reads fixed, registered DMP endpoints in the named store container. Credentials stay in Ecom; platform verification stops the batch.",
       "requires": {
         "businessReadProtocol": 1,
-        "dmpGrowthRoutes": "compiled DMP growth and audience operations"
+        "dmpGrowthRoutes": "compiled DMP growth and audience operations",
+        "managedPageReadProtocol": 1
       },
       "output": {
         "status": "complete, partial, or unavailable",
         "periods": "Growth dates, comparison dates, and an independently requested rolling audience window",
         "modules": "Per-module request context, complete platform business response, and explicit status. Audience includes all five raw dimension responses."
-      }
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "alimama keyword-trend": {
       "description": "Read daily market trends for one keyword across the industry categories offered by Alimama, including the platform's All option when present.",
@@ -2363,14 +2409,16 @@
         "registeredModules": [
           1571,
           1541
-        ]
+        ],
+        "managedPageReadProtocol": 1
       },
       "output": {
         "period": "Actual inclusive query bounds in Asia/Shanghai",
         "status": "complete, partial or empty",
         "categoryLookup": "Original platform category response and receipt for the exact keyword",
         "results": "One entry per returned category with daily values under their original platform keys and the complete raw trend response"
-      }
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm chat-records": {
       "description": "Read Shengyicanmou Wangwang consultation pages and each consultation's chat messages.",
@@ -2426,7 +2474,11 @@
         "totalConsultations": "Platform consultation count over the full filter, regardless of the list page cap",
         "listPages": "Original consultation responses with page and operation IDs",
         "chats": "Indexed by consultation list page and zero-based row index, with original message responses and counts"
-      }
+      },
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm shop-overview": {
       "description": "Read the three source responses for the Shengyicanmou homepage shop overview card.",
@@ -2464,7 +2516,11 @@
       "output": {
         "requestedDate": "Date sent to the overview and trend in Asia/Shanghai",
         "responses": "monthlyOverview, monthlyTrend and experienceScorecard. Each contains request metadata, operation ID, HTTP status and the complete native-redacted platform JSON envelope."
-      }
+      },
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-loss": {
       "description": "Read the last seven completed days of 商品360 jump-loss destination rankings and detail-module metrics for one owned Taobao/Tmall product.",
@@ -2507,14 +2563,16 @@
       "sideEffects": "none",
       "authorization": "Read two registered Sycm endpoints in one selected shop. Optional sign-in recovery may open the selected shop.",
       "requires": {
-        "businessReadProtocol": 1
+        "businessReadProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "output": {
         "status": "complete or partial if the platform blocks a destination group",
         "period": "Seven inclusive calendar dates ending yesterday in Asia/Shanghai",
         "tables.destinations": "All detail modules. Separate bought and did-not-buy rankings with group pagination receipts and raw platform rows.",
         "tables.modules": "One row per platform detail module with exposure, interaction, loss, loss rate and raw platform fields."
-      }
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-overall read": {
       "description": "Retrieve one platform workbook and deliver the original Excel file, decoded JSON, or both. Resume from a retained receipt without contacting the platform.",
@@ -2566,10 +2624,12 @@
         "recovery": "Local workbook and receipt paths for resuming without platform access."
       },
       "requires": {
-        "sycmItemOverallReportProtocol": 1
+        "sycmItemOverallReportProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "operationEffect": "external-write",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm item-overall cleanup": {
       "description": "Remove only a 商品-整体 report created by the same Ecom instance and container.",
@@ -2595,14 +2655,16 @@
       "sideEffects": "local-write",
       "authorization": "Deletes only the temporary report owned by the selected native instance and container.",
       "requires": {
-        "sycmItemOverallReportProtocol": 1
+        "sycmItemOverallReportProtocol": 1,
+        "managedPageReadProtocol": 1
       },
       "output": {
         "reportId": "Report identity",
         "temporaryReportDeleted": "True on successful deletion"
       },
       "operationEffect": "external-write",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm run": {
       "options": {
@@ -2707,7 +2769,11 @@
         "failureClass": "safe fixed classification",
         "publicScripts": "optional sanitized public CDN scripts; credentials excluded"
       },
-      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization.",
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "sycm mutation plan": {
       "options": {
@@ -2858,6 +2924,10 @@
         },
         "--json": {
           "type": "boolean"
+        },
+        "--task-id": {
+          "type": "string",
+          "semantics": "Read the original storefront after handback"
         }
       },
       "sideEffects": "none",
@@ -2865,9 +2935,10 @@
         "state": "logged_in, login_required, verification_required, access_restricted, or unknown",
         "evidence": "Observed storefront signal"
       },
-      "compatibility": "Requires xhsResearchProtocol 1",
+      "compatibility": "Requires xhsResearchProtocol 1 and xhsTaskProtocol 1",
       "requires": {
-        "nativeReadProtocol": 1
+        "nativeReadProtocol": 1,
+        "xhsTaskProtocol": 1
       },
       "operationEffect": "read",
       "authorization": "Read the selected account session state."
@@ -2970,21 +3041,40 @@
         },
         "--json": {
           "type": "boolean"
+        },
+        "--task-id": {
+          "type": "string",
+          "semantics": "After handback, read only the same task and target without replaying navigation or actions"
         }
       },
       "sideEffects": "local-write",
       "authorization": "Read search results from the selected Xiaohongshu container. Set the last requested page to 40 or earlier.",
       "output": {
-        "transport": "hidden-page-network or background-page-dom on older builds",
+        "transport": "agent-task-page",
         "count": "Number of note cards returned",
         "items": "id, title, author, likes, url, optional accessUrl, page, rank, type, author and media fields where returned",
         "pagination": "mode, requested pages returned, pageSize=20, hasMore (null if platform evidence is unavailable)",
-        "source": "Platform response pages with credential fields redacted, when using hidden-page-network"
+        "source": "Redacted platform pages",
+        "taskId": "Agent task UUID, also in error.recovery on interruption",
+        "taskState": "completed, waiting or human",
+        "tabId": "Original tab",
+        "pageClosed": "Actual tab closure at receipt"
       },
-      "compatibility": "Requires xhsResearchProtocol 1 for platform pagination and filters. xhsPageSearchProtocol 1 supplies a first-page DOM fallback.",
+      "compatibility": "Requires xhsTaskProtocol 1. Upgrade older desktops before reading.",
       "requires": {
-        "nativeReadProtocol": 1
-      }
+        "nativeReadProtocol": 1,
+        "xhsTaskProtocol": 1,
+        "xhsResearchProtocol": 1
+      },
+      "errors": [
+        "XHS_LOGIN_REQUIRED",
+        "XHS_VERIFICATION_REQUIRED",
+        "XHS_RATE_LIMITED",
+        "XHS_ACCESS_RESTRICTED",
+        "TASK_STATE_CHANGED",
+        "XHS_CHECKPOINT_REQUIRED",
+        "BROWSER_UPGRADE_REQUIRED"
+      ]
     },
     "memory status": {
       "options": {
@@ -3426,16 +3516,25 @@
         },
         "--json": {
           "type": "boolean"
+        },
+        "--task-id": {
+          "type": "string",
+          "semantics": "After handback, read only the same task and target without replaying navigation or actions"
         }
       },
       "sideEffects": "none",
-      "sideEffectDetails": "Reads a hidden page using the selected container. Writes a new private file only with --output.",
+      "sideEffectDetails": "Reads an Agent task page using the selected container. Writes a new private file only with --output.",
       "output": {
         "noteId": "24-character note ID",
         "noteUrl": "canonical HTTPS note URL",
         "note": "id, title, description, author, type, images in page order (index, url, width, height), coverUrl, and video (durationSeconds, width, height, url, protected) or null",
         "coverage": "Media source and comment completion status; completeness includes unfinished threads and any failure",
-        "media": "With --download-media, local directory and per-asset status, byte count and SHA-256"
+        "media": "With --download-media, local directory and per-asset status, byte count and SHA-256",
+        "transport": "agent-task-page",
+        "taskId": "Agent task UUID, also in error.recovery on interruption",
+        "taskState": "completed, waiting or human",
+        "tabId": "Original tab",
+        "pageClosed": "Actual tab closure at receipt"
       },
       "errors": [
         "INVALID_ARGUMENT",
@@ -3449,11 +3548,16 @@
         "XHS_NOTE_NOT_READY",
         "XHS_NOTE_TARGET_UNAVAILABLE",
         "XHS_MEDIA_DOWNLOAD_INCOMPLETE",
-        "PROTOCOL_MISMATCH"
+        "PROTOCOL_MISMATCH",
+        "XHS_RATE_LIMITED",
+        "TASK_STATE_CHANGED",
+        "XHS_CHECKPOINT_REQUIRED"
       ],
-      "compatibility": "Requires Ecom with xhsResearchProtocol 1. xhsNoteReadProtocol 1 supplies a DOM fallback with --comments none.",
+      "compatibility": "Requires xhsTaskProtocol 1. Upgrade older desktops before reading.",
       "requires": {
-        "nativeReadProtocol": 1
+        "nativeReadProtocol": 1,
+        "xhsTaskProtocol": 1,
+        "xhsResearchProtocol": 1
       },
       "operationEffect": "read",
       "authorization": "Read the requested note and visible discussion in the selected account."
@@ -3676,7 +3780,7 @@
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Search Taobao in a temporary background tab using the explicitly selected container and its existing session",
+      "authorization": "Search Taobao in a background Agent task window using the explicitly selected container and its existing session",
       "compatibility": "Ecom Dev with taobaoSearchProtocol 1",
       "output": {
         "search.status": "results, no-results, loading-timeout, results-unrecognized, login-required, verification-required, access-restricted, or target-unavailable",
@@ -3685,7 +3789,11 @@
         "containerId": "Selected container",
         "closeRequested": "Temporary tab close request status"
       },
-      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization."
+      "sessionRecovery": "A compatible Ecom may use saved credentials in an isolated task. Verification or an unsupported form requires handoff. Login terms need separate authorization.",
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "page read": {
       "options": {
@@ -3708,13 +3816,17 @@
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Open the specified HTTPS page in a temporary background tab in the selected container",
+      "authorization": "Open the specified HTTPS page in a background Agent task window in the selected container",
       "compatibility": "Ecom Dev with backgroundPageProtocol 1",
       "output": {
         "page": "bounded title, text and visible player metadata",
         "containerId": "selected container",
-        "closeRequested": "temporary tab close request status"
-      }
+        "closeRequested": "false while the Agent task owns the tab"
+      },
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "media download": {
       "options": {
@@ -3741,7 +3853,7 @@
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Open the specified HTTPS page in a temporary background tab in the selected container and save one unambiguous direct video to a new local file",
+      "authorization": "Open the specified HTTPS page in a background Agent task window in the selected container and save one unambiguous direct video to a new local file",
       "compatibility": "Ecom Dev with backgroundPageProtocol 1",
       "output": {
         "output": "new local video file",
@@ -3749,8 +3861,12 @@
         "title": "page work title",
         "mimeType": "response type",
         "bytes": "saved bytes",
-        "closeRequested": "temporary tab close request status"
-      }
+        "closeRequested": "false while the Agent task owns the tab"
+      },
+      "requires": {
+        "managedPageReadProtocol": 1
+      },
+      "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "xhs note upload": {
       "options": {

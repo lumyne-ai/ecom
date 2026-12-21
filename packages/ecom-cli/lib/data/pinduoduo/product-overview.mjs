@@ -95,7 +95,7 @@ export async function readWithLogin(connection,container,period,read=readProduct
     const result = await request();
     if (result.productRead.errorCode !== 'AUTH_REQUIRED') return {...result,loginRecovered:false};
   } catch (error) {
-    if (error.executed === 'unknown' || error.code !== 'AUTH_REQUIRED') throw error;
+    if (error.recovery?.taskId || error.executed === 'unknown' || error.code !== 'AUTH_REQUIRED') throw error;
   }
   const instance = connection.endpoint.instanceId;
   const login = await signIn({instance,container:container.name},{connection,expectedHost:'mms.pinduoduo.com',expectedId:container.id});
@@ -115,7 +115,7 @@ export async function productOverview(options) {
   if(probe.status!==0)throw fail('OCR_REQUIRED','Tesseract with English data is required to read the rendered metric cards');
   const {container}=await inspectInConnection(connection,options.container);
   if(container.platform!=='pinduoduo')throw fail('CONTAINER_PLATFORM_MISMATCH','Select a Pinduoduo shop container');
-  const {productRead,operationId,loginRecovered}=await readWithLogin(connection,container,period);
+  const {productRead,operationId,taskId,taskState,loginRecovered}=await readWithLogin(connection,container,period);
   return {ok:true,schemaVersion:1,instance:instanceOf(connection),container:{id:container.id,name:container.name},
-    operationId,loginRecovered,source:page,transport:'native-ecom-background-page',...projectOverview(period,productRead),cleanup:'closed'};
+    operationId,taskId,taskState,loginRecovered,source:page,transport:'native-ecom-background-page',...projectOverview(period,productRead),cleanup:'task-managed'};
 }

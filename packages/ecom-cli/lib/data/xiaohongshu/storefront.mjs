@@ -6,6 +6,7 @@ const frontUrl = 'https://www.xiaohongshu.com/explore';
 const evidence = {
   XHS_LOGIN_REQUIRED:['login_required','visible_login_control'],
   XHS_VERIFICATION_REQUIRED:['verification_required','visible_challenge'],
+  XHS_RATE_LIMITED:['rate_limited','rate_limit'],
   XHS_ACCESS_RESTRICTED:['access_restricted','visible_access_restriction'],
   XHS_AUTH_UNKNOWN:['unknown','no_conclusive_signal'],
 };
@@ -35,10 +36,10 @@ export async function storefront(command, options, deps = {}) {
       await flow.until(async () => (await flow.step('auth')).state === 'logged-in',
         'XHS_AUTH_UNKNOWN','The storefront did not produce a conclusive sign-in signal');
       return {...result,state:'logged_in',evidence:'visible_self_profile_navigation',operationId:flow.operationId};
-    },deps);
+    },{...deps,resumeTask:options['task-id']});
   } catch (error) {
     if (!Object.hasOwn(evidence,error.code)) throw error;
     const [state,signal] = evidence[error.code];
-    return {...result,state,evidence:signal,operationId:error.operationId};
+    return {...result,state,evidence:signal,operationId:error.operationId,taskId:error.recovery?.taskId,recovery:error.recovery};
   }
 }

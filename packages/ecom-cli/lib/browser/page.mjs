@@ -30,6 +30,8 @@ export async function pageCommand(command, options) {
   if (output && !fs.statSync(path.dirname(output), {throwIfNoEntry:false})?.isDirectory())
     throw fail('INVALID_ARGUMENT', 'Output parent directory must exist');
   const connection = discover(options);
+  if (connection.endpoint.managedPageReadProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED','Use Ecom with managedPageReadProtocol 1');
   const search = command === 'taobao search';
   if (search && connection.endpoint.taobaoSearchProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom Dev build with Taobao search protocol 1');

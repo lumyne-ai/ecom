@@ -143,9 +143,9 @@ const known = status => status === 'captured' || status === 'absent';
 
 export function shouldSearch(report, explicitUrl) {
   if (explicitUrl || !report.detail?.title?.trim()) return false;
-  if (report.error && !['TAOBAO_LIMITED_PRODUCT_PAGE', 'DESCRIPTION_API_FAILED',
+  if (report.error && !['DESCRIPTION_API_FAILED',
       'DESCRIPTION_SCHEMA_CHANGED', 'DESCRIPTION_RESPONSE_INVALID'].includes(report.error.code)) return false;
-  return report.error?.code === 'TAOBAO_LIMITED_PRODUCT_PAGE' || report.coverage.mainImages.count < 5 ||
+  return report.coverage.mainImages.count < 5 ||
     Object.values(report.coverage).some(entry => !known(entry.status));
 }
 
@@ -165,10 +165,10 @@ const mediaError = error => ({
 
 async function captureAttempt(connection, container, itemId, url, searchTitle) {
   const report = {itemId};
-  const {productRead,operationId}=await readProduct(connection,container,{
+  const {productRead,operationId,taskId,taskState}=await readProduct(connection,container,{
     method:'taobao.item.media',url,...(searchTitle ? {searchTitle} : {}),
   });
-  report.operationId=operationId;
+  Object.assign(report,{operationId,taskId,taskState});
   try {
     if (productRead.state?.item) Object.assign(report,normalizeItemMedia(productRead.state,itemId));
     if (productRead.errorCode) throw fail(productRead.errorCode,'Ecom could not complete the requested product read');
@@ -190,20 +190,20 @@ async function captureAttempt(connection, container, itemId, url, searchTitle) {
 async function collectAttempts(connection, container, itemId, url, explicitUrl) {
   let selected = await captureAttempt(connection, container, itemId, url);
   let source = explicitUrl ? 'explicit-url' : 'short-url';
-  const attempts = [{source,operationId:selected.operationId,coverage:selected.coverage,error:selected.error}];
+  const attempts = [{source,taskId:selected.taskId,operationId:selected.operationId,coverage:selected.coverage,error:selected.error}];
   if (shouldSearch(selected, explicitUrl)) {
     const fallback = {source:'search-first-result'};
     attempts.push(fallback);
     try {
       await pause(storeTransitionDelayMs);
       const candidate = await captureAttempt(connection, container, itemId, url,selected.detail.title.trim());
-      Object.assign(fallback,{itemId,operationId:candidate.operationId,coverage:candidate.coverage,error:candidate.error});
+      Object.assign(fallback,{itemId,taskId:candidate.taskId,operationId:candidate.operationId,coverage:candidate.coverage,error:candidate.error});
       if (!candidate.error && improvesCoverage(selected,candidate)) {
         selected=candidate;
         source=fallback.source;
       }
     } catch (error) {
-      if (error.executed==='unknown'||error.code==='PROTOCOL_MISMATCH') throw error;
+      if (error.recovery?.taskId||error.executed==='unknown'||error.code==='PROTOCOL_MISMATCH') throw error;
       fallback.error=mediaError(error);
     }
   }
@@ -228,14 +228,14 @@ export async function collectItemMedia(options) {
   await ensureReadSession(connection,container,'taobao');
   const startedAt = new Date().toISOString();
   const collected = await collectAttempts(connection,container,itemId,url,options.url);
-  const cleanup='closed';
+  const cleanup='task-managed';
   const report = {schemaVersion:1,...collected,container,cleanup,instanceId:connection.endpoint.instanceId,
     requestedUrl:new URL(url).origin + '/item.htm?id=' + itemId,startedAt,transport:'native-ecom-background-page'};
   report.status = !report.error && Object.values(report.coverage).every(entry => known(entry.status))
     ? 'completed' : 'partial';
   report.finishedAt = new Date().toISOString();
   writeNew(output, report);
-  return {ok:!report.error, status:report.status, output, container, operationId:report.operationId,
+  return {ok:!report.error, status:report.status, output, container, taskId:report.taskId,taskState:report.taskState,operationId:report.operationId,
     itemId:report.itemId, source:report.source, attempts:report.attempts, coverage:report.coverage, cleanup,
     ...(report.error ? {error:report.error} : {})};
 }

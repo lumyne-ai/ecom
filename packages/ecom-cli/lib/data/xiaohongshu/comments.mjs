@@ -80,9 +80,9 @@ export async function researchNote(connection, container, {url,id,commentScope},
     },'XHS_NOTE_NOT_READY','Site did not load the requested note; use a current search result access link');
     if (commentScope === 'none') return {rawNote,operationId:flow.operationId,requestWaitsMs:[]};
     const comments = new CommentPages(id);
-    const capture = async (kind,cursor,root = '',waitingAction) => {
+    const capture = async (kind,cursor,root = '') => {
       const page = await flow.response(event => event.noteId === id && event.kind === kind &&
-        (event.rootCommentId ?? '') === root && event.cursor === cursor,'XHS_COMMENT_RESPONSE_MISSING',waitingAction);
+        (event.rootCommentId ?? '') === root && event.cursor === cursor,'XHS_COMMENT_RESPONSE_MISSING');
       comments.record(page);
     };
     let failure;
@@ -90,13 +90,13 @@ export async function researchNote(connection, container, {url,id,commentScope},
       await capture('top','');
       while (!comments.topEnded || comments.pending().length) {
         const thread = comments.pending()[0];
-        await flow.pace();
+        await flow.checkAccess();
         if (thread) {
           await flow.advance('note-reply',thread.item.id);
           await capture('sub',thread.cursor,thread.item.id);
         } else {
           await flow.advance('note-next');
-          await capture('top',comments.topCursor,'','note-next');
+          await capture('top',comments.topCursor);
         }
       }
     } catch (error) { failure = error; }

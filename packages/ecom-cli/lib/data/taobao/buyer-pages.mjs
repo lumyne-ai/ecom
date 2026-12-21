@@ -136,7 +136,7 @@ export async function reportOpenFailure(connection, task, reused, error, send = 
   error.executed = error.executed ?? true;
   error.recovery = {taskId:task.taskId, tabId:task.tabId, targetId:task.targetId};
   if (connection.endpoint.shopTaskLifetimeProtocol === 1) {
-    const manual = ['TAOBAO_LOGIN_REQUIRED','TAOBAO_ACCESS_RESTRICTED','TASK_DIALOG_PENDING'].includes(error.code);
+    const manual = ['TAOBAO_LOGIN_REQUIRED','TAOBAO_ACCESS_RESTRICTED','TAOBAO_VERIFICATION_REQUIRED','RATE_LIMITED','TASK_DIALOG_PENDING'].includes(error.code);
     // Leave uncertain operations and user-controlled tasks intact.
     if (manual || (error.code?.startsWith('TAOBAO_') && error.executed !== 'unknown')) {
       try {
@@ -198,19 +198,23 @@ async function resolveShop(connection, container, intent) {
   if (intent.keyword) return intent;
   const taskId = randomUUID();
   const url = intent.url ?? 'https://shop' + intent.shopId + '.taobao.com/category.htm';
-  await openTask(connection, container, taskId, url);
+  const {task,reused} = await openTask(connection, container, taskId, url);
   try {
     const {page} = await observe(connection, taskId, p => p.loaded && (p.itemId || p.title), 'TAOBAO_SHOP_IDENTITY_UNAVAILABLE');
     if (intent.itemId) {
       const linked = page.itemId === intent.itemId && page.shops[0];
       if (!linked) throw fail('TAOBAO_SHOP_IDENTITY_UNAVAILABLE', 'The product did not expose an identifiable shop link');
-      return {keyword:linked.name, shopId:linked.shopId};
+      return await completeBuyerRead(connection,task,{keyword:linked.name, shopId:linked.shopId});
     }
     const name = page.title?.match(/(?:^|[-–]\s*)([^-–]+(?:旗舰店|专卖店|专营店|店铺|店))(?=\s*[-–]|$)/)?.[1].trim();
     if (!name) throw fail('TAOBAO_SHOP_IDENTITY_UNAVAILABLE', 'The landing page did not expose a shop name');
-    return {keyword:name, shopId:intent.shopId ?? page.shopId};
-  } finally {
-    await cleanup(connection, taskId);
+    return await completeBuyerRead(connection,task,{keyword:name, shopId:intent.shopId ?? page.shopId});
+  } catch (error) {
+    if (error.recovery?.taskId && error.recovery.taskId !== taskId) {
+      await completeBuyerRead(connection,task,{}).catch(()=>{});
+      throw error;
+    }
+    return reportOpenFailure(connection,task,reused,error);
   }
 }
 
@@ -251,17 +255,7 @@ async function openResolvedShop(connection, container, {keyword, shopId}) {
 
 async function shopOpen(connection, container, input) {
   const intent = await resolveShop(connection, container, input);
-  try {
-    return await openResolvedShop(connection, container, intent);
-  } catch (error) {
-    if (error.code !== 'TAOBAO_SHOP_SHELF_NOT_READY' ||
-        (error.recovery?.cleanup !== 'close-requested' &&
-         error.recovery?.panelState !== 'failed')) throw error;
-    // The storefront occasionally mounts an empty shell. Re-enter through
-    // the verified search page once after the failed attempt has ended.
-    await pause(3000);
-    return openResolvedShop(connection, container, intent);
-  }
+  return openResolvedShop(connection, container, intent);
 }
 
 export async function buyerPageCommand(command, options) {
@@ -275,11 +269,15 @@ export async function buyerPageCommand(command, options) {
   if (command === 'item open') return {...base, ...await itemOpen(connection, container, intent)};
   if (command === 'shop open') return {...base, ...await shopOpen(connection, container, intent)};
   const taskId = randomUUID();
-  await openTask(connection, container, taskId, shopSearchUrl(intent.keyword));
+  const {task,reused} = await openTask(connection, container, taskId, shopSearchUrl(intent.keyword));
   try {
     const matches = await findShop(connection, container, taskId, intent.keyword);
-    return {...base, keyword:intent.keyword, matches, noExactMatch:matches.length === 0};
-  } finally {
-    await cleanup(connection, taskId);
+    return await completeBuyerRead(connection, task, {...base,taskId,keyword:intent.keyword,matches,noExactMatch:matches.length===0});
+  } catch (error) {
+    if (error.recovery?.taskId && error.recovery.taskId !== taskId) {
+      await completeBuyerRead(connection,task,{}).catch(()=>{});
+      throw error;
+    }
+    return reportOpenFailure(connection,task,reused,error);
   }
 }

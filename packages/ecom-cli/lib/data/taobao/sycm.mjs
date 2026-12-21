@@ -259,7 +259,7 @@ async function readWithSycmSignIn(options, connection, read, {inspect=inspectInC
     try { return await read(readOptions); }
     catch(error) {
       // Chromium can surface a blocked login redirect as ERR_FAILED during bootstrap.
-      const authRequired=error.code==='AUTH_REQUIRED'&&error.executed!=='unknown';
+      const authRequired=!error.recovery?.taskId&&error.code==='AUTH_REQUIRED'&&error.executed!=='unknown';
       if(!authRequired&&!(failedSycmInitialization(error)&&error.diagnostics.netError===-2))throw error;
     }
   }
@@ -427,6 +427,7 @@ async function readRegisteredOperation(op,browserOperation,params,connection,opt
     return {...result,...(flows.length?{dataFlows:sanitized(flows)}:{}),...(expanded?{resolvedResponse:expanded,completeness:{complete:!partial,scope:'registered-module-response',...(partial?{reason:'Platform data flows returned successfully but some template references have no returned value; inspect resolvedResponse and do not infer missing values.'}:{})}}:{}),operation:op.id,service:op.service,data,businessStatus:partial?'partial':'success',fetchedAt:new Date().toISOString(),dataDateVerification:'caller-must-check-requested-period-and-platform-update-time'};
   }catch(error){
     error.operationId=result.operationId;
+    if (result.taskId) error.recovery={taskId:result.taskId,containerId:result.container.id,instanceId:result.instance.id};
     if(op.service==='dmp'&&result.data&&!dmpTerminalError(error))error.platformResponse=sanitized(result.data);
     throw error;
   }

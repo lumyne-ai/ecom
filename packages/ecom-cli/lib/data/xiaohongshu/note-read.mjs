@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {exists, fail, writeNew} from '../../common.mjs';
-import {callMailbox, discover, inspectInConnection, instanceOf} from '../../browser/session.mjs';
+import {discover, inspectInConnection, instanceOf} from '../../browser/session.mjs';
 import {downloadObservedMedia} from './media-download.mjs';
 import {researchNote} from './comments.mjs';
 import {lookupNoteLink} from './note-links.mjs';
@@ -145,32 +145,20 @@ export async function readXhsNote(options, deps = {}) {
   if (container.platform !== 'xiaohongshu') {
     throw fail('XHS_CONTAINER_REQUIRED', 'Select a Xiaohongshu account container');
   }
-  const research = connection.endpoint.xhsResearchProtocol === 1;
-  if (!research && (commentScope !== 'none' || connection.endpoint.xhsNoteReadProtocol !== 1)) {
-    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use Ecom with xhsResearchProtocol 1 for note data and all comments');
-  }
+  if (connection.endpoint.xhsTaskProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED','Use Ecom with xhsTaskProtocol 1');
   let target = query.shareUrl ? await resolveShare(query.shareUrl,deps.resolveShare) : query;
   if (options.id) {
     const cached = parseNoteUrl(lookupNoteLink(connection,container.id,target.id));
     if (cached?.id === target.id) target = cached;
   }
   const {id,url} = target;
-  let note, operationId, collected;
-  if (research) {
-    collected = await researchNote(connection,container,{id,url,commentScope},deps);
-    note = projectPlatformNote(collected.rawNote,id);
-    operationId = collected.operationId;
-  } else {
-    const reply = await (deps.call ?? callMailbox)(connection, {method:'xhs.note.get',containerId:container.id,url},29000);
-    if (reply.containerId !== container.id || reply.closeRequested !== true) {
-      throw fail('PROTOCOL_MISMATCH','Note response does not match the selected container or page lifecycle',
-        {operationId:reply.operationId,executed:'unknown'});
-    }
-    note = projectNote(reply.note,id);
-    operationId = reply.operationId;
-  }
+  const collected = await researchNote(connection,container,{id,url,commentScope},
+    {...deps,resumeTask:options['task-id']});
+  const note = projectPlatformNote(collected.rawNote,id);
+  const {operationId,taskId,tabId,taskState,transport} = collected;
   let media;
-  if (directory) {
+  if (directory && !collected.completeness?.failure) {
     try { media = await downloadObservedMedia(note, directory, deps.fetch); }
     catch (error) {
       if (error.code === 'EEXIST') throw fail('OUTPUT_EXISTS','Choose an unused note media directory',{executed:true});
@@ -182,8 +170,8 @@ export async function readXhsNote(options, deps = {}) {
   } : null);
   const result = {ok:!failure,schemaVersion:1,operationId,capturedAt:new Date().toISOString(),
     instance:instanceOf(connection),container:{id:container.id,name:container.name},
-    transport:research ? 'hidden-page-network' : 'hidden-page-dom',noteId:id,noteUrl:noteOrigin + '/explore/' + id,note,
-    coverage:{media:research ? 'platform-note' : 'observed',comments:commentScope === 'none' ? 'not-requested' : collected.completeness.complete ? 'complete' : 'partial'},
+    transport,taskId,tabId,taskState,noteId:id,noteUrl:noteOrigin + '/explore/' + id,note,
+    coverage:{media:'platform-note',comments:commentScope === 'none' ? 'not-requested' : collected.completeness.complete ? 'complete' : 'partial'},
     ...(collected ? {rawNote:collected.rawNote,pageClosed:collected.pageClosed,requestWaitsMs:collected.requestWaitsMs} : {}),
     ...(collected?.comments ? {comments:collected.comments,source:{commentPages:collected.pages},
       topLevelComments:collected.comments.length,replies:collected.comments.reduce((sum,root) => sum + root.sub_comments.length,0)} : {}),

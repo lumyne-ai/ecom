@@ -15,7 +15,7 @@ test('formal process discovery uses the native default and preserves explicit pr
 });
 function fixture(handler) {
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'ecom-session-test-'));fs.chmodSync(folder,0o700);
-  const endpoint={instanceId:'fixture-instance',pid:process.pid,authToken:'fixture-only',allowedOrigin:origin};
+  const endpoint={managedPageReadProtocol:1,instanceId:'fixture-instance',pid:process.pid,authToken:'fixture-only',allowedOrigin:origin};
   fs.writeFileSync(path.join(folder,'endpoint.json'),JSON.stringify(endpoint),{mode:0o600});
   const calls=[];
   const timer=setInterval(()=>{
@@ -200,4 +200,18 @@ test('registered page fallback pins the container, defaults to background and ne
     bad=true;
     await assert.rejects(openBusinessPageInConnection(f.connection,{container:'account-a',foreground:true},'alimama.member-config','https://one.alimama.com/',hash),e=>e.code==='PROTOCOL_MISMATCH');
   }finally{f.close();}
+});
+
+test('API reads require managed tasks and retain the original ID on a rate limit',{skip:process.platform==='win32'},async()=>{
+  const taskId='01234567-1234-4123-8123-0123456789ab';
+  const f=fixture(m=>m.method==='containers.list'?{ok:true,containers:accounts}:
+    {ok:false,taskId,error:{code:'RATE_LIMITED',executed:true,httpStatus:429}});
+  const run=()=>requestInConnection(f.connection,{container:'account-a',url:origin+'/data'});
+  try {
+    f.connection.endpoint.managedPageReadProtocol=0;
+    await assert.rejects(run(),{code:'BROWSER_UPGRADE_REQUIRED'});
+    f.connection.endpoint.managedPageReadProtocol=1;
+    await assert.rejects(run(),e=>e.code==='RATE_LIMITED'&&e.recovery.taskId===taskId);
+    assert.equal(f.calls.filter(c=>c.method==='session.get').length,1);
+  } finally { f.close(); }
 });

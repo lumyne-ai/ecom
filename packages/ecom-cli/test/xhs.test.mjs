@@ -20,14 +20,33 @@ test('search validates requested keyword, unique notes, URL and response kind',(
   const b=body();alter(b);assert.throws(()=>validateSearchResult(b,'收纳'));
  }
 });
-test('search pins one connection and container, projects data, and rejects unsupported runtime',async()=>{
- const c={endpoint:{instanceId:'instance-a',xhsPageSearchProtocol:1},channel:'dev'};
- const deps={discover:()=>c,inspect:async(connection,target)=>{assert.equal(connection,c);assert.equal(target,'Example');return {container:{id:'container-a',name:'Example',platform:'xiaohongshu'}};},call:async(connection,payload)=>{assert.equal(connection,c);assert.equal(payload.containerId,'container-a');assert.equal(payload.operation,'xhs.search-page');assert.match(payload.params.search_id,/^[A-Z0-9]{21}$/);return {operationId:'operation-a',containerId:'container-a',businessOperation:'xhs.search-page',data:body()};}};
- const result=await searchXhs({container:'Example',keyword:'收纳',via:'page'},deps);
- assert.equal(result.count,1);assert.equal(result.instance.id,'instance-a');assert.equal(result.pageClosed,true);
- await assert.rejects(searchXhs({container:'Example',keyword:'收纳',via:'page'},{...deps,discover:()=>({endpoint:{}})}),e=>e.code==='BROWSER_UPGRADE_REQUIRED');
- await assert.rejects(searchXhs({container:'Example',keyword:'收纳',via:'page'},{...deps,inspect:async()=>({container:{platform:'custom'}})}),e=>e.code==='XHS_CONTAINER_REQUIRED');
- await assert.rejects(searchXhs({container:'Example',keyword:'收纳',via:'page'},{...deps,call:async()=>({containerId:'other'})}),e=>e.code==='PROTOCOL_MISMATCH');
+function managedFixture(state='ready',events=[]) {
+  const calls=[];
+  const connection={endpoint:{instanceId:'one',nativeReadProtocol:1,xhsResearchProtocol:1,xhsTaskProtocol:1},channel:'dev'};
+  return {calls,discover:()=>connection,inspect:async()=>({container:{platform:'xiaohongshu',id:'target',name:'XHS'}}),
+    call:async(current,request)=>{
+      assert.equal(current,connection);
+      calls.push(request);
+      const {method,sessionId,taskId}=request;
+      if(method.startsWith('task.'))return {containerId:'target',tabId:7,tabOpen:true,taskId,
+        panelState:method==='task.finish'?'completed':method==='task.handoff'?'waiting':'running'};
+      assert.equal(request.containerId,'target');
+      return {sessionId,containerId:'target',operationId:'op',state,events,note:{noteId:note.id,desc:'原文'}};
+    }};
+}
+
+test('search reads one managed page and rejects unsupported runtime before opening',async()=>{
+  const deps=managedFixture('ready',[{kind:'search',page:1,pageSize:20,httpStatus:200,
+    response:{success:true,data:{has_more:false,items:[{id:note.id,model_type:'note',note_card:{}}]}}}]);
+  const opts={container:'XHS',keyword:'收纳',via:'page'};
+  const result=await searchXhs(opts,deps);
+  assert.equal(result.count,1);
+  assert.equal(result.taskId,deps.calls[0].sessionId);
+  assert.equal(result.pageClosed,false);
+  assert.deepEqual(deps.calls.map(c=>c.method),['xhs.research.open','task.status','xhs.research.step','task.finish','xhs.research.close']);
+  await assert.rejects(searchXhs(opts,{...deps,discover:()=>({endpoint:{xhsResearchProtocol:1}})}),{code:'BROWSER_UPGRADE_REQUIRED'});
+  await assert.rejects(searchXhs(opts,{...deps,inspect:async()=>({container:{platform:'custom'}})}),{code:'XHS_CONTAINER_REQUIRED'});
+  await assert.rejects(searchXhs(opts,{...deps,call:async()=>({containerId:'other'})}),{code:'PROTOCOL_MISMATCH'});
 });
 
 test('search returns a scoped follow-up link and explicit first-page coverage', () => {
@@ -66,34 +85,34 @@ test('note projection validates ID, image order and protected video', () => {
     {code:'PROTOCOL_MISMATCH'});
 });
 
-test('note read is bound to a single browser and native container and preserves blockers', async () => {
-  const options = {container:'XHS',url:note.url+'?xsec_token=example',comments:'none'};
-  const connection = {endpoint:{instanceId:'one',xhsNoteReadProtocol:1},channel:'dev'};
-  const deps = {
-    discover:() => connection,
-    inspect:async (current, selected) => {
-      assert.equal(current, connection);
-      assert.equal(selected, 'XHS');
-      return {container:{platform:'xiaohongshu',id:'target',name:'XHS'}};
-    },
-    call:async (current, request) => {
-      assert.equal(current, connection);
-      assert.deepEqual(request,{method:'xhs.note.get',containerId:'target',url:options.url});
-      return {containerId:'target',operationId:'one',closeRequested:true,note:projected};
-    },
-  };
-  const result = await readXhsNote(options, deps);
-  assert.equal(result.noteUrl, note.url);
-  assert.equal(result.noteId, note.id);
-  assert.equal(result.coverage.media, 'observed');
-  assert.equal(result.container.id, 'target');
-  for (const code of ['XHS_LOGIN_REQUIRED','XHS_VERIFICATION_REQUIRED','XHS_ACCESS_RESTRICTED']) {
-    await assert.rejects(readXhsNote(options, {...deps,call:async () => {
-      throw Object.assign(new Error(code),{code});
-    }}), {code});
+test('blockers hold the original tab and explicit handback uses a fresh lease without navigation', async () => {
+  const options={container:'XHS',url:note.url,comments:'none'};
+  for(const [state,code] of [['login-required','XHS_LOGIN_REQUIRED'],['verification-required','XHS_VERIFICATION_REQUIRED'],
+    ['access-restricted','XHS_ACCESS_RESTRICTED'],['rate-limited','XHS_RATE_LIMITED'],['ready','XHS_RATE_LIMITED']]){
+    const deps=managedFixture(state,state==='ready'?[{httpStatus:429}]:[]);
+    await assert.rejects(readXhsNote(options,deps),error=>error.code===code && error.recovery.taskId===deps.calls[0].taskId);
+    assert.deepEqual(deps.calls.map(c=>c.method),['xhs.research.open','task.status','xhs.research.step','task.handoff','xhs.research.close']);
+    assert.equal(deps.calls[3].deferActivation,true);
+    const resumed=managedFixture();
+    const result=await readXhsNote({...options,'task-id':deps.calls[0].taskId},resumed);
+    assert.equal(result.taskId,deps.calls[0].taskId);
+    assert.notEqual(resumed.calls[0].sessionId,result.taskId);
+    assert.equal(result.note.description,'原文');
+    assert.equal(result.coverage.comments,'not-requested');
   }
-  await assert.rejects(readXhsNote(options, {...deps,call:async () => ({containerId:'other'})}),
-    {code:'PROTOCOL_MISMATCH'});
+});
+
+test('concurrent reads use separate task IDs and partial comment failures retain control',async()=>{
+  const first=managedFixture(),second=managedFixture();
+  const [a,b]=await Promise.all([first,second].map(deps=>readXhsNote({container:'XHS',url:note.url,comments:'none'},deps)));
+  assert.notEqual(a.taskId,b.taskId);
+  const partial=managedFixture();
+  const call=partial.call;
+  partial.call=async(c,r)=>({...await call(c,r),...(r.action==='poll'?{state:'verification-required'}:{})});
+  const result=await readXhsNote({container:'XHS',url:note.url},partial);
+  assert.equal(result.completeness.failure.code,'XHS_VERIFICATION_REQUIRED');
+  assert.equal(result.taskState,'waiting');
+  assert.equal(result.pageClosed,false);
 });
 
 test('platform search keeps pagination, raw cards and structured media', () => {

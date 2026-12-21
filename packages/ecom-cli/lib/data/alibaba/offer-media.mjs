@@ -173,12 +173,12 @@ async function readEcomOffer(offer, options, deps) {
     method:'1688.offer.get', containerId:selected.id, url:offer.url.href,
   }, 30000);
   if (receipt.containerId !== selected.id || receipt.itemId !== offer.itemId ||
-      receipt.visibleTabsCreated !== false || receipt.closeRequested !== true ||
+      receipt.visibleTabsCreated !== false || receipt.closeRequested !== false || !receipt.taskId || receipt.taskState !== 'completed' ||
       !receipt.offer || typeof receipt.offer !== 'object' || Array.isArray(receipt.offer))
-    throw fail('PROTOCOL_MISMATCH', 'Ecom did not confirm the requested offer in its hidden container page',
+    throw fail('PROTOCOL_MISMATCH', 'Ecom did not confirm the requested offer in its Agent task page',
       {operationId:receipt.operationId,executed:true});
   return {
-    operationId:receipt.operationId, instance:instanceOf(connection),
+    taskId:receipt.taskId, operationId:receipt.operationId, instance:instanceOf(connection),
     container:{id:selected.id,name:selected.name},
     media:normalizeOfferMedia(receipt.offer, receipt.certificate),
   };
@@ -188,16 +188,16 @@ export async function collectOfferMedia(options, deps = {}) {
   const offer = offerMediaOptions(options);
   const output = path.resolve(options.out ?? '1688-' + offer.itemId + '.json');
   if (exists(output)) throw fail('OUTPUT_EXISTS', 'Use a new JSON report path');
-  const {media, operationId, instance, container} = await readEcomOffer(offer, options, deps);
+  const {media, taskId, operationId, instance, container} = await readEcomOffer(offer, options, deps);
   const status = Object.values(media.coverage).every(entry => ['captured','absent'].includes(entry.status))
     && media.mainImages.length ? 'completed' : 'partial';
-  const source = 'hidden-ecom-page';
-  const cleanup = 'closed';
+  const source = 'agent-task-page';
+  const cleanup = 'task-managed';
   const report = {
-    ok:true, schemaVersion:1, operationId, status, itemId:offer.itemId, instance, container,
+    ok:true, schemaVersion:1, taskId, operationId, status, itemId:offer.itemId, instance, container,
     url:offer.url.origin + offer.url.pathname, source, transport:'native-ecom-background-page', cleanup, ...media,
   };
   writeNew(output, report);
-  return {ok:true, schemaVersion:report.schemaVersion, operationId, itemId:report.itemId,
+  return {ok:true, schemaVersion:report.schemaVersion, taskId, operationId, itemId:report.itemId,
     status, instance, container, source, cleanup, coverage:report.coverage, output};
 }
