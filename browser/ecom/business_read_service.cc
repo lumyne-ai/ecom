@@ -1043,7 +1043,8 @@ private:
     if (!task_id_.empty()) {
       ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
                       "completed|" + operation_ + " · HTTP 200");
-      result.Set("taskId", task_id_).Set("taskState", "completed");
+      result.Set("taskId", task_id_);
+      result.Set("taskState", "completed");
     }
     if (operation_ != "xhs.search-page")
       result.Set("httpStatus", 200);
