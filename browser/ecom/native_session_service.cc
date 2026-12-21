@@ -416,6 +416,7 @@ class NativeSessionService final : public ProfileObserver {
       metadata.Set("alibaba1688OfferProtocol", 1);
       metadata.Set("xhsResearchProtocol", 1);
       metadata.Set("xhsTaskProtocol", 1);
+      metadata.Set("xhsSearchCardProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
       metadata.Set("qianniuProductsProtocol", 1);
       metadata.Set("qianniuProductsRawProtocol", 1);
@@ -984,8 +985,18 @@ class NativeSessionService final : public ProfileObserver {
         Fail(id,"URL_CONTAINER_CONFLICT");
         return;
       }
-      auto flow = CreateXhsResearchSession(*container,std::move(url),keyword ? *keyword : "");
       const auto* task = request.FindString("taskId");
+      const auto* card = request.FindString("cardId");
+      const bool resume = request.FindBool("resumeCard").value_or(false);
+      if ((request.contains("cardId") &&
+           (!card || !keyword || !task || *task == *session || card->size() != 24 ||
+            card->find_first_not_of("0123456789abcdef") != std::string::npos)) ||
+          (resume && !card)) {
+        Fail(id, "INVALID_ARGUMENT");
+        return;
+      }
+      auto flow = CreateXhsResearchSession(*container, std::move(url),
+          keyword ? *keyword : "", card ? *card : "", resume);
       if (task && !base::Uuid::ParseLowercase(*task).is_valid()) {
         Fail(id,"INVALID_ARGUMENT");
         return;
@@ -1017,7 +1028,8 @@ class NativeSessionService final : public ProfileObserver {
         "位置距离|同城", "位置距离|附近"});
     if (method != "xhs.research.step" || !action ||
         (*action != "poll" && *action != "auth" && *action != "location" && *action != "search-next" && *action != "search-filter" &&
-         *action != "note-reply" && *action != "note-next" && *action != "note-data") ||
+         *action != "note-reply" && *action != "note-next" && *action != "note-data" &&
+         *action != "card-prepare" && *action != "card-open") ||
         (argument && argument->size() > 128) ||
         (*action == "search-filter" && (!argument || std::ranges::find(filters,*argument) == filters.end())) ||
         (*action == "note-reply" && (!argument || argument->empty() ||

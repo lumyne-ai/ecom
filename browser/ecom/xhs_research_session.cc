@@ -34,16 +34,20 @@ namespace {
 // Agent tasks own the reader across handoffs. Legacy sessions own a private page.
 class XhsResearchSessionImpl final : public XhsResearchSession {
  public:
-  XhsResearchSessionImpl(std::string container, GURL url, std::string keyword)
+  XhsResearchSessionImpl(std::string container, GURL url, std::string keyword,
+                         std::string card_id, bool resume_card)
       : container_(std::move(container)), url_(std::move(url)),
-        keyword_(std::move(keyword)), note_id_(XhsNoteId(url_)) {}
+        keyword_(std::move(keyword)), card_id_(std::move(card_id)),
+        note_id_(card_id_.empty() ? std::string(XhsNoteId(url_)) : card_id_),
+        resume_card_(resume_card) {}
   ~XhsResearchSessionImpl() override { Close(); }
 
   bool Start(Profile* profile, std::string task_id, bool create) override {
     if (!task_id.empty()) {
       profile_ = profile;
       task_id_ = std::move(task_id);
-      if (!XhsTaskReader(profile_, task_id_, container_, url_, create, "loading"))
+      if (!XhsTaskReader(profile_, task_id_, container_, url_, create, "loading",
+                         card_id_, resume_card_, &previous_card_))
         return false;
       RefreshExpiry();
       return true;
@@ -80,12 +84,16 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
   void Step(std::string_view action, const std::string& argument, Reply reply) override {
     if (!active()) { std::move(reply).Run(Error("XHS_RESEARCH_CLOSED")); return; }
     if (pending_) { std::move(reply).Run(Error("BUSY")); return; }
-    if ((keyword_.empty() && action.starts_with("search-")) ||
+    if ((action.starts_with("card-") && (card_id_.empty() || resume_card_ ||
+        card_clicked_ || (action == "card-prepare" && card_prepared_))) ||
+        ((keyword_.empty() || !card_id_.empty()) && action.starts_with("search-")) ||
         (note_id_.empty() && action.starts_with("note-"))) {
       std::move(reply).Run(Error("INVALID_ARGUMENT"));
       return;
     }
-    constexpr std::string_view kScript = R"JS((({action,argument,keyword,id}) => {
+    if (action == "card-prepare") card_prepared_ = true;
+    if (action == "card-open") card_clicked_ = true;
+    constexpr std::string_view kScript = R"JS((({action,argument,keyword,id,previous}) => {
       const visible = e => e && e.getClientRects().length && getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).opacity !== '0';
       const bodyText = document.body?.innerText.slice(0,500) || '';
       const warning = document.title + '\n' + bodyText;
@@ -111,7 +119,39 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
       }
       if (/访问受限|请求过于频繁|笔记不存在|该笔记已删除/.test(bodyText) &&
           (location.pathname === '/404' || document.querySelector('.error-page,.error-wrapper'))) return {state:'access-restricted'};
-      if (keyword && (location.pathname !== '/search_result' || new URLSearchParams(location.search).get('keyword') !== keyword)) return {state:'waiting'};
+      if (keyword) {
+        const atSearch = location.pathname === '/search_result' &&
+          new URLSearchParams(location.search).get('keyword') === keyword;
+        const current = /^\/(?:explore|search_result|discovery\/item)\/([a-f0-9]{24})$/.exec(location.pathname)?.[1];
+        if (action === 'card-prepare' || action === 'card-open') {
+          if (current === id) return {state:'already-open'};
+          if (action === 'card-prepare' && previous && current === previous) {
+            const close = document.querySelector('.note-detail-mask .close-circle, .note-detail-mask .close, .close-circle');
+            if (!visible(close)) return {state:'card-unavailable'};
+            close.click();
+            return {state:'returning'};
+          }
+          if (!atSearch) return {state:'search-changed'};
+          if (action === 'card-prepare') return {state:'card-ready'};
+          const covers = [...document.querySelectorAll('section.note-item a.cover[href]')].filter(a => {
+            const u = new URL(a.href, location.href);
+            return u.origin === location.origin && !u.username && !u.password &&
+              ['/explore/','/search_result/','/discovery/item/'].some(p => u.pathname === p + id) && visible(a);
+          });
+          if (covers.length !== 1) return {state:'card-unavailable'};
+          const cover = covers[0];
+          cover.scrollIntoView({block:'center',behavior:'instant'});
+          const r = cover.getBoundingClientRect();
+          if (!cover.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))
+            return {state:'card-unavailable'};
+          cover.click();
+          return {state:'advanced'};
+        }
+        if (id && action === 'poll' && atSearch &&
+            !visible(document.querySelector('.note-detail-mask'))) return {state:'card-ready'};
+        if (!id && !atSearch) return {state:'waiting'};
+        if (id && current && current !== id && current !== previous) return {state:'search-changed'};
+      }
       if (id && !new RegExp('^/(explore|discovery/item|search_result)/'+id+'$').test(location.pathname)) return {state:'waiting'};
       if (action === 'search-next') {
         const cards = document.querySelectorAll('section.note-item');
@@ -162,9 +202,10 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
       return {state:'ready'};
     }))JS";
     auto input = base::WriteJson(base::DictValue().Set("action", action)
-        .Set("argument", argument).Set("keyword", keyword_).Set("id", note_id_));
+        .Set("argument", argument).Set("keyword", keyword_).Set("id", note_id_)
+        .Set("previous", previous_card_));
     if (!input) { std::move(reply).Run(Error("INVALID_ARGUMENT")); return; }
-    auto* reader = profile_ ? XhsTaskReader(profile_, task_id_, container_, url_, false, action)
+    auto* reader = profile_ ? XhsTaskReader(profile_, task_id_, container_, url_, false, action, card_id_)
                             : reader_.get();
     if (!reader) {
       std::move(reply).Run(Error("TASK_STATE_CHANGED"));
@@ -231,7 +272,7 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
   }
 
   void OnRead(base::Value result) {
-    if (profile_ && !XhsTaskReader(profile_, task_id_, container_, url_, false, "reading")) {
+    if (profile_ && !XhsTaskReader(profile_, task_id_, container_, url_, false, "reading", card_id_)) {
       std::move(pending_).Run(Error("TASK_STATE_CHANGED"));
       return;
     }
@@ -267,7 +308,12 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
   const std::string container_;
   const GURL url_;
   const std::string keyword_;
+  const std::string card_id_;
   const std::string note_id_;
+  const bool resume_card_;
+  std::string previous_card_;
+  bool card_clicked_ = false;
+  bool card_prepared_ = false;
   std::unique_ptr<content::WebContents> page_;
   std::unique_ptr<NativeRead> reader_;
   base::ListValue events_;
@@ -282,9 +328,10 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
 XhsResearchSession::~XhsResearchSession() = default;
 
 std::unique_ptr<XhsResearchSession> CreateXhsResearchSession(
-    std::string container, GURL url, std::string keyword) {
+    std::string container, GURL url, std::string keyword,
+    std::string card_id, bool resume_card) {
   return std::make_unique<XhsResearchSessionImpl>(std::move(container),
-                                                  std::move(url), std::move(keyword));
+      std::move(url), std::move(keyword), std::move(card_id), resume_card);
 }
 
 }  // namespace ecom

@@ -1710,7 +1710,9 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
   NativeRead* ResearchReader(const std::string& id, const std::string& container,
-                             const GURL& url, bool create, std::string_view step) {
+                             const GURL& url, bool create, std::string_view step,
+                             std::string_view card_id, bool resume_card,
+                             std::string* previous_card) {
     if (create) {
       PruneClosedTasks();
       if (tasks_.contains(id)) return nullptr;
@@ -1721,12 +1723,32 @@ class ShopService final : public base::SupportsUserData::Data,
     auto& task = it->second;
     if (!task.research || task.research->web_contents() != task.page.get() ||
         task.container_id != container || task.initial_url != url ||
-        task.control != TaskControl::kAgent || !TaskTabMatches(task) ||
+        !TaskTabMatches(task) ||
         task.busy || task.query) return nullptr;
+    // Only a live, completed search can start another card. A handback
+    // attaches to the same card without granting another click.
+    if (previous_card && !card_id.empty()) {
+      if (resume_card) {
+        if (task.research_card != card_id || task.control != TaskControl::kAgent)
+          return nullptr;
+      } else {
+        if (task.control != TaskControl::kCompleted || !TaskMainFrame(task))
+          return nullptr;
+        *previous_card = task.research_card;
+        task.research_card = card_id;
+        task.finished_title.clear();
+        task.keep_awake = ProtectMemoryPageTask(task.page.get());
+        SetTaskControl(task, TaskControl::kAgent);
+        SaveTerminalHistory();
+      }
+    }
+    if (task.control != TaskControl::kAgent || task.research_card != card_id)
+      return nullptr;
     task.last_activity = base::TimeTicks::Now();
     if (step != "reading") {
       task.query_step = step == "loading" ? "小红书 · 加载页面"
                         : step == "auth" ? "小红书 · 检查登录"
+                        : step.starts_with("card-") ? "小红书 · 打开搜索结果"
                         : step == "note-data" ? "小红书 · 读取笔记"
                         : step.starts_with("note-") ? "小红书 · 读取评论"
                         : step.starts_with("search-") ? "小红书 · 读取搜索结果"
@@ -2109,6 +2131,7 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string frame_status;
     base::WeakPtr<content::WebContents> read_page;
     std::unique_ptr<NativeRead> research;
+    std::string research_card;
     std::string query_step;
     std::string query_status;
     std::string wait_status;
@@ -5970,8 +5993,11 @@ content::WebContents* ManagedReadPage(Profile* profile, const std::string& id,
 
 NativeRead* XhsTaskReader(Profile* profile, const std::string& id,
                           const std::string& container, const GURL& url,
-                          bool create, std::string_view step) {
-  return GetShopService(profile)->ResearchReader(id, container, url, create, step);
+                          bool create, std::string_view step,
+                          std::string_view card_id, bool resume_card,
+                          std::string* previous_card) {
+  return GetShopService(profile)->ResearchReader(id, container, url, create, step,
+                                                card_id, resume_card, previous_card);
 }
 
 void RunShopTaskCommand(Profile* profile,

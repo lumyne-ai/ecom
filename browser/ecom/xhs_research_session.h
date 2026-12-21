@@ -27,7 +27,8 @@ class XhsResearchSession {
 };
 
 std::unique_ptr<XhsResearchSession> CreateXhsResearchSession(
-    std::string container, GURL url, std::string keyword);
+    std::string container, GURL url, std::string keyword,
+    std::string card_id = {}, bool resume_card = false);
 
 }  // namespace ecom
 
