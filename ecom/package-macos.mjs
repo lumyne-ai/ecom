@@ -124,14 +124,21 @@ export function retainSimplifiedChinese(app, removedLocales) {
   }
   visit(app);
 }
+function scratchIdentity(directory) {
+  const stat = fs.lstatSync(directory, { bigint: true });
+  if (!stat.isDirectory() || stat.uid !== BigInt(process.getuid()) || (stat.mode & 0o077n))
+    throw new Error('Unsafe packaging scratch directory');
+  return stat.dev + ':' + stat.ino;
+}
+
 export async function packageMacos({ sourceApp, output, sourceRevision, sourceRoot = root, withInstaller = false, resume = false }) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Currently verified target: macOS arm64');
   const config = validateRelease(JSON.parse(fs.readFileSync(path.join(sourceRoot, 'ecom/release-config.json'), 'utf8')));
   if (config.signing !== 'developer-id') throw new Error('Formal macOS packaging requires Developer ID');
   const stateFile = path.join(output, 'packaging-state.json');
-  const stage = path.join(output, withInstaller ? 'dmg-root' : 'app-stage');
+  const scratch = path.join(output, '.packaging-scratch.noindex');
+  const stage = path.join(scratch, withInstaller ? 'dmg-root' : 'app-stage');
   const app = path.join(stage, 'Ecom.app');
-  const scratch = path.join(output, 'packaging-scratch');
   const journal = path.join(output, 'notarization');
   let state;
   if (resume) {
@@ -188,7 +195,7 @@ export async function packageMacos({ sourceApp, output, sourceRevision, sourceRo
     signMacBundle(app, sourceRoot, { signArgs: ['--sign', identity, '--options', 'runtime', '--timestamp'], hardened: true });
     run('/usr/bin/codesign', ['--verify', '-R=' + developerIDRequirement, app]);
     await auditMacBundle(app);
-    state = { sourceRevision, withInstaller, config, buildEnvironment: {
+    state = { sourceRevision, withInstaller, config, scratchId: scratchIdentity(scratch), buildEnvironment: {
       node: process.version, xcode: run('/usr/bin/xcodebuild', ['-version']).split('\n')[0],
       sdk: run('/usr/bin/xcrun', ['--sdk', 'macosx', '--show-sdk-version']),
       argsSha256: await sha256(path.resolve(sourceRoot, '../out/Release_arm64/args_generated.gni')),
@@ -206,17 +213,32 @@ async function finalizeMacos({ output, stage, app, scratch, journal, state, rele
     const delivery = path.join(output, 'delivery');
     const archiveName = config.packageName.slice(1).replace('/', '-') + '-' + config.version + '.tgz';
     const dmgName = `Ecom-${config.version}-macos-arm64.dmg`;
-    const result = receipt => ({ output: delivery, payload: path.join(delivery, 'npm'), app,
-      ...(withInstaller && { dmg: path.join(delivery, dmgName) }),
-      tarball: path.join(delivery, archiveName), receipt });
-    if (fs.existsSync(delivery)) {
-      const saved = JSON.parse(fs.readFileSync(path.join(delivery, 'release-receipt.json'), 'utf8'));
-      if (saved.tarballSha256 !== await sha256(path.join(delivery, archiveName)) ||
-          (withInstaller && saved.dmgSha256 !== await sha256(path.join(delivery, dmgName)))) {
-        throw new Error('Finalized release bytes changed');
+    // Only retire this job's own unpacked copies after the delivery is durable.
+    // A restart between rename and cleanup takes the same path.
+    const finish = async () => {
+      const receipt = JSON.parse(fs.readFileSync(path.join(delivery, 'release-receipt.json'), 'utf8'));
+      const archive = path.join(delivery, 'npm', 'Ecom.tar.xz');
+      if (receipt.sourceRevision !== sourceRevision || receipt.version !== config.version ||
+          !receipt.npmInstallVerified || receipt.archiveSha256 !== await sha256(archive) ||
+          receipt.tarballSha256 !== await sha256(path.join(delivery, archiveName)) ||
+          (withInstaller && (!receipt.dmgInstallVerified || receipt.dmgSha256 !== await sha256(path.join(delivery, dmgName))))) {
+        throw new Error('Finalized release bytes changed or verification missing');
       }
-      return result(saved);
-    }
+      if (fs.lstatSync(scratch, { throwIfNoEntry: false })) {
+        if (scratchIdentity(scratch) !== state.scratchId) throw new Error('Packaging scratch directory changed');
+        for (const name of fs.readdirSync(scratch).filter(name => name.startsWith('dmg-mount-'))) {
+          const mount = path.join(scratch, name);
+          if (!fs.lstatSync(mount).isDirectory() || fs.statSync(mount).dev !== fs.statSync(scratch).dev ||
+              fs.readdirSync(mount).length) throw new Error('Detach packaging image before cleanup');
+        }
+        fs.rmSync(scratch, { recursive: true });
+      }
+      return { output: delivery, payload: path.join(delivery, 'npm'), archive,
+        ...(withInstaller && { dmg: path.join(delivery, dmgName) }),
+        tarball: path.join(delivery, archiveName), receipt };
+    };
+    if (fs.existsSync(delivery)) return await finish();
+    if (scratchIdentity(scratch) !== state.scratchId) throw new Error('Packaging scratch directory changed');
 
     const jobName = config.version + '-' + path.basename(path.dirname(output));
     const submissionDir = kind => {
@@ -292,8 +314,7 @@ async function finalizeMacos({ output, stage, app, scratch, journal, state, rele
       updateRoundTripVerified: false, published: false };
     writeNew(path.join(deliveryStage, 'release-receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
     fs.renameSync(deliveryStage, delivery);
-    fs.rmSync(scratch, { recursive: true });
-    return result(receipt);
+    return await finish();
   } finally {
     fs.unlinkSync(lock);
   }

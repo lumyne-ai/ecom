@@ -23,7 +23,9 @@ try {
   fs.mkdirSync(output, { mode: 0o700 });
   const formal = info.EcomReleaseSigning === 'developer-id';
   if (formal) verifyNotarizedApp(app);
-  const seed = path.join(output, 'predecessor');
+  const work = path.join(output, '.recovery.noindex');
+  fs.mkdirSync(work, { mode: 0o700 });
+  const seed = path.join(work, 'predecessor');
   let predecessor = actualPredecessor && fs.realpathSync(actualPredecessor);
   let predecessorInfo;
   if (predecessor) {
@@ -48,8 +50,8 @@ try {
         let staging = work.appendingPathComponent(".ecom-stage-" + UUID().uuidString)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         let candidate = staging.appendingPathComponent("Ecom.app")
-        let backup = work.appendingPathComponent("previous.app")
-        let failed = work.appendingPathComponent("failed.app")
+        let store = RollbackStore(app: app)
+        let failed = staging.appendingPathComponent("failed.app")
         try fm.copyItem(at: old, to: app)
         let profile = work.appendingPathComponent("isolated-profile")
         try fm.createDirectory(at: profile, withIntermediateDirectories: false)
@@ -66,6 +68,7 @@ try {
         try require(try newer(targetVersion ?? "", than: previousVersion ?? "") && version(app) == previousVersion,
                     "predecessor version")
         let migrate = CommandLine.arguments[4] == "migrate"
+        let backup = try store.destination(version: previousVersion ?? "")
         let previous: URL
         if migrate {
             previous = try migrateLegacy(from: source, to: app)
@@ -91,7 +94,23 @@ try {
         }
         try require(try version(app) == targetVersion && version(previous) == previousVersion, "real bundle activation")
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
-        try restoreBundle(app: app, backup: previous, failed: failed)
+        let legacy = work.appendingPathComponent("Ecom.previous-" + UUID().uuidString + ".app")
+        let rejected = work.appendingPathComponent("Ecom.failed-" + UUID().uuidString + ".app")
+        let unrelated = work.appendingPathComponent("Ecom.previous-" + UUID().uuidString + ".app")
+        try fm.createSymbolicLink(at: unrelated, withDestinationURL: profile)
+        try fm.copyItem(at: previous, to: legacy)
+        try fm.copyItem(at: app, to: rejected)
+        store.reconcile(current: targetVersion!, preferred: previous)
+        try require(try fm.contentsOfDirectory(atPath: store.directory.path) == [previous.lastPathComponent] &&
+                    !fm.fileExists(atPath: legacy.path) && !fm.fileExists(atPath: rejected.path) &&
+                    fm.fileExists(atPath: unrelated.path), "bounded rollback and legacy cleanup")
+        try fm.moveItem(at: previous, to: legacy)
+        store.reconcile(current: targetVersion!)
+        store.reconcile(current: targetVersion!)
+        let retained = try fm.contentsOfDirectory(at: store.directory, includingPropertiesForKeys: nil)
+        try require(try retained.count == 1 && version(retained[0]) == previousVersion &&
+                    !fm.fileExists(atPath: legacy.path), "legacy adoption and repeat cleanup")
+        try restoreBundle(app: app, backup: retained[0], failed: failed)
         try require(try version(app) == previousVersion && version(failed) == targetVersion, "real bundle rollback")
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
         do {
@@ -100,6 +119,8 @@ try {
         } catch {
             try require(try version(app) == previousVersion && !fm.fileExists(atPath: backup.path), "failed activation preserved original")
         }
+        try fm.removeItem(at: staging)
+        try require(!fm.fileExists(atPath: failed.path), "failed candidate cleanup")
         try require(try digest(sentinel) == expected, "profile preservation")
         print("Actual signed Ecom bundle activation, rollback and failed activation passed")
     }
@@ -111,8 +132,9 @@ try {
   if (fs.existsSync(executable)) throw new Error('Existing test executable preserved');
   run('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', '-O', '-warnings-as-errors', '-parse-as-library', '-target', 'arm64-apple-macos13.0', swift, '-o', executable]);
   const migration = Boolean(actualPredecessor && formal && predecessorInfo.EcomReleaseSigning !== 'developer-id');
-  run(executable, [app, predecessor, output, migration ? 'migrate' : formal ? 'formal' : 'transaction']);
-  const evidence = { ok: true, sourceRevision: info.EcomSourceRevision, version: info.EcomReleaseVersion, previousVersion: predecessorInfo?.EcomReleaseVersion ?? null, actualSignedBundle: true, actualPredecessor: Boolean(actualPredecessor), developerIDMigration: migration, productionTransactionFunctions: true, activation: true, rollback: true, failedActivationPreservesOriginal: true, isolatedProfilePreserved: true, browserLaunched: false, networkUpdateTest: false };
+  run(executable, [app, predecessor, work, migration ? 'migrate' : formal ? 'formal' : 'transaction']);
+  fs.rmSync(work, { recursive: true });
+  const evidence = { ok: true, sourceRevision: info.EcomSourceRevision, version: info.EcomReleaseVersion, previousVersion: predecessorInfo?.EcomReleaseVersion ?? null, actualSignedBundle: true, actualPredecessor: Boolean(actualPredecessor), developerIDMigration: migration, productionTransactionFunctions: true, activation: true, boundedRollback: true, legacyCleanup: true, rollback: true, failedActivationPreservesOriginal: true, isolatedProfilePreserved: true, browserLaunched: false, networkUpdateTest: false };
   fs.writeFileSync(path.join(output, 'recovery-evidence.json'), JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify({ ...evidence, output }));
 } catch (error) { console.error(error.message); process.exitCode = 1; }

@@ -78,6 +78,107 @@ private func prepareFormalUpdate(_ candidate: URL) throws {
     try prepareAuthenticatedCandidate(candidate)
     try verifyFormalBundle(candidate)
 }
+// Keep replacement moves on the installation volume, under the update lock.
+struct RollbackStore {
+    let parent: URL
+    let directory: URL
+
+    init(app: URL) {
+        parent = app.deletingLastPathComponent()
+        directory = parent.appendingPathComponent(".Ecom-Rollback.noindex", isDirectory: true)
+    }
+
+    private func ensurePrivateDirectory() throws {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: directory.path) {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: false,
+                                   attributes: [.posixPermissions: 0o700])
+        }
+        var info = stat()
+        try require(lstat(directory.path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR &&
+                    info.st_uid == getuid() && info.st_mode & 0o077 == 0 &&
+                    directory.resolvingSymlinksInPath().path == directory.path, "unsafe rollback directory")
+    }
+
+    func destination(version: String) throws -> URL {
+        _ = try stableVersion(version)
+        try ensurePrivateDirectory()
+        return directory.appendingPathComponent("Ecom.previous-" + version + "-" + UUID().uuidString + ".app")
+    }
+
+    private func version(of url: URL) -> String? {
+        let name = url.lastPathComponent
+        guard name.hasPrefix("Ecom.previous-") || name.hasPrefix("Ecom.failed-"),
+              name.hasSuffix(".app"), url.resolvingSymlinksInPath().path == url.path,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attrs[.type] as? FileAttributeType == .typeDirectory,
+              attrs[.ownerAccountID] as? UInt32 == getuid(),
+              (try? FileManager.default.contentsOfDirectory(atPath: url.path)) == ["Contents"],
+              let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
+              info["CFBundleIdentifier"] as? String == "app.ecom.browser",
+              knownInstalledPackage(info["EcomUpdatePackage"] as? String ?? ""),
+              let version = info["EcomReleaseVersion"] as? String,
+              (try? stableVersion(version)) != nil else { return nil }
+        let prefixes = ["Ecom.previous-" + version + "-", "Ecom.previous-", "Ecom.failed-"]
+        guard prefixes.contains(where: { prefix in
+            guard name.hasPrefix(prefix) else { return false }
+            let id = String(name.dropFirst(prefix.count).dropLast(4))
+            return UUID(uuidString: id) != nil ||
+                (id.utf8.count == 32 && id.allSatisfy { $0.isASCII && $0.isHexDigit })
+        }) else { return nil }
+        return version
+    }
+
+    // Cleanup cannot turn an accepted update into a rollback. Retry on next launch.
+    func reconcile(current: String, preferred: URL? = nil) {
+        do {
+            let fm = FileManager.default
+            var roots = [parent]
+            if fm.fileExists(atPath: directory.path) {
+                try ensurePrivateDirectory()
+                roots.append(directory)
+            }
+            if parent.path == "/Applications" {
+                let old = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Ecom/.Rollback.noindex")
+                if old.resolvingSymlinksInPath().path == old.path && fm.fileExists(atPath: old.path) {
+                    roots.append(old)
+                }
+            }
+            var candidates: [(url: URL, version: String)] = []
+            for root in roots {
+                for item in try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+                    guard let v = version(of: item),
+                          try item.lastPathComponent.hasPrefix("Ecom.failed-") || newer(current, than: v)
+                    else { continue }
+                    candidates.append((item, v))
+                }
+            }
+            if candidates.isEmpty || (candidates.count == 1 && candidates[0].url.deletingLastPathComponent().path == directory.path &&
+                candidates[0].url.lastPathComponent.hasPrefix("Ecom.previous-")) { return }
+            func inUse(_ url: URL) -> Bool {
+                NSRunningApplication.runningApplications(withBundleIdentifier: "app.ecom.browser")
+                    .contains { $0.bundleURL?.resolvingSymlinksInPath().path == url.path && !processHasExited($0) }
+            }
+            let valid = candidates.filter { entry in
+                !inUse(entry.url) &&
+                (try? run("/usr/bin/codesign", ["--verify", "--deep", "--strict", entry.url.path])) != nil
+            }
+            let previous = valid.filter { $0.url.lastPathComponent.hasPrefix("Ecom.previous-") }
+            let keep = previous.first { $0.url.path == preferred?.path } ??
+                previous.max { (try? newer($1.version, than: $0.version)) == true }
+            if preferred != nil && keep?.url.path != preferred?.path { return }
+            if let keep, keep.url.deletingLastPathComponent().path != directory.path {
+                guard !inUse(keep.url), version(of: keep.url) == keep.version else { return }
+                try fm.moveItem(at: keep.url, to: destination(version: keep.version))
+            }
+            for entry in valid where entry.url.path != keep?.url.path {
+                guard !inUse(entry.url), version(of: entry.url) == entry.version else { continue }
+                try fm.removeItem(at: entry.url)
+            }
+        } catch { NSLog("Ecom rollback maintenance deferred: %@", String(describing: error)) }
+    }
+}
+
 func activateBundle(app: URL, candidate: URL, backup: URL) throws {
     let fm = FileManager.default
     try require(fm.fileExists(atPath: app.path) && !fm.fileExists(atPath: backup.path), "replacement preflight")
@@ -193,7 +294,7 @@ func migrateLegacy(from source: URL, to installed: URL) throws -> URL {
                           than: previous["EcomReleaseVersion"] as? String ?? ""), "candidate must be newer")
     try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
     let parent = app.deletingLastPathComponent()
-    let staging = parent.appendingPathComponent(".ecom-stage-" + UUID().uuidString)
+    let staging = parent.appendingPathComponent(".ecom-stage-" + UUID().uuidString + ".noindex")
     try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer { try? fm.removeItem(at: staging) }
     let candidate = staging.appendingPathComponent("Ecom.app")
@@ -203,7 +304,8 @@ func migrateLegacy(from source: URL, to installed: URL) throws -> URL {
     try verifyArm64(candidate.appendingPathComponent("Contents/MacOS/Ecom"))
     try require(!running() && (try metadata(app)["EcomSourceRevision"] as? String ==
                               previous["EcomSourceRevision"] as? String), "installed application changed")
-    let backup = parent.appendingPathComponent("Ecom.previous-" + UUID().uuidString + ".app")
+    let store = RollbackStore(app: app)
+    let backup = try store.destination(version: previous["EcomReleaseVersion"] as? String ?? "")
     try activateBundle(app: app, candidate: candidate, backup: backup)
     do {
         try verifyFormalBundle(app)
@@ -211,6 +313,7 @@ func migrateLegacy(from source: URL, to installed: URL) throws -> URL {
         try restoreBundle(app: app, backup: backup, failed: staging.appendingPathComponent("failed.app"))
         throw error
     }
+    store.reconcile(current: next["EcomReleaseVersion"] as? String ?? "", preferred: backup)
     return backup
 }
 
@@ -595,7 +698,7 @@ final class Updater: NSObject {
         let parent = app.deletingLastPathComponent()
         failureStage = .directory
         try require(fm.isWritableFile(atPath: parent.path) && !app.path.hasPrefix("/Volumes/"), "install Ecom into a writable Applications directory")
-        let staging = parent.appendingPathComponent(".ecom-stage-" + UUID().uuidString)
+        let staging = parent.appendingPathComponent(".ecom-stage-" + UUID().uuidString + ".noindex")
         try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: staging) }
         failureStage = .verification
@@ -625,7 +728,8 @@ final class Updater: NSObject {
         if !(try await requestRestart(version)) { return false }
         failureStage = .replacement
         try require(owner.bundleURL?.resolvingSymlinksInPath() == app && owner.bundleIdentifier == "app.ecom.browser", "owner changed")
-        let backup = parent.appendingPathComponent("Ecom.previous-" + current + "-" + UUID().uuidString + ".app")
+        let store = RollbackStore(app: app)
+        let backup = try store.destination(version: current)
         do {
             try require(owner.terminate() || processHasExited(owner), "normal quit refused")
             for _ in 0..<120 {
@@ -648,7 +752,6 @@ final class Updater: NSObject {
             try run("/usr/bin/open", ["-n", app.path, "--args"] + relaunchArguments(profile: profile, origin: origin))
             try await waitForUpdatedApplication()
         } catch {
-            // Keep both artifacts. Recovery never writes website profile data.
             let started = runningInstalledApplications()
             for process in started { _ = process.terminate() }
             for _ in 0..<120 {
@@ -656,11 +759,12 @@ final class Updater: NSObject {
                 try await Task.sleep(nanoseconds: 500_000_000)
             }
             try require(started.allSatisfy(processHasExited), "recovery awaits normal quit; previous application retained")
-            try restoreBundle(app: app, backup: backup, failed: parent.appendingPathComponent("Ecom.failed-" + UUID().uuidString + ".app"))
+            try restoreBundle(app: app, backup: backup, failed: staging.appendingPathComponent("failed.app"))
             failureStage = .restored
             _ = try? run("/usr/bin/open", ["-n", app.path, "--args"] + relaunchArguments(profile: profile, origin: origin))
             throw error
         }
+        store.reconcile(current: version, preferred: backup)
         return true
     }
 }
@@ -726,6 +830,13 @@ struct Main {
             }
             guard acquired else { close(fd); exit(0) }
             Task { @MainActor in
+                // The first upgrade may still have been installed by a legacy helper.
+                do {
+                    try await updater.waitForUpdatedApplication()
+                    if try updater.installedIdentityMatches() && !processHasExited(updater.owner) {
+                        RollbackStore(app: updater.app).reconcile(current: updater.current)
+                    }
+                } catch { NSLog("Ecom deferred rollback maintenance until next launch") }
                 while !processHasExited(updater.owner) {
                     do { if try await updater.check() { break } }
                     catch {
