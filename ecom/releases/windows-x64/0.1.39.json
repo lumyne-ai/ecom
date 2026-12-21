@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.39",
+  "packageName": "@lumyne/ecom-windows-x64",
+  "channel": "latest",
+  "platform": "win32",
+  "arch": "x64",
+  "appName": "Ecom.exe",
+  "updateProtocol": 1,
+  "signing": "unsigned",
+  "authenticode": {
+    "publisher": "Suzhou Guance Consulting Co., Ltd.",
+    "thumbprint": "633B725D850DEE973C9A1BCA8EC805AE2E054DCC"
+  },
+  "sourceRevision": "84b0d8310ee7c2dd41a6c81fe82730e8c88ccf16",
+  "archive": "EcomSetup.exe",
+  "archiveSha256": "d581d2d746b17801e90e2a47cae335a24f9fbd8a65149cf0b7f8912ed2a270bc",
+  "archiveBytes": 209312112,
+  "exeSha256": "38ea2464c403ef843c7a7bd7db33262fb9d4d4d7e396b361d00a8d8daa2dd2e9",
+  "frameworkSha256": "b201a11f7ea435a260825dfb73ce7482639b525a8d6254a321c45dbdb51e915f",
+  "updaterSha256": "dd97ecd1daa5bfe8b68783e3362ffc1c68776d57d2cb33519518b2e9069b26eb",
+  "payloadFormat": "npm-parts-v1",
+  "parts": [
+    {
+      "index": 0,
+      "version": "0.1.39-payload.0",
+      "bytes": 50000000,
+      "sha256": "b29c3e0e71967d14c59bc81a839f147a57eed89d7f58a0ca8e39a6c6409469a0",
+      "tarballBytes": 49988115,
+      "tarballSha256": "792da945cc5d82bca4c427bd27b128f0de5c5c376c218b9c6d4507ee54c448e7",
+      "integrity": "sha512-hwf5IkwnWPD80jGgqCY5abZEnN61qcfLvN6M+v23lXSimgAFtvzqYcJ1uy7HHtGwAUp1bmjbMB0TTbeRamCVGg=="
+    },
+    {
+      "index": 1,
+      "version": "0.1.39-payload.1",
+      "bytes": 50000000,
+      "sha256": "bc87504f3acc0210f3404e478f1878da2713a2d8389821793971d35315d1c499",
+      "tarballBytes": 50022282,
+      "tarballSha256": "e1163fc5c6dd1d8a3755ab4fc56b99e303ae5b2edf86bd93e23c5a2e7c17116f",
+      "integrity": "sha512-M1kVSa4muzQR8Xh9auTcxYzFkVWPqPSjKYh3MYirF7S4U1I1qIOZXzzwdviQ+IWopjBRXyO/4IlJKBEprHvF+Q=="
+    },
+    {
+      "index": 2,
+      "version": "0.1.39-payload.2",
+      "bytes": 50000000,
+      "sha256": "0b2a2f9537ee9b7fa16ff72a9678b577ee1d2feda88e32136e83aaa3395fedab",
+      "tarballBytes": 50020679,
+      "tarballSha256": "1f8cdfd084231050780732ab0dde99422586dc9f8464749d803ecba1ff98bff3",
+      "integrity": "sha512-5RuMOa29OatbUIFV98jEXrZNcHrcVIWNcgPfTbQ3MkMzdAtSoCKoWLBgXlh3cPYdBU07YI1PTGYxWuFYl0wURg=="
+    },
+    {
+      "index": 3,
+      "version": "0.1.39-payload.3",
+      "bytes": 50000000,
+      "sha256": "e47ea694fd5d611c90820f46a625bfecaf766a2d370f2178335a44ecbaf5d0c1",
+      "tarballBytes": 50003281,
+      "tarballSha256": "7350c87bc14ff336fa5a2119c7533437355434925c10d423fbad6384e0e3e1a6",
+      "integrity": "sha512-BM+9mgqL5+H1D8+eAYcPjRrRxaGCd/lnDj88t/ZZlkcG33E6Ybgj0i8TI3QHIasxl8wZHL4YpW3J6aUVWrhvtA=="
+    },
+    {
+      "index": 4,
+      "version": "0.1.39-payload.4",
+      "bytes": 9312112,
+      "sha256": "e46d858b1d09a648f8125a8605f51ecfe90d388234b26a40e765249c8a947c4a",
+      "tarballBytes": 9305947,
+      "tarballSha256": "d5ef3b76826bb0322f2cd4e9527f2b53dcf0e80c207ae30d58d1581a1560b3df",
+      "integrity": "sha512-r1P5PXs2Q32QJUjstdY1577uP9nGs/LeLMtUMy7kSdCmRka1rikr5GFVw+4DPKYQic0sDXpppYfccu4TI1LhWQ=="
+    }
+  ],
+  "tarball": "lumyne-ecom-windows-x64-0.1.39.tgz",
+  "tarballSha256": "d2c1dbef9ad3e3dc6b36e5e0d97aa16b1886c5d97cbd21b9d874f98f70b42e32",
+  "integrity": "sha512-gPGfn2ir3KYkBPRjKXiVmqSzKNcZa4emTZCDvrt7DCCXP5+QpiCUAnKPbFbHE9bHPftg3//dnANg1C9dyD3MuQ==",
+  "tarballBytes": 7243,
+  "transfer": "windows-transfer.tar",
+  "transferSha256": "a6fa1b90103236dbd0f4e1e5bfc7d4a2b55ca97dab564abdb47dd2c6b88503f6",
+  "transferBytes": 209353216,
+  "buildEnvironment": {
+    "node": "v24.22.2",
+    "platform": "win32",
+    "arch": "x64",
+    "argsSha256": "d1a2b9932f1835beac12bbca97a0fa69835dc3869f3ca416c1a17852430a2e31"
+  },
+  "updaterSelfTest": true,
+  "payloadVerified": true,
+  "corruptedPartRejected": true,
+  "nativeSmokeTest": false,
+  "localUpdateRecoveryVerified": false,
+  "updateRoundTripVerified": false,
+  "rollbackRoundTripVerified": false,
+  "published": false,
+  "devValidation": {
+    "verified": true,
+    "sourceRevision": "cee42ffc682828492e74398a4c8f4ccdae64baed",
+    "evidencePath": "docs/ecom/release-evidence/dev-0.1.39.md"
+  },
+  "evidencePath": "docs/ecom/release-evidence/windows-x64-0.1.39.md"
+}
