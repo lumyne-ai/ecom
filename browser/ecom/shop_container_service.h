@@ -33,6 +33,10 @@ void RunShopCommand(Profile* profile,
                     std::string request,
                     base::OnceCallback<void(std::string)> callback);
 // Available through the authenticated native mailbox.
+class NativeRead;
+NativeRead* XhsTaskReader(Profile* profile, const std::string& id,
+                          const std::string& container, const GURL& url,
+                          bool create, std::string_view step);
 void RunShopTaskCommand(Profile* profile,
                         const base::DictValue& request,
                         base::OnceCallback<void(base::DictValue)> callback,

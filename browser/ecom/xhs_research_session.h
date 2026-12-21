@@ -20,7 +20,7 @@ class XhsResearchSession {
  public:
   using Reply = base::OnceCallback<void(base::DictValue)>;
   virtual ~XhsResearchSession();
-  virtual bool Start(Profile* profile) = 0;
+  virtual bool Start(Profile* profile, std::string task_id, bool create) = 0;
   virtual bool active() const = 0;
   virtual const std::string& container() const = 0;
   virtual void Step(std::string_view action, const std::string& argument, Reply reply) = 0;

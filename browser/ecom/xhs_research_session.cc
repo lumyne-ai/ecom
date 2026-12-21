@@ -4,6 +4,8 @@
 #include "brave/browser/ecom/xhs_research_session.h"
 
 #include "brave/browser/ecom/native_read.h"
+#include "brave/browser/ecom/shop_container_service.h"
+#include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include <memory>
 #include <optional>
@@ -29,8 +31,7 @@
 namespace ecom {
 namespace {
 
-// Private research session. The browser creates a hidden page in the pinned
-// partition and inspects only website-issued read responses for one operation.
+// Agent tasks own the reader across handoffs. Legacy sessions own a private page.
 class XhsResearchSessionImpl final : public XhsResearchSession {
  public:
   XhsResearchSessionImpl(std::string container, GURL url, std::string keyword)
@@ -38,7 +39,15 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
         keyword_(std::move(keyword)), note_id_(XhsNoteId(url_)) {}
   ~XhsResearchSessionImpl() override { Close(); }
 
-  bool Start(Profile* profile) override {
+  bool Start(Profile* profile, std::string task_id, bool create) override {
+    if (!task_id.empty()) {
+      profile_ = profile;
+      task_id_ = std::move(task_id);
+      if (!XhsTaskReader(profile_, task_id_, container_, url_, create, "loading"))
+        return false;
+      RefreshExpiry();
+      return true;
+    }
     auto partition = content::StoragePartitionConfig::Create(
         profile, containers::kContainersStoragePartitionDomain, container_, false);
     content::WebContents::CreateParams params(
@@ -59,12 +68,13 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
 
   void Close() {
     weak_.InvalidateWeakPtrs();
+    profile_ = nullptr;
     reader_.reset();
     page_.reset();
     if (pending_) std::move(pending_).Run(Error("XHS_RESEARCH_CLOSED"));
   }
 
-  bool active() const override { return page_ && reader_; }
+  bool active() const override { return profile_ || (page_ && reader_); }
   const std::string& container() const override { return container_; }
 
   void Step(std::string_view action, const std::string& argument, Reply reply) override {
@@ -78,6 +88,10 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
     constexpr std::string_view kScript = R"JS((({action,argument,keyword,id}) => {
       const visible = e => e && e.getClientRects().length && getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).opacity !== '0';
       const bodyText = document.body?.innerText.slice(0,500) || '';
+      const warning = document.title + '\n' + bodyText;
+      if (/请求过于频繁|访问过于频繁|操作频繁|稍后再试.*频繁|Too Many Requests/i.test(warning)) return {state:'rate-limited'};
+      if (/安全限制|访问受限|禁止访问|暂时无法访问/.test(warning)) return {state:'access-restricted'};
+      if (/安全验证|请完成验证|滑动验证/.test(warning)) return {state:'verification-required'};
       if (location.origin !== 'https://www.xiaohongshu.com') return {state:'waiting'};
       if ([...document.querySelectorAll('iframe[src*=captcha],[class*=captcha]')].some(visible) ||
           /安全验证|请完成验证|滑动验证/.test(bodyText)) return {state:'verification-required'};
@@ -149,9 +163,15 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
     auto input = base::WriteJson(base::DictValue().Set("action", action)
         .Set("argument", argument).Set("keyword", keyword_).Set("id", note_id_));
     if (!input) { std::move(reply).Run(Error("INVALID_ARGUMENT")); return; }
+    auto* reader = profile_ ? XhsTaskReader(profile_, task_id_, container_, url_, false, action)
+                            : reader_.get();
+    if (!reader) {
+      std::move(reply).Run(Error("TASK_STATE_CHANGED"));
+      return;
+    }
     pending_ = std::move(reply);
     RefreshExpiry();
-    reader_->Read(std::string(kScript) + "(" + *input + ")",
+    reader->Read(std::string(kScript) + "(" + *input + ")",
                   base::BindOnce(&XhsResearchSessionImpl::OnRead, weak_.GetWeakPtr()));
   }
 
@@ -210,6 +230,10 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
   }
 
   void OnRead(base::Value result) {
+    if (profile_ && !XhsTaskReader(profile_, task_id_, container_, url_, false, "reading")) {
+      std::move(pending_).Run(Error("TASK_STATE_CHANGED"));
+      return;
+    }
     auto* dict = result.GetIfDict();
     if (dict) {
       overflow_ = dict->FindBoolByDottedPath("batch.overflow").value_or(false);
@@ -237,6 +261,8 @@ class XhsResearchSessionImpl final : public XhsResearchSession {
     std::move(pending_).Run(std::move(response));
   }
 
+  raw_ptr<Profile> profile_ = nullptr;
+  std::string task_id_;
   const std::string container_;
   const GURL url_;
   const std::string keyword_;

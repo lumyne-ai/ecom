@@ -1,4 +1,5 @@
 #include "brave/browser/ecom/shop_container_service.h"
+#include "brave/browser/ecom/native_read.h"
 #include "brave/browser/ecom/url_routing.h"
 #include "brave/browser/ecom/memory_restore.h"
 
@@ -1680,6 +1681,25 @@ class ShopService final : public base::SupportsUserData::Data,
     Send(std::move(callback), Error("UNSUPPORTED_COMMAND"));
   }
 
+  NativeRead* ResearchReader(const std::string& id, const std::string& container,
+                             const GURL& url, bool create, std::string_view step) {
+    if (create) {
+      PruneClosedTasks();
+      if (tasks_.contains(id)) return nullptr;
+      OpenTask(id, base::DictValue().Set("containerId", container).Set("url", url.spec()), true);
+    }
+    auto it = tasks_.find(id);
+    if (it == tasks_.end()) return nullptr;
+    auto& task = it->second;
+    if (!task.research || task.research->web_contents() != task.page.get() ||
+        task.container_id != container || task.initial_url != url ||
+        task.control != TaskControl::kAgent || !TaskTabMatches(task) ||
+        task.busy || task.query) return nullptr;
+    task.last_activity = base::TimeTicks::Now();
+    task.query_step = std::string(step);
+    return task.research.get();
+  }
+
   void RunTask(const base::DictValue& request, TaskReply reply, bool from_panel) {
     if (!profile_ || !profile_->IsRegularProfile() ||
         !base::FeatureList::IsEnabled(containers::features::kContainers) ||
@@ -2052,6 +2072,7 @@ class ShopService final : public base::SupportsUserData::Data,
     std::optional<int> frame_id;
     std::string frame_origin;
     std::string frame_status;
+    std::unique_ptr<NativeRead> research;
     std::string query_step;
     std::string query_status;
     std::string wait_status;
@@ -2791,7 +2812,7 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
   base::DictValue OpenTask(const std::string& id,
-                           const base::DictValue& request) {
+                           const base::DictValue& request, bool research = false) {
     const auto container_id = Field(request, "containerId");
     const GURL url(Field(request, "url"));
     const bool loopback =
@@ -2846,6 +2867,10 @@ class ShopService final : public base::SupportsUserData::Data,
                      .tab_id = tabs::TabInterface::GetFromContents(page.get())->GetHandle().raw_value(),
                      .keep_awake = ProtectMemoryPageTask(page.get())}).first;
     it->second.session_login = login;
+    if (research) {
+      page->SetAudioMuted(true);
+      it->second.research = std::make_unique<NativeRead>(page.get());
+    }
     if (!task_timer_.IsRunning()) {
       task_timer_.Start(FROM_HERE, base::Seconds(1), this,
                         &ShopService::ReapIdleTasks);
@@ -5895,6 +5920,12 @@ void RunShopCommand(Profile* profile, std::string request, Reply callback) {
     return;
   }
   GetShopService(profile)->Run(parsed->GetDict(), std::move(callback));
+}
+
+NativeRead* XhsTaskReader(Profile* profile, const std::string& id,
+                          const std::string& container, const GURL& url,
+                          bool create, std::string_view step) {
+  return GetShopService(profile)->ResearchReader(id, container, url, create, step);
 }
 
 void RunShopTaskCommand(Profile* profile,

@@ -414,6 +414,7 @@ class NativeSessionService final : public ProfileObserver {
       metadata.Set("nativeReadProtocol", 1);
       metadata.Set("alibaba1688OfferProtocol", 1);
       metadata.Set("xhsResearchProtocol", 1);
+      metadata.Set("xhsTaskProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
       metadata.Set("qianniuProductsProtocol", 1);
       metadata.Set("qianniuProductsRawProtocol", 1);
@@ -983,7 +984,15 @@ class NativeSessionService final : public ProfileObserver {
         return;
       }
       auto flow = CreateXhsResearchSession(*container,std::move(url),keyword ? *keyword : "");
-      if (!flow->Start(profile_)) { Fail(id,"XHS_CAPTURE_UNAVAILABLE"); return; }
+      const auto* task = request.FindString("taskId");
+      if (task && (front || !base::Uuid::ParseLowercase(*task).is_valid())) {
+        Fail(id,"INVALID_ARGUMENT");
+        return;
+      }
+      if (!flow->Start(profile_, task ? *task : "", task && *task == *session)) {
+        Fail(id, task ? "TASK_STATE_CHANGED" : "XHS_CAPTURE_UNAVAILABLE");
+        return;
+      }
       xhs_research_.emplace(*session,std::move(flow));
       Respond(id,base::DictValue().Set("ok",true).Set("sessionId",*session).Set("containerId",*container));
       return;
