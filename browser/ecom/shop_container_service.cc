@@ -1681,6 +1681,32 @@ class ShopService final : public base::SupportsUserData::Data,
     Send(std::move(callback), Error("UNSUPPORTED_COMMAND"));
   }
 
+  content::WebContents* ReadPage(const std::string& id, const std::string& container,
+                                 const GURL& url, bool create, std::string_view outcome) {
+    if (create) {
+      PruneClosedTasks();
+      if (tasks_.contains(id)) return nullptr;
+      OpenTask(id, base::DictValue().Set("containerId", container).Set("url", url.spec()), false, true);
+    }
+    auto it = tasks_.find(id);
+    if (it == tasks_.end()) return nullptr;
+    auto& task = it->second;
+    if (!task.read_page || task.read_page.get() != task.page.get() ||
+        task.container_id != container || task.initial_url != url ||
+        task.control != TaskControl::kAgent || !TaskTabMatches(task)) return nullptr;
+    task.last_activity = base::TimeTicks::Now();
+    task.query_step = std::string(outcome);
+    auto* page = task.page.get();
+    if (outcome == "completed") {
+      EndTask(task, TaskControl::kCompleted);
+      TrimTerminalTasks();
+      SaveTerminalHistory();
+    } else if (outcome == "waiting") {
+      SetTaskControl(task, TaskControl::kWaiting);
+    }
+    return page;
+  }
+
   NativeRead* ResearchReader(const std::string& id, const std::string& container,
                              const GURL& url, bool create, std::string_view step) {
     if (create) {
@@ -2072,6 +2098,7 @@ class ShopService final : public base::SupportsUserData::Data,
     std::optional<int> frame_id;
     std::string frame_origin;
     std::string frame_status;
+    base::WeakPtr<content::WebContents> read_page;
     std::unique_ptr<NativeRead> research;
     std::string query_step;
     std::string query_status;
@@ -2812,7 +2839,7 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
   base::DictValue OpenTask(const std::string& id,
-                           const base::DictValue& request, bool research = false) {
+                           const base::DictValue& request, bool research = false, bool defer = false) {
     const auto container_id = Field(request, "containerId");
     const GURL url(Field(request, "url"));
     const bool loopback =
@@ -2877,6 +2904,10 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     if (!download_manager_.IsObserving()) {
       download_manager_.Observe(profile_->GetDownloadManager());
+    }
+    if (defer) {
+      it->second.read_page = page;
+      return TaskReceipt(id, it->second);
     }
     page->GetController().LoadURL(url, content::Referrer(),
                                   ui::PAGE_TRANSITION_FROM_API, {});
@@ -5920,6 +5951,12 @@ void RunShopCommand(Profile* profile, std::string request, Reply callback) {
     return;
   }
   GetShopService(profile)->Run(parsed->GetDict(), std::move(callback));
+}
+
+content::WebContents* ManagedReadPage(Profile* profile, const std::string& id,
+                                      const std::string& container, const GURL& url,
+                                      bool create, std::string_view outcome) {
+  return GetShopService(profile)->ReadPage(id, container, url, create, outcome);
 }
 
 NativeRead* XhsTaskReader(Profile* profile, const std::string& id,

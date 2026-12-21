@@ -378,6 +378,7 @@ class NativeSessionService final : public ProfileObserver {
     metadata.Set("manualTabMemoryProtocol", 1);
     metadata.Set("urlRoutingProtocol", 1);
     metadata.Set("shopTaskProtocol", 1);
+    metadata.Set("managedPageReadProtocol", 1);
     metadata.Set("sessionLoginProtocol", 1);
     metadata.Set("taobaoTaskPageProtocol", 1);
     metadata.Set("shopTaskPanelProtocol", 1);
@@ -985,7 +986,7 @@ class NativeSessionService final : public ProfileObserver {
       }
       auto flow = CreateXhsResearchSession(*container,std::move(url),keyword ? *keyword : "");
       const auto* task = request.FindString("taskId");
-      if (task && (front || !base::Uuid::ParseLowercase(*task).is_valid())) {
+      if (task && !base::Uuid::ParseLowercase(*task).is_valid()) {
         Fail(id,"INVALID_ARGUMENT");
         return;
       }

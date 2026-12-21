@@ -5,6 +5,9 @@
 #define BRAVE_BROWSER_ECOM_PAGE_READ_H_
 
 #include <map>
+#include "base/uuid.h"
+#include "base/memory/raw_ptr.h"
+#include "brave/browser/ecom/shop_container_service.h"
 #include "brave/browser/ecom/product_read.h"
 #include "net/base/url_util.h"
 
@@ -62,90 +65,51 @@ class PageRead {
   ~PageRead();
 
   void Start(Profile* profile) {
-    if (IsProductRead() || IsQianniuRead() || mode_ == Mode::kXhsNote ||
-        mode_ == Mode::kAlibaba1688Offer) {
-      const auto partition = content::StoragePartitionConfig::Create(
-          profile, containers::kContainersStoragePartitionDomain, container_,
-          false);
-      content::WebContents::CreateParams params(
-          profile, content::SiteInstance::CreateForFixedStoragePartition(
-                       profile, url_, partition));
-      params.initially_hidden = true;
-      params.is_never_composited = !IsProductRead();
-      hidden_page_ = content::WebContents::Create(params);
-      if (containers::GetContainerIdForWebContents(hidden_page_.get()) !=
-          container_) {
-        Fail("CONTAINER_NAVIGATION_FAILED");
-        return;
-      }
-      page_ = hidden_page_->GetWeakPtr();
-      page_->SetAudioMuted(true);
-      if (IsProductRead()) {
-        reader_ = std::make_unique<NativeRead>(page_.get());
-        page_->Resize(gfx::Rect(1600, 1100));
-        page_->WasShown();
-      }
-      if (mode_ == Mode::kAlibaba1688Offer) {
-        alibaba_capture_ = std::make_unique<Alibaba1688OfferCapture>(
-            Alibaba1688OfferId(url_));
-        if (!alibaba_capture_->Start(page_.get())) {
-          Fail("1688_CAPTURE_UNAVAILABLE");
-          return;
-        }
-      }
-      if (mode_ == Mode::kQianniuProductsRaw) {
-        const auto settings =
-            base::JSONReader::ReadDict(settings_, base::JSON_PARSE_RFC);
-        qianniu_response_ = std::make_unique<QianniuProductsResponse>(
-            settings && (settings->contains("title") ||
-                         settings->contains("itemIds") ||
-                         settings->contains("sellerCode")));
-        reader_ = std::make_unique<NativeRead>(page_.get());
-      }
-      started_ = base::TimeTicks::Now();
-      page_->GetController().LoadURLWithParams(
-          content::NavigationController::LoadURLParams(search_url_.is_valid() ? search_url_ : url_));
-      timer_.Start(FROM_HERE,
-                   IsProductRead() ? base::Seconds(85) : IsQianniuRead() ? base::Minutes(4) : base::Seconds(24),
-                   base::BindOnce(&PageRead::TimedOut, weak_.GetWeakPtr()));
-      Poll();
-      return;
-    }
-    BrowserWindowInterface* target = nullptr;
-    ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
-        [&](BrowserWindowInterface* browser) {
-          if (browser->GetProfile() != profile ||
-              !browser->GetTabStripModel()->GetActiveWebContents())
-            return true;
-          target = browser;
-          return false;
-        });
-    if (!target) {
-      Fail("BROWSER_WINDOW_REQUIRED");
-      return;
-    }
-    NavigateParams params(profile, url_, ui::PAGE_TRANSITION_FROM_API);
-    params.browser = target;
-    params.disposition = WindowOpenDisposition::NEW_BACKGROUND_TAB;
-    params.storage_partition_config = content::StoragePartitionConfig::Create(
-        profile, containers::kContainersStoragePartitionDomain, container_, false);
-    Navigate(&params);
-    auto* contents = params.navigated_or_inserted_contents.get();
-    if (!contents || containers::GetContainerIdForWebContents(contents) != container_) {
-      Fail("CONTAINER_NAVIGATION_FAILED");
+    profile_ = profile;
+    initial_url_ = search_url_.is_valid() ? search_url_ : url_;
+    auto* contents = ManagedReadPage(profile_, task_id_, container_, InitialUrl(), true, "loading");
+    if (!contents) {
+      Fail("TASK_OPEN_FAILED");
       return;
     }
     page_ = contents->GetWeakPtr();
-    started_ = base::TimeTicks::Now();
     page_->SetAudioMuted(true);
-    protection_ = ProtectMemoryPageTask(contents);
+    if (IsProductRead())
+      reader_ = std::make_unique<NativeRead>(contents);
+    if (mode_ == Mode::kAlibaba1688Offer) {
+      alibaba_capture_ = std::make_unique<Alibaba1688OfferCapture>(
+          Alibaba1688OfferId(url_));
+      if (!alibaba_capture_->Start(page_.get())) {
+        Fail("1688_CAPTURE_UNAVAILABLE");
+        return;
+      }
+    }
+    if (mode_ == Mode::kQianniuProductsRaw) {
+      const auto settings =
+          base::JSONReader::ReadDict(settings_, base::JSON_PARSE_RFC);
+      qianniu_response_ = std::make_unique<QianniuProductsResponse>(
+          settings && (settings->contains("title") ||
+                       settings->contains("itemIds") ||
+                       settings->contains("sellerCode")));
+      reader_ = std::make_unique<NativeRead>(page_.get());
+    }
+    started_ = base::TimeTicks::Now();
+    page_->GetController().LoadURLWithParams(
+        content::NavigationController::LoadURLParams(search_url_.is_valid() ? search_url_ : url_));
     timer_.Start(FROM_HERE,
-                 base::Seconds(mode_ == Mode::kTaobaoSearch ? 15 : 24),
+                 IsProductRead() ? base::Seconds(85) : IsQianniuRead() ? base::Minutes(4) : base::Seconds(24),
                  base::BindOnce(&PageRead::TimedOut, weak_.GetWeakPtr()));
     Poll();
   }
 
  private:
+  const GURL& InitialUrl() const { return initial_url_; }
+
+  bool Controlled() {
+    return page_ && ManagedReadPage(profile_, task_id_, container_, InitialUrl(), false,
+                                    "reading") == page_.get();
+  }
+
   bool IsProductRead() const {
     return mode_ == Mode::kItemMedia || mode_ == Mode::kPddOverview;
   }
@@ -190,9 +154,19 @@ class PageRead {
   }
 
   void OnProduct(base::Value response) {
+    if (!Controlled()) {
+      Fail("TASK_STATE_CHANGED");
+      return;
+    }
     auto* value = response.is_dict() ? response.GetDict().FindDict("value") : nullptr;
     if (!SameTarget() || !value) {
       Wait();
+      return;
+    }
+    if (const auto* code = value->FindString("errorCode");
+        code && (*code == "AUTH_REQUIRED" || *code == "TAOBAO_ACCESS_RESTRICTED" ||
+                 *code == "TAOBAO_LOGIN_REQUIRED" || *code == "PDD_VERIFICATION_REQUIRED")) {
+      Fail(code->c_str());
       return;
     }
     if (search_url_.is_valid()) {
@@ -212,6 +186,10 @@ class PageRead {
   }
 
   void OnBatch(base::Value result) {
+    if (!Controlled()) {
+      Fail("TASK_STATE_CHANGED");
+      return;
+    }
     if (!SameTarget()) {
       Fail("QIANNIU_PAGE_UNAVAILABLE");
       return;
@@ -269,8 +247,40 @@ class PageRead {
   }
 
   void Poll() {
-    if (!page_) {
-      Fail("PAGE_CLOSED");
+    if (!Controlled()) {
+      Fail("TASK_STATE_CHANGED");
+      return;
+    }
+    auto* frame = page_->GetPrimaryMainFrame();
+    if (!frame->IsRenderFrameLive() || !page_->GetLastCommittedURL().SchemeIs("https")) {
+      Wait();
+      return;
+    }
+    frame->ExecuteJavaScriptInIsolatedWorld(
+        uR"JS((() => {
+          const message = document.title + '\n' +
+            (document.querySelector('[role=alert],.error-page,.error-wrapper')?.innerText ||
+             (document.body?.innerText || '').slice(0, 320));
+          if (/请求过于频繁|操作过于频繁|访问过于频繁|Too Many Requests/i.test(message)) return 'RATE_LIMITED';
+          if (/安全限制|访问受限|禁止访问/.test(message)) return 'ACCESS_RESTRICTED';
+          if (/安全验证|请完成验证|滑动验证/.test(message)) return 'VERIFICATION_REQUIRED';
+          return 'clear';
+        })())JS",
+        base::BindOnce(&PageRead::AfterGate, weak_.GetWeakPtr()),
+        ISOLATED_WORLD_ID_CHROME_INTERNAL);
+  }
+
+  void AfterGate(base::Value gate) {
+    if (!Controlled()) {
+      Fail("TASK_STATE_CHANGED");
+      return;
+    }
+    if (!gate.is_string()) {
+      Wait();
+      return;
+    }
+    if (gate.GetString() != "clear") {
+      Fail(gate.GetString().c_str());
       return;
     }
     if (mode_ == Mode::kAlibaba1688Offer) {
@@ -410,6 +420,10 @@ class PageRead {
   }
 
   void OnAlibaba1688(base::DictValue state) {
+    if (!Controlled()) {
+      Fail("TASK_STATE_CHANGED");
+      return;
+    }
     if (!SameTarget() || state.empty()) {
       Wait();
       return;
@@ -448,6 +462,10 @@ class PageRead {
   }
 
   void OnRead(base::Value result) {
+    if (!Controlled()) {
+      Fail("TASK_STATE_CHANGED");
+      return;
+    }
     if (!SameTarget()) {
       Wait();
       return;
@@ -550,11 +568,11 @@ class PageRead {
 
   void OnSearchRead(const base::DictValue& data) {
     if (data.FindBool("verification").value_or(false)) {
-      FinishSearch("verification-required");
+      Fail("TAOBAO_VERIFICATION_REQUIRED");
       return;
     }
     if (data.FindBool("accessRestricted").value_or(false)) {
-      FinishSearch("access-restricted");
+      Fail("TAOBAO_ACCESS_RESTRICTED");
       return;
     }
     search_loading_ = data.FindBool("loading").value_or(true);
@@ -677,6 +695,10 @@ class PageRead {
   }
 
   void TimedOut() {
+    if (!Controlled()) {
+      Fail("TASK_STATE_CHANGED");
+      return;
+    }
     if (mode_ == Mode::kAlibaba1688Offer) {
       if (SameTarget() && alibaba_state_)
         FinishAlibaba1688();
@@ -712,27 +734,21 @@ class PageRead {
   void Finish(base::DictValue result) {
     timer_.Stop();
     poll_.Stop();
-    bool close_requested = false;
     qianniu_response_.reset();
     alibaba_capture_.reset();
-    if (hidden_page_) {
-      hidden_page_.reset();
-      close_requested = true;
-    } else if (SameTarget()) {
-      ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
-          [&](BrowserWindowInterface* browser) {
-            auto* tabs = browser->GetTabStripModel();
-            if (tabs->GetIndexOfWebContents(page_.get()) == TabStripModel::kNoTab)
-              return true;
-            if (tabs->GetActiveWebContents() != page_.get()) {
-              page_->ClosePage();
-              close_requested = true;
-            }
-            return false;
-          });
+    if (page_) {
+      const bool success = result.FindBool("ok").value_or(false);
+      const auto state = success ? "completed" : "waiting";
+      auto* owned = ManagedReadPage(profile_, task_id_, container_, InitialUrl(), false, state);
+      if (!owned && success) {
+        result = base::DictValue().Set("ok", false).Set("error",
+            base::DictValue().Set("code", "TASK_STATE_CHANGED").Set("executed", true));
+      }
+      result.Set("taskState", owned ? state : "inspect");
     }
+    result.Set("taskId", task_id_);
     result.Set("containerId", container_);
-    result.Set("closeRequested", close_requested);
+    result.Set("closeRequested", false);
     std::move(reply_).Run(std::move(result));
   }
 
@@ -747,8 +763,10 @@ class PageRead {
   base::ListValue search_products_;
   base::TimeTicks started_;
   base::WeakPtr<content::WebContents> page_;
-  std::unique_ptr<content::WebContents> hidden_page_;
+  raw_ptr<Profile> profile_ = nullptr;
+  const std::string task_id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
   std::unique_ptr<NativeRead> reader_;
+  GURL initial_url_;
   GURL search_url_;
   bool landing_ = false;
   int missing_batches_ = 0;
@@ -757,7 +775,6 @@ class PageRead {
   std::optional<base::DictValue> alibaba_state_;
   base::TimeTicks alibaba_first_ready_;
   std::optional<base::DictValue> qianniu_result_;
-  base::ScopedClosureRunner protection_;
   base::OneShotTimer timer_;
   base::OneShotTimer poll_;
   mojo::Remote<network::mojom::URLLoaderFactory> factory_;
