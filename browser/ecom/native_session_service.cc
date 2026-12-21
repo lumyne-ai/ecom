@@ -1303,6 +1303,11 @@ class NativeSessionService final : public ProfileObserver {
     loader->SetTimeoutDuration(base::Seconds(20));
     loader->SetAllowHttpErrorResults(true);
     auto* pending = loader.get();
+    if (!ManagedReadPage(profile_, id, container_id, origin_.GetURL(), true,
+                         "running|session.get · 请求中")) {
+      Fail(id, "TASK_OPEN_FAILED");
+      return;
+    }
     requests_[id] = std::move(loader);
     auto factory = partition->GetURLLoaderFactoryForBrowserProcess();
     pending->DownloadToString(
@@ -1320,19 +1325,26 @@ class NativeSessionService final : public ProfileObserver {
     int status = loader->ResponseInfo() && loader->ResponseInfo()->headers
                      ? loader->ResponseInfo()->headers->response_code()
                      : 0;
-    if (loader->NetError() != net::OK || status != 200 || !body) {
-      Fail(id, "REQUEST_FAILED", true, status);
-      return;
-    }
-    auto json = base::JSONReader::Read(*body, base::JSON_PARSE_RFC);
-    if (!json) {
-      Fail(id, "NON_JSON_RESPONSE", true, status);
+    auto json = body && status == 200 && loader->NetError() == net::OK
+                    ? base::JSONReader::Read(*body, base::JSON_PARSE_RFC)
+                    : std::nullopt;
+    const std::string code = status == 429 ? "RATE_LIMITED"
+        : status == 401 ? "AUTH_REQUIRED" : status == 403 ? "ACCESS_RESTRICTED"
+        : status == 200 ? "NON_JSON_RESPONSE" : "REQUEST_FAILED";
+    auto* owned = ManagedReadPage(profile_, id, container_id, origin_.GetURL(), false,
+        std::string(json ? "completed|" : "waiting|") + "session.get · HTTP " + std::to_string(status));
+    if (!owned || !json) {
+      Respond(id, base::DictValue().Set("ok", false).Set("taskId", id)
+          .Set("error", base::DictValue().Set("code", owned ? code : "TASK_STATE_CHANGED")
+              .Set("executed", true).Set("httpStatus", status)));
       return;
     }
     Redact(*json);
     Respond(id, base::DictValue()
                     .Set("ok", true)
                     .Set("containerId", container_id)
+                    .Set("taskId", id)
+                    .Set("taskState", "completed")
                     .Set("httpStatus", status)
                     .Set("data", std::move(*json)));
   }

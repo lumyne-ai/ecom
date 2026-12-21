@@ -738,7 +738,7 @@ class PageRead {
     alibaba_capture_.reset();
     if (page_) {
       const bool success = result.FindBool("ok").value_or(false);
-      const auto state = success ? "completed" : "waiting";
+      const char* state = success ? "completed" : "waiting";
       auto* owned = ManagedReadPage(profile_, task_id_, container_, InitialUrl(), false, state);
       if (!owned && success) {
         result = base::DictValue().Set("ok", false).Set("error",

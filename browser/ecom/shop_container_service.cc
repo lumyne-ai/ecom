@@ -1695,7 +1695,9 @@ class ShopService final : public base::SupportsUserData::Data,
         task.container_id != container || task.initial_url != url ||
         task.control != TaskControl::kAgent || !TaskTabMatches(task)) return nullptr;
     task.last_activity = base::TimeTicks::Now();
-    task.query_step = std::string(outcome);
+    const auto split = outcome.find('|');
+    task.query_step = std::string(split == std::string_view::npos ? outcome : outcome.substr(split + 1));
+    outcome = outcome.substr(0, split);
     auto* page = task.page.get();
     if (outcome == "completed") {
       EndTask(task, TaskControl::kCompleted);

@@ -3,6 +3,11 @@
 // License, v. 2.0. https://mozilla.org/MPL/2.0/
 #include "brave/browser/ecom/business_read_service.h"
 #include "brave/browser/ecom/memory_actions.h"
+#include "base/uuid.h"
+#include "brave/browser/ecom/shop_container_service.h"
+#include "brave/browser/ecom/url_routing.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/web_contents.h"
 
 #include <algorithm>
 #include <array>
@@ -457,6 +462,14 @@ public:
     auto effective = spec_->FindDict("defaultParams")->Clone();
     effective.Merge(std::move(params_));
     params_ = std::move(effective);
+    task_origin_ = GURL(Field(*spec_, "origin") + "/");
+    task_id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    if (!ManagedReadPage(profile_, task_id_, container_, task_origin_, true,
+                         "running|" + operation_ + " · 准备请求")) {
+      task_id_.clear();
+      Fail("TASK_OPEN_FAILED");
+      return;
+    }
     timer_.Start(FROM_HERE, base::Seconds(50),
                  base::BindOnce(&Read::Fail, weak_.GetWeakPtr(),
                                 "BUSINESS_READ_TIMEOUT"));
@@ -702,6 +715,14 @@ private:
   void Fail(std::string code) {
     timer_.Stop();
     loader_.reset();
+    if (!task_id_.empty()) {
+      auto* page = ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
+          "waiting|" + operation_ + " · " + code + " · HTTP " + std::to_string(last_status_));
+      if (page && challenge_.is_valid()) {
+        page->GetController().LoadURL(challenge_, content::Referrer(),
+                                      ui::PAGE_TRANSITION_FROM_API, {});
+      }
+    }
     auto diagnostics = base::DictValue()
                            .Set("phase", phase_)
                            .Set("netError", net_error_)
@@ -712,6 +733,7 @@ private:
     std::move(callback_).Run(
         base::DictValue()
             .Set("ok", false)
+            .Set("taskId", task_id_)
             .Set("error", base::DictValue()
                               .Set("code", std::move(code))
                               .Set("executed", submitted_)
@@ -774,6 +796,11 @@ private:
              : stage == Stage::kDmpUser  ? "auth-dmp-user"
              : stage == Stage::kDataFlow ? "business-data-flow"
                                          : "business-read";
+    if (!ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
+                         "running|" + operation_ + " · " + phase_)) {
+      Fail("TASK_STATE_CHANGED");
+      return;
+    }
     last_status_ = 0;
     net_error_ = 0;
     body_kind_ = "none";
@@ -827,6 +854,44 @@ private:
             ? loader_->ResponseInfo()->headers->response_code()
             : 0;
     last_status_ = status;
+    if (!ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
+                         "running|" + operation_ + " · HTTP " + std::to_string(status))) {
+      Fail("TASK_STATE_CHANGED");
+      return;
+    }
+    if (body && body->size() <= 2097152) {
+      auto parsed = base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC);
+      if (parsed) {
+        for (const char* path : {"verifyUrl", "captchaUrl", "data.verifyUrl", "data.captchaUrl", "data.url"}) {
+          const auto* value = parsed->FindStringByDottedPath(path);
+          if (!value || value->size() > 4096) continue;
+          GURL candidate(*value);
+          if (!candidate.is_valid() || !candidate.SchemeIs("https") ||
+              candidate.has_username() || candidate.has_password() ||
+              candidate.has_port() || candidate.host() != task_origin_.host() ||
+              (candidate.path().find("captcha") == std::string::npos &&
+               candidate.path().find("verify") == std::string::npos &&
+               candidate.path().find("punish") == std::string::npos)) continue;
+          auto route = ResolveUrlRouting(profile_, candidate, container_);
+          if (route.empty() || (route.FindBool("available").value_or(false) &&
+                                Field(route, "containerId") == container_))
+            challenge_ = candidate;
+          Fail("RISK_VERIFICATION_REQUIRED");
+          return;
+        }
+        const auto message = Field(*parsed, "message") + Field(*parsed, "msg");
+        if (message.find("安全限制") != std::string::npos ||
+            message.find("访问受限") != std::string::npos ||
+            message.find("安全验证") != std::string::npos) {
+          Fail("RISK_VERIFICATION_REQUIRED");
+          return;
+        }
+        if (message.find("频繁") != std::string::npos) {
+          Fail("RATE_LIMITED");
+          return;
+        }
+      }
+    }
     net_error_ = loader_->NetError();
     failure_class_ = "unclassified";
     if (status != 200 && body) {
@@ -854,7 +919,7 @@ private:
         loader_->NetError() == net::OK && status == 200 && body;
     loader_.reset();
     if (!success) {
-      if (status == 429 && Field(*spec_, "service") == "dmp") {
+      if (status == 429) {
         Fail("RATE_LIMITED");
         return;
       }
@@ -975,6 +1040,11 @@ private:
                       .Set("businessOperation", operation_)
                       .Set("dataFlows", std::move(data_flows_))
                       .Set("data", std::move(json));
+    if (!task_id_.empty()) {
+      ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
+                      "completed|" + operation_ + " · HTTP 200");
+      result.Set("taskId", task_id_).Set("taskState", "completed");
+    }
     if (operation_ != "xhs.search-page")
       result.Set("httpStatus", 200);
     std::move(callback_).Run(std::move(result));
@@ -1084,6 +1154,9 @@ private:
   const std::optional<base::DictValue> signed_spec_;
   raw_ptr<const base::DictValue> spec_ = nullptr;
   base::DictValue params_;
+  std::string task_id_;
+  GURL task_origin_;
+  GURL challenge_;
   base::Value module_response_;
   base::ListValue data_flows_;
   std::vector<int64_t> flow_ids_;
