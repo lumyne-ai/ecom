@@ -8,7 +8,8 @@ document.documentElement.lang = zh ? 'zh-CN' : 'en'
 const t = (cn, en) => zh ? cn : en
 const $ = id => document.getElementById(id)
 const labels = {
-  'list-heading': t('任务列表', 'Task list'),
+  'list-heading': t('需要你处理', 'Needs your attention'),
+  records: t('任务记录', 'Task history'),
   'no-windows': t('当前没有打开的任务窗口', 'No task windows open'),
   'window-heading': t('任务窗口', 'Task windows'),
   back: t('返回账号管理', 'Back to accounts'),
@@ -198,7 +199,7 @@ function syncPreview() {
   const human = task.panelState === 'human'
   const terminal = ['completed', 'failed'].includes(task.panelState)
   const blocked = task.busy || task.dialogs?.some(d => d.status === 'pending')
-  $('preview-title').textContent = task.shopName + ' · #' + task.tabId + ' · ' + expanded.title.textContent
+  $('preview-title').textContent = task.shopName + ' · ' + expanded.title.textContent
   $('preview-state').textContent = states[task.panelState]
   hint.classList.remove('error')
   hint.textContent = human
@@ -352,7 +353,7 @@ function renderWindows(tasks) {
     card.button.dataset.state = task.panelState
     card.title.textContent = task.step || task.tabTitle || task.shopName
     card.badge.textContent = states[task.panelState]
-    card.shop.textContent = task.shopName + ' · #' + task.tabId
+    card.shop.textContent = task.shopName
     card.button.title = t('放大预览', 'Enlarge preview') + ' · ' + card.title.textContent
   }
   syncPreview()
@@ -394,6 +395,24 @@ window.addEventListener('scroll', updatePreviews)
 window.addEventListener('resize', updatePreviews)
 setInterval(updatePreviews, 1500)
 
+const rail = document.querySelector('.task-rail')
+const sidebar = rail.querySelector('aside')
+$('records').onclick = () => {
+  const show = rail.classList.toggle('records')
+  $('records').setAttribute('aria-pressed', String(show))
+  $('records').textContent = show ? t('收起记录', 'Hide history') : t('任务记录', 'Task history')
+  $('list-heading').textContent = show ? t('任务记录', 'Task history') : labels['list-heading']
+  sidebar.scrollTop = 0
+  render()
+}
+
+function needsAttention(task) {
+  return hasWindow(task) && (
+    ['waiting', 'human', 'failed'].includes(task.panelState) ||
+    task.dialogs?.some(d => d.status === 'pending') ||
+    task.downloads?.some(d => ['paused', 'needs-review', 'failed', 'unavailable'].includes(d.status)))
+}
+
 function render() {
   renderMenu()
   const visible = selectedContainer ? current.filter(task => task.containerId === selectedContainer) : current
@@ -401,7 +420,8 @@ function render() {
   const focused = document.activeElement?.dataset
   const pending = visible.filter(task => task.panelState === 'waiting').length
   $('pending-summary').textContent = t(`${pending} 项待接管`, `${pending} waiting for takeover`)
-  $('pending-summary').hidden = !loaded
+  sidebar.hidden = !rail.classList.contains('records') && !visible.some(needsAttention)
+  $('pending-summary').hidden = !loaded || !pending
   $('pending-summary').classList.toggle('has-pending', pending > 0)
   let focusReplacement
   const activeDialogIds = new Set(current.flatMap(task =>
@@ -410,6 +430,7 @@ function render() {
     const waiting = task.panelState === 'waiting'
     const hasDialog = task.dialogs?.some(dialog => dialog.status === 'pending')
     const row = node('tr')
+    row.classList.toggle('attention', Boolean(needsAttention(task)))
     row.dataset.taskId = task.taskId
     row.dataset.state = task.panelState
     const shop = node('td', task.shopName)
@@ -454,7 +475,9 @@ function render() {
       detail.className = 'task-query-detail'
       detail.dataset.frameStatus = task.frameStatus
       detail.dataset.frameId = String(task.frameId)
-      state.append(node('div', t(`框架 #${task.frameId}`, `Frame #${task.frameId}`)), detail)
+      const frame = node('div', t(`框架 #${task.frameId}`, `Frame #${task.frameId}`))
+      frame.className = 'task-frame'
+      state.append(frame, detail)
     }
     for (const dialog of task.dialogs ?? []) {
       const detail = node('div')
@@ -463,7 +486,7 @@ function render() {
       detail.dataset.dialogStatus = dialog.status
       detail.dataset.tabId = String(dialog.tabId)
       detail.append(
-        node('div', `${dialogTypes[dialog.type]} · ${dialogStates[dialog.status]} · #${dialog.tabId}`),
+        node('div', `${dialogTypes[dialog.type]} · ${dialogStates[dialog.status]}`),
         node('small', dialog.origin),
         node('p', dialog.message),
       )
@@ -525,7 +548,7 @@ function render() {
       const received = formatBytes.format(download.receivedBytes) + ' B'
       const progress = download.totalBytes != null
         ? `${received} / ${formatBytes.format(download.totalBytes)} B` : received
-      detail.append(title, node('small', `${status} · #${download.tabId} · ${progress}`))
+      detail.append(title, node('small', `${status} · ${progress}`))
       if (download.interruptReason) {
         const reason = download.interruptReason === 'BROWSER_RESTARTED'
           ? t('请在浏览器下载列表核对', 'Check the browser downloads list')
@@ -546,10 +569,10 @@ function render() {
     if (task.downloadsTruncated) {
       state.append(node('small', t('任务面板仅显示部分下载', 'Some downloads are omitted here')))
     }
-    if (waiting) {
+    if (waiting && !hasDialog) {
       const instruction = task.queryStatus === 'login-required' || task.waitStatus === 'login-required'
-        ? t('请在任务标签登录，完成后交回控制。', 'Sign in on the task tab, then return control.')
-        : t('请在任务标签完成人工操作，再交回控制。', 'Complete the manual step on the task tab, then return control.')
+        ? t('请接管并登录，完成后交还给 Agent。', 'Take over to sign in, then return to Agent.')
+        : t('请接管页面，完成操作后交还给 Agent。', 'Take over the page, then return to Agent.')
       const nextAction = node('p', instruction)
       nextAction.className = 'task-next-action'
       state.append(nextAction)
@@ -581,7 +604,7 @@ function render() {
       addAction('show', task.panelState === 'human' ? t('继续操作', 'Continue here') : t('放大预览', 'Enlarge preview'), false)
     }
     if (task.panelState === 'human') {
-      addAction('resume', t('交回控制', 'Return control'), task.busy || hasDialog)
+      addAction('resume', t('交还给 Agent', 'Return to Agent'), task.busy || hasDialog)
     } else if (!hasDialog && task.tabOpen && ['running', 'waiting'].includes(task.panelState)) {
       addAction('handoff', t('接管', 'Take over'), task.busy)
     }

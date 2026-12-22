@@ -207,7 +207,32 @@
   background: var(--bg);
   padding-inline: 5px;
 }
-#refresh { padding: 6px 12px; }
+#refresh, #records { padding: 6px 12px; }
+#records { margin-inline-start: auto; }
+#records[aria-pressed="true"] { color: var(--accent); background: var(--wash); }
+.task-rail:not(.records) #tasks tr:not(.attention),
+.task-rail:not(.records) :is(.task-tab-id, .task-query-detail, .task-query-step, .task-frame),
+.task-rail:not(.records) .task-dialog:not([data-dialog-status="pending"]),
+.task-rail:not(.records) .task-download:is([data-download-status="completed"], [data-download-status="in-progress"]) {
+  display: none;
+}
+.task-rail:not(.records) #tasks td:nth-child(2) {
+  color: var(--muted);
+  font-size: 13px;
+}
+.task-rail:not(.records) #tasks button[data-action="handoff"] {
+  color: var(--panel);
+  background: var(--accent);
+}
+.task-rail:not(.records) #container-menu { max-height: 52dvh; }
+.task-rail:has(aside[hidden]) #container-menu {
+  max-height: none;
+  flex-shrink: 1;
+  border-bottom: 0;
+}
+@media (max-width: 620px) {
+  .task-rail:not(.records) #container-menu { max-height: 22dvh; }
+}
 #no-windows { text-align: center; padding: 12vh 0; color: var(--muted); }
 #window-strip {
   display: grid;

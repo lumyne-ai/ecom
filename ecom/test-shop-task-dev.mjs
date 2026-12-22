@@ -728,7 +728,7 @@ async function verifyTaskToolbar(origin) {
     } else {
       const row = await panelRow(task, 'waiting', true,
         {step, status:'login-required', wait:verifyWait && task === second});
-      assert.match(row.instruction, /请在任务标签登录|Sign in on the task tab/);
+      assert.match(row.instruction, /请接管并登录|Take over to sign in/);
     }
   }
   await assertCount(pending);
@@ -1440,7 +1440,7 @@ async function verifyIsolatedWindow() {
     const card = '.window-card[data-fixture-preview]';
     assert.equal(await evaluatePanel(`(() => {
       const match = [...document.querySelectorAll('.window-card')].find(c =>
-        c.dataset.state === 'running' && c.textContent.endsWith(' · #${pair[0].tabId}'));
+        c.dataset.state === 'running' && c.dataset.taskId === '${pair[0].taskId}');
       if (match) match.dataset.fixturePreview = '1';
       return Boolean(match);
     })()`), true);
@@ -1563,6 +1563,10 @@ async function verifyTaskGrid() {
     }, ['GRID_LOADING', 'CDP_COMMAND_FAILED']);
   }
   await layout();
+  assert.equal(await evaluatePanel("document.querySelector('.task-rail aside').hidden"), true);
+  await clickPanel('#records');
+  assert.equal(await evaluatePanel("document.querySelector('.task-rail aside').hidden"), false);
+  await clickPanel('#records');
   await addWindow('D');
   const oldest = opened.at(-1);
   const waiting = await run('task', 'handoff', '--task-id', oldest.taskId, '--defer');
@@ -1589,6 +1593,9 @@ async function verifyTaskGrid() {
   }, ['GRID_LOADING']);
   await select(oldest.containerId);
   await filtered([oldest], 1);
+  assert.deepEqual(await evaluatePanel(`[...document.querySelectorAll('#tasks tr')]
+    .filter(row => row.getClientRects().length).map(row => row.dataset.taskId)`), [oldest.taskId]);
+  assert.equal(await evaluatePanel("document.querySelector('#tasks .task-tab-id').getClientRects().length"), 0);
   const extra = await open(oldest.containerId, origin + '/window-demo?shop=A');
   opened.unshift(extra);
   await filtered([extra, oldest], 1);
