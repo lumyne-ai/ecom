@@ -545,7 +545,7 @@ async function verifyProductQueries(task, origin) {
   await clickPanel(`tr[data-task-id="${task.taskId}"] [data-action="handoff"]`);
   await panelRow(task, 'human', true, {step:loginStep, status:'login-required'});
   await call(task, 'Runtime.evaluate', {expression:"document.querySelector('#login-confirm').click()"});
-  await clickPanel(`tr[data-task-id="${task.taskId}"] [data-action="resume"]`);
+  await clickPanel('#preview-control');
   await panelRow(task, 'running', true, {step:loginStep, status:'resumed'});
   await filter('signed-out', '登录后重新筛选', 'results', 'After-login-200');
   await run('task', 'finish', '--task-id', task.taskId);
@@ -918,8 +918,9 @@ async function verifyTasks() {
   await call(first, 'Runtime.evaluate', {expression:"document.querySelector('#note').focus(); document.querySelector('#note').select()"});
   await call(first, 'Input.insertText', {text:'Human value'});
   if (verifyPanel) {
-    await clickPanel(`tr[data-task-id="${first.taskId}"] [data-action="resume"]`);
+    await clickPanel('#preview-control');
     await panelRow(first, 'running');
+    await clickPanel('#preview-close');
   }
   const resumed = await run('task', verifyPanel ? 'status' : 'resume', '--task-id', first.taskId);
   assert.equal(resumed.state, 'agent');
