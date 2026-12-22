@@ -137,10 +137,10 @@ function message(text, error = false) {
 const cards = new Map()
 const preview = $('preview')
 const image = $('preview-image')
-const screen = preview.querySelector('.preview-screen')
+const previewScreen = preview.querySelector('.preview-screen')
 const hint = $('preview-hint')
 function placement() {
-  return {top: Math.round(screen.getBoundingClientRect().top), height: innerHeight}
+  return {top: Math.round(previewScreen.getBoundingClientRect().top), height: innerHeight}
 }
 
 function detachPage() {
@@ -166,7 +166,7 @@ async function placePage() {
     hint.textContent = t('无法嵌入操作页，请收起后重新打开。', 'Unable to attach page. Close and reopen the preview.')
   }
 }
-new ResizeObserver(placePage).observe(screen)
+new ResizeObserver(placePage).observe(previewScreen)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) detachPage()
   else placePage()
@@ -205,15 +205,19 @@ function syncPreview() {
     ? t('收起后仍由你控制', 'You retain control until you return it.')
     : t('只读预览 · Esc 收起', 'Read-only · Esc to close')
   control.hidden = terminal
-  control.disabled = Boolean(blocked)
+  control.disabled = Boolean(blocked || actionPending)
   control.textContent = human ? t('交还给 Agent', 'Return to Agent') : t('接管操作', 'Take over')
   control.onclick = () => {
     control.disabled = true
     act(task, human ? 'resume' : 'handoff', task.tabId)
   }
+  if (task.dialogs?.some(d => d.status === 'pending')) {
+    preview.close()
+    return
+  }
   if (human && !preview.dataset.live) placePage()
   if (!human && preview.dataset.live) detachPage()
-  stopTask.disabled = Boolean(blocked)
+  stopTask.disabled = Boolean(blocked || actionPending)
   stopTask.textContent = terminal ? t('关闭任务窗口', 'Close task window') : t('终止任务', 'Stop task')
   stopTask.onclick = () => {
     if (!confirm(t('关闭该任务的所有页面？未保存的内容将丢失。', 'Close all pages in this task? Unsaved changes will be lost.'))) return
@@ -255,8 +259,59 @@ async function openPreview(card) {
   await capture()
 }
 
-function renderWindows() {
-  const open = current.filter(task => task.tabOpen && !task.archived)
+const menu = $('container-menu')
+menu.setAttribute('aria-label', t('容器', 'Containers'))
+let selectedContainer = ''
+let menuKey = ''
+const hasWindow = task => task.tabOpen && !task.archived
+
+function renderMenu() {
+  const groups = new Map()
+  for (const task of current) {
+    if (!hasWindow(task) && task.containerId !== selectedContainer) continue
+    const group = groups.get(task.containerId) ?? {name: task.shopName, count: 0}
+    if (hasWindow(task)) group.count++
+    groups.set(task.containerId, group)
+  }
+  if (!groups.has(selectedContainer)) selectedContainer = ''
+  const entries = [...groups].sort(([, a], [, b]) => a.name.localeCompare(b.name))
+  const key = JSON.stringify(entries)
+  if (key !== menuKey) {
+    menuKey = key
+    const focus = document.activeElement?.dataset.container
+    const total = current.filter(hasWindow).length
+    const options = [['', {name: t('全部容器', 'All containers'), count: total}], ...entries]
+    menu.replaceChildren(...options.map(([id, {name, count}]) => {
+      const button = node('button')
+      button.type = 'button'
+      button.dataset.container = id
+      const duplicate = id && entries.some(([other, group]) => other !== id && group.name === name)
+      button.title = duplicate ? name + ' · ' + id : name
+      button.append(node('bdi', button.title), node('span', count))
+      return button
+    }))
+    if (focus !== undefined) {
+      const match = [...menu.children].find(button => button.dataset.container === focus)
+      const target = match ?? menu.firstElementChild
+      target.focus({preventScroll: true})
+    }
+  }
+  for (const button of menu.children) {
+    button.setAttribute('aria-pressed', String(button.dataset.container === selectedContainer))
+  }
+}
+
+menu.addEventListener('click', event => {
+  const button = event.target.closest('button')
+  if (!button || selectedContainer === button.dataset.container) return
+  selectedContainer = button.dataset.container
+  $('windows').scrollTop = 0
+  document.querySelector('.task-layout aside').scrollTop = 0
+  render()
+})
+
+function renderWindows(tasks) {
+  const open = tasks.filter(hasWindow)
   for (const [id, card] of cards) {
     if (!open.some(task => task.taskId === id && task.tabId === card.task.tabId)) {
       card.button.remove()
@@ -319,7 +374,7 @@ async function updatePreviews() {
       const {taskId, tabId} = card.task
       card.next = Date.now() + 4000
       const result = await command({method: 'task.preview', taskId, tabId}).catch(() => null)
-      if (!card.button.isConnected) continue
+      if (!card.button.isConnected || card.task.tabId !== tabId) continue
       if (result?.ok && result.image?.startsWith('data:image/png;base64,')) {
         card.image.src = result.image
         card.image.hidden = false
@@ -340,15 +395,18 @@ window.addEventListener('resize', updatePreviews)
 setInterval(updatePreviews, 1500)
 
 function render() {
-  renderWindows()
+  renderMenu()
+  const visible = selectedContainer ? current.filter(task => task.containerId === selectedContainer) : current
+  renderWindows(visible)
   const focused = document.activeElement?.dataset
-  const pending = current.filter(task => task.panelState === 'waiting').length
+  const pending = visible.filter(task => task.panelState === 'waiting').length
   $('pending-summary').textContent = t(`${pending} 项待接管`, `${pending} waiting for takeover`)
   $('pending-summary').hidden = !loaded
   $('pending-summary').classList.toggle('has-pending', pending > 0)
   let focusReplacement
-  const activeDialogIds = new Set()
-  const rows = current.map(task => {
+  const activeDialogIds = new Set(current.flatMap(task =>
+    (task.dialogs ?? []).filter(d => d.status === 'pending').map(d => d.dialogId)))
+  const rows = visible.map(task => {
     const waiting = task.panelState === 'waiting'
     const hasDialog = task.dialogs?.some(dialog => dialog.status === 'pending')
     const row = node('tr')
@@ -410,7 +468,6 @@ function render() {
         node('p', dialog.message),
       )
       if (dialog.status === 'pending') {
-        activeDialogIds.add(dialog.dialogId)
         const controls = node('div')
         const addControl = (choice, text, handler) => {
           const button = node('button', text)
@@ -507,9 +564,11 @@ function render() {
       button.disabled = disabled
       button.addEventListener('click', () => {
         const card = cards.get(task.taskId)
-        if (card && tabId === undefined && ['show', 'handoff'].includes(action)) {
+        if (card && action === 'handoff') {
           openPreview(card)
-          if (action === 'handoff') control.click()
+          act(task, action, tabId ?? task.tabId)
+        } else if (card && action === 'show' && tabId === undefined) {
+          openPreview(card)
         } else {
           act(task, action, tabId)
         }
@@ -595,6 +654,13 @@ async function act(task, action, tabId, dialog, decision) {
     })
     if (!result.ok) throw new Error(result.error?.code)
     if (action === 'handoff' && !result.embedded && !result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')
+    if (result.embedded && preview.open && expanded.task.taskId === task.taskId &&
+        expanded.task.tabId !== result.tabId) {
+      expanded.task = result
+      expanded.next = 0
+      expanded.image.hidden = true
+      expanded.placeholder.hidden = false
+    }
     if (action === 'resume') notice = t('控制权已交回 Agent。', 'Control returned to the Agent.')
   } catch (error) {
     failed = true

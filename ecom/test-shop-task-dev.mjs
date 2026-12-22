@@ -475,8 +475,9 @@ async function verifyElementWait(task) {
   ]);
   assert.equal(interrupted.result.outcome, 'interrupted');
   await panelRow(task, 'human', true, {step, status:'interrupted', wait:true});
-  await clickPanel(row + ' [data-action="resume"]');
+  await clickPanel('#preview-control');
   await panelRow(task, 'running', true, {step, status:'resumed', wait:true});
+  await clickPanel('#preview-close');
   const invalidStep = '无效的页面选择器';
   await assert.rejects(waitElement(task, invalidStep, '['), {code:'TASK_WAIT_SELECTOR_INVALID'});
   await panelRow(task, 'running', true, {step:invalidStep, status:'wait-error', wait:true});
@@ -750,8 +751,9 @@ async function verifyTaskToolbar(origin) {
     await assert.rejects(snapshot(task), {code:'TASK_HUMAN_CONTROL'});
     if (!verifyMultitab) await call(task, 'Runtime.evaluate',
       {expression:"document.querySelector('#login-confirm').click()"});
-    await clickPanel(row + ' [data-action="resume"]');
+    await clickPanel('#preview-control');
     await panelRow(target, 'running', true, progress('resumed'));
+    await clickPanel('#preview-close');
     await assertCount(pending);
     if (verifyFailure && task === first) {
       const blockedStep = '等待商品筛选控件';
@@ -1569,6 +1571,32 @@ async function verifyTaskGrid() {
   const [a,b,c,d] = await layout();
   assert.ok(a[0] < b[0] && b[0] < c[0] && a[1] === b[1] && b[1] === c[1]);
   assert.ok(d[0] === a[0] && d[1] > a[1]);
+  const select = id => clickPanel(`#container-menu button[data-container="${id}"]`);
+  const filtered = async (tasks, pending) => eventually(async () => {
+    const view = await evaluatePanel(`(() => {
+      const ids = sel => [...document.querySelectorAll(sel)].map(el => el.dataset.taskId);
+      const rail = document.querySelector('.task-rail').getBoundingClientRect();
+      const active = document.querySelector('#container-menu [aria-pressed="true"]');
+      return {cards:ids('.window-card'), rows:ids('#tasks tr'), count:active.querySelector('span').textContent,
+        pending:document.querySelector('#pending-summary').textContent, left:rail.left, width:rail.width};
+    })()`);
+    if (view.cards.length !== tasks.length || !view.pending.startsWith(pending + ' '))
+      throw Object.assign(new Error('Waiting for container filter'), {code:'GRID_LOADING'});
+    assert.deepEqual(view.cards, tasks.map(task => task.taskId));
+    assert.deepEqual(view.rows, view.cards);
+    assert.equal(Number(view.count), tasks.length);
+    assert.ok(view.left === 0 && view.width <= 320);
+  }, ['GRID_LOADING']);
+  await select(oldest.containerId);
+  await filtered([oldest], 1);
+  const extra = await open(oldest.containerId, origin + '/window-demo?shop=A');
+  opened.unshift(extra);
+  await filtered([extra, oldest], 1);
+  await select(opened[1].containerId);
+  await filtered([opened[1]], 0);
+  await select('');
+  await layout();
+  console.log('Left rail, scoped windows, pending counts, live insertion and reset passed.');
   console.log('Newest first in sidebar and grid, including live insertion and older task handoff:', [a,b,c,d]);
 }
 

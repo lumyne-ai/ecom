@@ -2032,11 +2032,11 @@ class ShopService final : public base::SupportsUserData::Data,
         }
         SelectTaskTab(task, *tab_id);
       }
-      if (task.control != TaskControl::kHuman) {
+      const bool embedded = panel && request.FindBool("inline").value_or(false);
+      if (!embedded && task.control != TaskControl::kHuman) {
         SetTaskControl(task, TaskControl::kWaiting);
       }
       task.snapshot_id.clear();
-      const bool embedded = panel && request.FindBool("inline").value_or(false);
       const bool shown = !embedded && !defer && ShowTaskTab(task, task.page.get());
       if (embedded && (!expected || !tab_id || !TaskTabMatches(task) ||
                        !EmbedTask(task, panel, request))) {
@@ -2993,6 +2993,12 @@ class ShopService final : public base::SupportsUserData::Data,
   bool EmbedTask(PageTask& task, content::WebContents* panel,
                  const base::DictValue& request) {
     if (!task.presentation || !task.presentation->attached()) {
+      for (const auto& [id, other] : tasks_) {
+        if (&other != &task && other.presentation &&
+            other.presentation->BelongsTo(panel)) {
+          return false;
+        }
+      }
       auto* tabs = task.window->GetTabStripModel();
       const int index = tabs->GetIndexOfWebContents(task.page.get());
       if (index == TabStripModel::kNoTab) {
@@ -3003,7 +3009,14 @@ class ShopService final : public base::SupportsUserData::Data,
       }
       task.presentation = std::make_unique<TaskPanelView>();
     }
-    return task.presentation->Attach(panel, task.page.get(), request);
+    if (!task.presentation->Attach(panel, task.page.get(), request)) {
+      return false;
+    }
+    // A previous explicit Locate may have made the source window visible.
+    if (auto* window = task.window->GetWindow(); window && window->IsVisible()) {
+      window->Hide();
+    }
+    return true;
   }
 
   bool ShowTaskTab(const PageTask& task, content::WebContents* page) {
