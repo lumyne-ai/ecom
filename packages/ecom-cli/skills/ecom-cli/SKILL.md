@@ -26,7 +26,7 @@ GUI navigation can open a matching page in another container while preserving th
 
 ## Douyin Compass
 
-For 抖音电商罗盘 → 经营 → 首页 → 经营概况, read [Douyin Compass overview](references/topics/douyin-compass.md). Use `douyin compass overview --container ID --json` on the intended Ecom instance. Default to the last seven complete Shanghai dates. Use one task for all metrics and breakdowns. Check the returned shop, date interval and coverage before analysis. Pause for user handoff on restrictions and resume the original task.
+For 抖音电商罗盘 → 经营 → 首页 → 经营概况, read [Douyin Compass overview](references/topics/douyin-compass.md). Use `douyin compass overview --container ID --json` on the intended Ecom instance. Default to the last seven complete Shanghai dates. Request all 48 shop-wide metrics across all terminals in one summary GET. Read responses["overview/0"]. Check the returned shop, date interval and coverage before analysis. Pause for user handoff on restrictions and resume the original task.
 
 ## Native data reads
 

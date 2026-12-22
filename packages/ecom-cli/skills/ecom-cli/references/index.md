@@ -1,6 +1,6 @@
 # Ecom business reference index
 
-- [抖音电商罗盘 → 经营 → 首页 → 经营概况](topics/douyin-compass.md) for complete shop metrics, trends and marginal breakdowns.
+- [抖音电商罗盘 → 经营 → 首页 → 经营概况](topics/douyin-compass.md) for one shop-wide summary covering 48 metrics.
 
 - [1688 offer details](topics/1688-offer-media.md) for product media links, SKU prices, attributes, certificates, and packaging.
 

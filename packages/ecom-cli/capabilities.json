@@ -4509,8 +4509,8 @@
         "cdp": true,
         "shopTaskWaitProtocol": 1
       },
-      "description": "抖音电商罗盘 → 经营 → 首页 → 经营概况. All configured and available metrics, native breakdowns and trends. Asia/Shanghai, custom YYYY-MM-DD inclusive up to 31 completed days.",
-      "result": "instance/container/shop, period, metrics, responses, coverage, taskId, operationId, taskState. Resume interrupted reads on the returned task and period after handback.",
+      "description": "抖音电商罗盘 → 经营 → 首页 → 经营概况. One shop-wide core_index_v3 GET for 48 summary metrics across all terminals. Asia/Shanghai, custom YYYY-MM-DD inclusive up to 31 completed days.",
+      "result": "instance/container/shop, period, metrics, responses[overview/0], coverage, taskId, operationId, taskState. Resume interrupted reads on the returned task and period after handback.",
       "sideEffects": "local-write",
       "aliases": [
         "抖音电商罗盘-经营-首页-经营概况",

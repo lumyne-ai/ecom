@@ -10,7 +10,7 @@ import {cdpCommand,withCdpTarget} from '../../browser/cdp.mjs';
 
 const checkPrivate = process.platform==='win32' ? windowsMailboxPath : privatePath;
 const home = 'https://compass.jinritemai.com/shop';
-const prefix = '/compass_api/shop/common/homepage/';
+const route = '/compass_api/shop/common/homepage/core_index_v3';
 const reject = code => { throw fail(code,'Inspect the original Compass task before continuing',{executed:'unknown'}); };
 
 export function blocked(status,message='') {
@@ -33,26 +33,8 @@ async function page(action,arg) {
   if (!shop || !text.includes('经营概况') || !text.includes('成交金额')) return {pending:true};
   if (action==='ready') return {shop};
   if (arg.shop!==shop) return {changed:true};
-  const visible = selector=>[...document.querySelectorAll(selector)].filter(e=>e.getBoundingClientRect().width);
-  if (action==='metrics') {
-    const button = visible('span').filter(e=>e.innerText.trim()==='指标配置');
-    if (button.length!==1 || text.includes('已选择指标')) return {changed:true};
-    button[0].click();
-    return {shop};
-  }
-  if (action==='list') {
-    if (!text.includes('已选择指标')) return {pending:true};
-    const inputs = visible('label').filter(label=>label.querySelector('input[type=checkbox]'));
-    const groups = ['交易指标','结算指标','退款指标','流量指标'];
-    if (!groups.every(g=>text.includes(g))) return {pending:true};
-    const metrics = inputs.map(e=>({name:e.innerText.trim(),code:e.querySelector('input').value}))
-      .filter(m=>m.code!=='on');
-    const cancel = visible('button').filter(e=>e.innerText.trim()==='取消');
-    if (cancel.length!==1 || !metrics.length) return {pending:true};
-    cancel[0].click();
-    return {shop,metrics};
-  }
-  if (action!=='get' || !/^\/compass_api\/shop\/common\/homepage\/(core_index|core_trend|content_detail|terminal_detail)_v3$/.test(arg.path))
+  if (action!=='get' || arg.path!=='/compass_api/shop/common/homepage/core_index_v3' ||
+      arg.params.operate_type!==0 || arg.params.terminal_code!=='all')
     return {changed:true};
   const res = await fetch(arg.path+'?'+new URLSearchParams(arg.params),
     {credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(4200)});
@@ -72,7 +54,7 @@ function clean(body) {
     /token|cookie|password|secret|authorization|credential|sessionid|signature|csrf/i.test(key) ? '[REDACTED]' : value));
 }
 
-export async function collect(run,task,bind,period,dir,collectAll) {
+export async function collect(run,task,bind,period,dir,collectSummary) {
   const check = async()=>{
     // A native task action may still be completing. Only poll local
     // status while it remains under Agent control. Never repeat a page GET.
@@ -109,37 +91,22 @@ export async function collect(run,task,bind,period,dir,collectAll) {
     checkPrivate(state);
     if (JSON.parse(fs.readFileSync(state)).shop!==shop) reject('COMPASS_SHOP_CHANGED');
   } else writeNew(state,{shop});
-  const labels = path.join(dir,'metrics.json');
-  let metrics;
-  if (fs.existsSync(labels)) {
-    checkPrivate(labels);
-    metrics = JSON.parse(fs.readFileSync(labels));
-  } else {
-    await evaluate('metrics',{shop});
-    ({metrics}=await until('list',{shop}));
-    writeNew(labels,metrics);
-  }
-  let last = 0;
-  const read = async (job,index,total)=>{
-    const file = path.join(dir,index+'.json');
+  const read = async job=>{
+    const file = path.join(dir,'0.json');
     if (fs.existsSync(file)) {
       checkPrivate(file);
       const saved = JSON.parse(fs.readFileSync(file));
       if (saved.key!==job.key || JSON.stringify(saved.params)!==JSON.stringify(job.params)) reject('COMPASS_CHECKPOINT_CHANGED');
       return saved;
     }
-    // Pace subrequests within this operation. Inter-command scheduling belongs to the caller.
-    await delay(Math.max(0,1500-(Date.now()-last)));
     await check();
-    const step = '罗盘 · '+period.start+' 至 '+period.end+' · '+(index+1)+'/'+total+' '+job.label;
+    const step = '罗盘 · '+period.start+' 至 '+period.end+' · 全店经营概况';
     const progress = await task('wait',{wait:{step,selector:'body',state:'attached',timeoutMs:2000}});
     assertTarget(progress,bind);
     if (progress.waitStatus!=='matched') reject('COMPASS_NOT_READY');
-    const route = prefix+job.api+'_v3';
     // pending is emitted only before fetch. A page refresh can temporarily
     // remove the shop header. Wait for that DOM, never replay a sent request.
     const reply = await until('get',{shop,path:route,params:job.params});
-    last = Date.now();
     if (reply.status!==200 || reply.body?.st!==0 || !reply.body?.data?.module_data)
       throw fail('COMPASS_RESPONSE_INVALID','Check the original page and business response',
         {executed:true,httpStatus:reply.status,diagnostics:{key:job.key,status:reply.body?.st}});
@@ -149,13 +116,13 @@ export async function collect(run,task,bind,period,dir,collectAll) {
     writeNew(file,receipt);
     return receipt;
   };
-  const result = await collectAll({metrics,read});
+  const result = await collectSummary(read);
   const current = await until('ready');
   if (current.shop!==shop) reject('COMPASS_SHOP_CHANGED');
   return {shop,...result};
 }
 
-export async function inCompassTask(options,period,collectAll) {
+export async function inCompassTask(options,period,collectSummary) {
   const connection = discover(options,{allowFixedDevCdp:true});
   const {endpoint} = connection;
   if (endpoint.shopTaskProtocol!==1 || endpoint.shopTaskWaitProtocol!==1 || endpoint.shopTaskPanelProtocol!==1)
@@ -196,7 +163,7 @@ export async function inCompassTask(options,period,collectAll) {
     if (!/^[a-f0-9]{32}$/i.test(t.targetId)) reject('CDP_PAGE_UNAVAILABLE');
     owned = true;
     const ws = httpUrl.replace(/^http:/,'ws:')+'/devtools/page/'+t.targetId;
-    const result = await withCdpTarget(ws,()=>{},run=>collect(run,task,bind,period,dir,collectAll));
+    const result = await withCdpTarget(ws,()=>{},run=>collect(run,task,bind,period,dir,collectSummary));
     assertTarget(await task('status'),bind);
     const done = await task('finish');
     if (done.panelState!=='completed' || done.taskId!==taskId || done.tabId!==bind.tabId) reject('TASK_STATE_CHANGED');
