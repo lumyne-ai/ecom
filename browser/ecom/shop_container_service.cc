@@ -794,9 +794,11 @@ XiaohongshuSurface GetXiaohongshuSurface(const base::DictValue& metadata) {
   return XiaohongshuSurface::kNone;
 }
 
-bool IsArkLoginLanding(const GURL& url) {
+// Ark first commits /?service=... and then replaces the path with /login.
+// Only the latter may receive form actions.
+bool IsArkLoginLanding(const GURL& url, bool allow_entry = false) {
   if (!url.is_valid() || url.has_username() || url.has_password() ||
-      url.has_ref() || url.path() != "/login" ||
+      url.has_ref() || (url.path() != "/login" && !(allow_entry && url.path() == "/")) ||
       url::Origin::Create(url).Serialize() != "https://customer.xiaohongshu.com") {
     return false;
   }
@@ -3692,7 +3694,7 @@ class ShopService final : public base::SupportsUserData::Data,
                     origin == "https://myseller.taobao.com"
               : url == GURL(entry_) ||
                     (entry_ == kXiaohongshuMerchantOrigin &&
-                     (IsArkLoginLanding(url) ||
+                     (IsArkLoginLanding(url, /*allow_entry=*/true) ||
                       url::Origin::Create(url) == url::Origin::Create(GURL(entry_)))) ||
                     (entry_ == kAlibaba1688Login && Is1688SignInLanding(url));
       if (navigation->IsErrorPage() || pinned_ ||

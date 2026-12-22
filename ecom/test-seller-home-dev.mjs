@@ -26,6 +26,8 @@ function wholesaleLanding(mode) {
       ? 'https://example.org/member/jump.htm' : 'https://login.1688.com/member/jump.htm');
   return url;
 }
+const arkHost = 'customer.xiaohongshu.com';
+const arkPath = '/login?service=https%3A%2F%2Fark.xiaohongshu.com%2Fark';
 const pddHost = 'mms.pinduoduo.com';
 const pddPath = '/login/?tab=1';
 let mode;
@@ -36,7 +38,28 @@ const server = createServer({cert:pem,key:pem}, (req, res) => {
     clicks.push(host);
     return res.writeHead(204).end();
   }
-  if (host === buyerHost && req.url === '/terms') {
+  if (host === 'ark.xiaohongshu.com' && req.url === '/') {
+    if (mode === 'session') return res.end('<main>Merchant dashboard</main>');
+    return res.writeHead(302, {Location:'https://' + arkHost + arkPath.replace('/login?', '/?') +
+      (mode === 'wrong-return' ? 'other' : '')}).end();
+  }
+  if (host === arkHost && req.url.startsWith('/?service=')) {
+    res.writeHead(200, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+    return res.end(`<script>history.replaceState(null,'','/login'+location.search)</script><main>
+      ${mode === 'verification' ? '安全验证' : ''}
+      <span>短信登录</span><span onclick="fetch('/mode');document.querySelector('form').hidden=false">账号登录</span>
+      <form hidden><input autocomplete="username" value="offline">
+      <input autocomplete="current-password" type="password" value="dummy">
+      <input type="checkbox" ${mode === 'checked' ? 'checked' : ''}
+        onclick="fetch('/terms');${mode === 'blocked' ? 'return false' : ''}">
+      <span>登录即代表同意</span><span>用户协议</span><span>${mode === 'changed' ? '其他协议' : '隐私政策'}</span>
+      <button type="button" onclick="fetch('/hit')">登录</button></form></main>`);
+  }
+  if (host === arkHost && req.url === '/mode') {
+    clicks.push('mode');
+    return res.writeHead(204).end();
+  }
+  if ((host === buyerHost || host === arkHost) && req.url === '/terms') {
     clicks.push('terms');
     return res.writeHead(204).end();
   }
@@ -90,12 +113,15 @@ try {
   const page = await context.newPage();
   await page.goto('ecom://shops/');
   const cases = ['enabled','focus','disabled','verification','manual'];
-  for (const platform of ['1688-home', 'taobao', 'pinduoduo', 'qianniu']) {
+  for (const platform of ['xiaohongshu', '1688-home', 'taobao', 'pinduoduo', 'qianniu']) {
+    const ark = platform === 'xiaohongshu';
     const pdd = platform === 'pinduoduo';
     const buyer = platform === 'taobao';
     const wholesale = platform === '1688-home';
-    const field = wholesale ? 'storefront-login' : buyer ? 'buyer-login' : 'seller-login';
-    const scenarios = wholesale
+    const field = ark ? 'ark-login' : wholesale ? 'storefront-login' : buyer ? 'buyer-login' : 'seller-login';
+    const scenarios = ark
+        ? ['enabled','checked','blocked','changed','disabled','unsaved','wrong-return','verification','manual','session']
+        : wholesale
         ? [...cases, 'unsaved', 'wrong-source', 'wrong-return', 'terms']
         : buyer
         ? ['enabled', 'checked', 'blocked', 'changed', 'disabled', 'verification', 'manual']
@@ -115,6 +141,7 @@ try {
       }
       await page.selectOption('#platform', platform, {force:true});
       assert.equal(await page.isVisible('#create-' + field), true);
+      if (ark) assert.equal(await page.inputValue('#create-ark-login'), 'off');
       await page.selectOption('#create-' + field, option);
       const name = platform + '-' + mode;
       await page.fill('#shop-name', name);
@@ -126,7 +153,10 @@ try {
       await page.evaluate(() => document.querySelector('#create-form').requestSubmit());
       const seller = await opened;
       if (mode === 'manual') await page.bringToFront();
-      await seller.waitForURL(wholesale
+      await seller.waitForURL(ark
+          ? mode === 'session' ? 'https://ark.xiaohongshu.com/' :
+            'https://' + arkHost + arkPath + (mode === 'wrong-return' ? 'other' : '')
+          : wholesale
           ? ['disabled', 'unsaved'].includes(mode) ? 'https://www.1688.com/' : wholesaleLanding(mode).href
           : buyer
           ? option === 'off' ? 'https://www.taobao.com/' : 'https://' + buyerHost + buyerPath
@@ -134,7 +164,7 @@ try {
           ? 'https://' + pddHost + (mode === 'redirect' ? '/other' : pddPath)
           : 'https://loginmyseller.taobao.com/');
       if (mode === 'takeover') await seller.keyboard.press('Tab');
-      await page.waitForTimeout(3500);
+      await page.waitForTimeout(mode === 'session' ? 5200 : 3500);
       const lastHomeLogin = await page.evaluate(async name => {
         const {sendWithPromise} = await import('chrome://resources/js/cr.js');
         const call = request => sendWithPromise('ecomShopCommand', JSON.stringify(request)).then(JSON.parse);
@@ -144,14 +174,15 @@ try {
       }, name);
       const expected = {
         'wrong-source': 'navigation-changed', 'wrong-return': 'navigation-changed',
-        terms: 'terms-unavailable',
+        terms: 'terms-unavailable', session: 'backend-page',
         checked: 'dispatched', blocked: 'terms-unconfirmed', changed: 'terms-unavailable',
         enabled: 'dispatched', focus: 'dispatched', verification: 'verification-required',
         manual: 'hidden', redirect: 'navigation-changed', takeover: 'user-interaction',
       }[mode];
       assert.equal(lastHomeLogin, expected, name);
-      const target = buyer || wholesale ? buyerHost : pdd ? pddHost : 'havanalogin.taobao.com';
-      const events = buyer && ['enabled', 'blocked'].includes(mode) ? ['terms'] : [];
+      const target = ark ? arkHost : buyer || wholesale ? buyerHost : pdd ? pddHost : 'havanalogin.taobao.com';
+      const events = ark && ['enabled','checked','blocked','changed'].includes(mode) ? ['mode'] : [];
+      if ((buyer || ark) && ['enabled', 'blocked'].includes(mode)) events.push('terms');
       if (expected === 'dispatched') events.push(target);
       assert.deepEqual(clicks, events, name);
       await seller.close();
