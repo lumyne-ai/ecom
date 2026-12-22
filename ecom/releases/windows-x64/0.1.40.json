@@ -87,11 +87,14 @@
   "localUpdateRecoveryVerified": false,
   "updateRoundTripVerified": false,
   "rollbackRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "devValidation": {
     "verified": true,
     "sourceRevision": "dce17d96e7d9d42625dede0294b7de03279341a5",
     "evidencePath": "docs/ecom/release-evidence/dev-0.1.40.md"
   },
-  "evidencePath": "docs/ecom/release-evidence/windows-x64-0.1.40.md"
+  "evidencePath": "docs/ecom/release-evidence/windows-x64-0.1.40.md",
+  "publishedAt": "2026-12-22T09:31:32.152Z",
+  "publicPayloadVerified": true,
+  "installedUpgradeVerified": true
 }
