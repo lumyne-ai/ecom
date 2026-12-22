@@ -35,6 +35,7 @@
 #include "base/supports_user_data.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/uuid.h"
@@ -125,7 +126,9 @@
 #include "ui/accessibility/ax_tree_update.h"
 #include "ui/base/base_window.h"
 #include "ui/base/page_transition_types.h"
+#include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/webui/web_ui_util.h"
+#include "ui/gfx/geometry/size.h"
 #include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -2812,18 +2815,45 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("TASK_PAGE_NOT_READY"));
       return;
     }
+    // Copy native pixels unless the frame exceeds the preview budget.
+    // CopyFromSurface stretches to an explicit output size, so scale both
+    // dimensions together, including for the smaller grid thumbnails.
+    const gfx::Size source = view->GetVisibleViewportSizeDevicePx();
+    if (source.IsEmpty()) {
+      std::move(reply).Run(TaskError("TASK_PAGE_NOT_READY"));
+      return;
+    }
+    const gfx::Size limit = expanded ? gfx::Size(3840, 2400)
+                                     : gfx::Size(960, 560);
+    const float scale = std::min(static_cast<float>(limit.width()) / source.width(),
+                                 static_cast<float>(limit.height()) / source.height());
+    gfx::Size output;
+    if (scale < 1.f) {
+      output = gfx::ScaleToRoundedSize(source, scale);
+      output.SetToMax(gfx::Size(1, 1));
+    }
     view->CopyFromSurface(
-        gfx::Rect(), expanded ? gfx::Size(1440, 840) : gfx::Size(480, 280),
+        gfx::Rect(), output,
         base::Seconds(1),
         base::BindOnce(
             [](base::ScopedClosureRunner keep_alive, TaskReply done,
                const content::CopyFromSurfaceResult& result) {
-              base::DictValue response;
-              response.Set("ok", result.has_value());
-              if (result.has_value()) {
-                response.Set("image", webui::GetBitmapDataUrl(result->bitmap));
+              if (!result.has_value()) {
+                std::move(done).Run(base::DictValue().Set("ok", false));
+                return;
               }
-              std::move(done).Run(std::move(response));
+              // Encoding a high-DPI PNG must not block browser input.
+              base::ThreadPool::PostTaskAndReplyWithResult(
+                  FROM_HERE, {base::TaskPriority::USER_VISIBLE},
+                  base::BindOnce(
+                      [](SkBitmap bitmap) {
+                        base::DictValue response;
+                        response.Set("image", webui::GetBitmapDataUrl(bitmap));
+                        response.Set("ok", true);
+                        return response;
+                      },
+                      result->bitmap),
+                  std::move(done));
             },
             std::move(capture), std::move(reply)));
   }

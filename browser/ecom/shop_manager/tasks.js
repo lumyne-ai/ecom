@@ -137,6 +137,11 @@ function message(text, error = false) {
 const cards = new Map()
 const preview = $('preview')
 const image = $('preview-image')
+image.addEventListener('load', () => {
+  if (!preview.open || !image.naturalHeight) return
+  preview.style.setProperty('--frame-ratio', image.naturalWidth / image.naturalHeight)
+  preview.style.setProperty('--frame-width', (image.naturalWidth + 2) + 'px')
+})
 const control = $('preview-control')
 const stopTask = $('preview-stop')
 let expanded

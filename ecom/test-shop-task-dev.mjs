@@ -1416,7 +1416,7 @@ async function verifyIsolatedWindow() {
     await eventually(async () => {
       const count = await evaluatePanel(`[...document.querySelectorAll('.window-card')].filter(card =>
         card.textContent.includes('模拟店铺') && ['running','completed'].includes(card.dataset.state) &&
-        card.querySelector('img').naturalWidth === 480 && !card.querySelector('img').hidden).length`);
+        card.querySelector('img').naturalWidth > 0 && card.querySelector('img').naturalWidth <= 960 && !card.querySelector('img').hidden).length`);
       if (count !== 2) throw Object.assign(new Error('Expected two task thumbnails, got ' + count), {code:'PREVIEW_PENDING'});
     }, ['PREVIEW_PENDING']);
     const output = process.env.ECOM_FIXTURE_PREVIEW;
@@ -1443,10 +1443,24 @@ async function verifyIsolatedWindow() {
     })()`), true);
     await clickPanel(card);
     await eventually(async () => {
-      if (!await evaluatePanel("document.querySelector('#preview').open && document.querySelector('#preview-image').naturalWidth === 1440"))
+      if (!await evaluatePanel("document.querySelector('#preview').open && document.querySelector('#preview-image').naturalWidth > 0"))
         throw Object.assign(new Error('Waiting for enlarged preview'), {code:'PREVIEW_PENDING'});
     }, ['PREVIEW_PENDING']);
     assert.equal(await visibleAgentWindows(), 0);
+    const viewport = (await call(pair[0], 'Runtime.evaluate', {
+      expression:'[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]', returnByValue:true
+    })).result.result.value;
+    for (const [selector, maxWidth, maxHeight] of [
+      ['#preview-image', 3840, 2400], [card + ' img', 960, 560]
+    ]) {
+      const [width, height] = await evaluatePanel(`(() => {
+        const img = document.querySelector(${JSON.stringify(selector)});
+        return [img.naturalWidth, img.naturalHeight];
+      })()`);
+      const scale = Math.min(1, maxWidth / viewport[0], maxHeight / viewport[1]);
+      assert.ok(Math.abs(width - viewport[0] * scale) <= 1);
+      assert.ok(Math.abs(height - viewport[1] * scale) <= 1);
+    }
     await snapshot(pair[0]);
     await clickPanel('#preview-close');
     assert.equal(await evaluatePanel("document.querySelector('#preview').open"), false);
