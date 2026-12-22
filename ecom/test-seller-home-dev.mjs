@@ -40,12 +40,12 @@ const server = createServer({cert:pem,key:pem}, (req, res) => {
   }
   if (host === 'ark.xiaohongshu.com' && req.url === '/') {
     if (mode === 'session') return res.end('<main>Merchant dashboard</main>');
-    return res.writeHead(302, {Location:'https://' + arkHost + arkPath.replace('/login?', '/?') +
+    return res.writeHead(302, {Location:'https://' + arkHost + arkPath.replace('/login?', '/?&') +
       (mode === 'wrong-return' ? 'other' : '')}).end();
   }
-  if (host === arkHost && req.url.startsWith('/?service=')) {
+  if (host === arkHost && req.url.startsWith('/?&service=')) {
     res.writeHead(200, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
-    return res.end(`<script>history.replaceState(null,'','/login'+location.search)</script><main>
+    return res.end(`<script>history.replaceState(null,'','/login?'+new URLSearchParams(location.search))</script><main>
       ${mode === 'verification' ? '安全验证' : ''}
       <span>短信登录</span><span onclick="fetch('/mode');document.querySelector('form').hidden=false">账号登录</span>
       <form hidden><input autocomplete="username" value="offline">

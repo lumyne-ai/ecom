@@ -803,6 +803,11 @@ bool IsArkLoginLanding(const GURL& url, bool allow_entry = false) {
     return false;
   }
   net::QueryIterator it(url);
+  // The merchant portal emits /?&service=... before the router normalizes it.
+  if (allow_entry && url.path() == "/" && url.query().starts_with("&service=") &&
+      !it.IsAtEnd() && it.GetKey().empty()) {
+    it.Advance();
+  }
   if (it.IsAtEnd() || it.GetKey() != "service" ||
       GURL(it.GetUnescapedValue()) != GURL("https://ark.xiaohongshu.com/ark")) {
     return false;
