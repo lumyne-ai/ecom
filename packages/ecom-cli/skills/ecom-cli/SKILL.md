@@ -1,6 +1,6 @@
 ---
 name: ecom-cli
-description: Install the Ecom browser from npm. Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through an isolated Ecom task, shop web tasks with page snapshots, clicking, filling, waiting for query results and human handoff, registered Shengyicanmou reads and item performance or ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
+description: Install the Ecom browser from npm. Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through an isolated Ecom task, shop web tasks with page snapshots, clicking, filling, waiting for query results and human handoff, 抖音电商罗盘经营概况 (Douyin Compass), registered Shengyicanmou reads and item performance or ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
 ---
 
 # Ecom CLI
@@ -23,6 +23,10 @@ Use `routing delete --rule-id ID`, `routing reorder --rule-ids-json JSON`, or `r
 
 GUI navigation can open a matching page in another container while preserving the source page. Explicit native page tasks retain their selected account: on `URL_CONTAINER_CONFLICT`, use `routing test` to review the rule and ask the caller to resolve the intended identity; never silently substitute an account. Session network requests keep their explicit container. Missing targets and cross-container forms stop instead of silently falling back or replaying POST data. Native GUI routing is implemented for desktop builds; CLI browser transport remains macOS until separately validated on Windows.
 
+
+## Douyin Compass
+
+For 抖音电商罗盘 → 经营 → 首页 → 经营概况, read [Douyin Compass overview](references/topics/douyin-compass.md). Use `douyin compass overview --container ID --json` on the intended Ecom instance. Default to the last seven complete Shanghai dates. Use one task for all metrics and breakdowns. Check the returned shop, date interval and coverage before analysis. Pause for user handoff on restrictions and resume the original task.
 
 ## Native data reads
 

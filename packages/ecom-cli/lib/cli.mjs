@@ -1,3 +1,4 @@
+import {compassPeriod,overview} from './data/douyin/compass.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {root,pkg,fail} from './common.mjs';
@@ -57,6 +58,7 @@ export function parse(argv) {
   if(!caps.commandContracts[command]) throw fail('INVALID_ARGUMENT','Unsupported command; use help --json');
   if(command!=='help')for(const key of Object.keys(options))if(!caps.commandContracts[command].options['--'+key])throw fail('INVALID_ARGUMENT','Option is not supported by this command: --'+key);
   if(options.name&&options.name!=='ecom-cli')throw fail('INVALID_ARGUMENT','Unknown Skill name');
+  if(command==='douyin compass overview')compassPeriod(options);
   if(command==='item media')validateItemMediaOptions(options);
   if(command==='1688 media')offerMediaOptions(options);
   if(buyerPageCommands.includes(command))buyerPageOptions(command,options);
@@ -109,7 +111,8 @@ export function parse(argv) {
 export async function main(argv) {
   const {command,options,requested}=parse(argv);
   if(command.startsWith('routing ')){const update=await checkUpdate({automatic:true});if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');return routingCommand(command.slice(8),options);}
-  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note get|preflight|open|upload|fill|verify|status|prepare|submit | item media|open | shop search|open | cdp endpoint|tabs|snapshot|call | task open|list|status|heartbeat|frames|dialog-respond|show|select|snapshot|click|fill|query|wait|handoff|resume|finish|fail|close | page read | media download | session request|ensure | data routes|schema|read | dmp competitor-report | erp wangdiantong-orders | pinduoduo product-overview | alimama keyword-trend | sycm operations|schema|run|open|capabilities|item-loss|shop-overview|chat-records|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
+  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli douyin compass overview | browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note get|preflight|open|upload|fill|verify|status|prepare|submit | item media|open | shop search|open | cdp endpoint|tabs|snapshot|call | task open|list|status|heartbeat|frames|dialog-respond|show|select|snapshot|click|fill|query|wait|handoff|resume|finish|fail|close | page read | media download | session request|ensure | data routes|schema|read | dmp competitor-report | erp wangdiantong-orders | pinduoduo product-overview | alimama keyword-trend | sycm operations|schema|run|open|capabilities|item-loss|shop-overview|chat-records|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
+  if(command==='douyin compass overview')return overview(options);
   if(command==='item media')return collectItemMedia(options);
   if(command==='1688 media')return collectOfferMedia(options);
   if(buyerPageCommands.includes(command))return buyerPageCommand(command,options);

@@ -4466,6 +4466,60 @@
         "taskId": "Selected task UUID",
         "panelState": "running"
       }
+    },
+    "douyin compass overview": {
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--period": {
+          "type": "string",
+          "enum": [
+            "realtime",
+            "1d",
+            "7d",
+            "30d",
+            "custom"
+          ],
+          "default": "7d"
+        },
+        "--start-date": {
+          "type": "string"
+        },
+        "--end-date": {
+          "type": "string"
+        },
+        "--task-id": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskPanelProtocol": 1,
+        "cdp": true,
+        "shopTaskWaitProtocol": 1
+      },
+      "description": "抖音电商罗盘 → 经营 → 首页 → 经营概况. All configured and available metrics, native breakdowns and trends. Asia/Shanghai, custom YYYY-MM-DD inclusive up to 31 completed days.",
+      "result": "instance/container/shop, period, metrics, responses, coverage, taskId, operationId, taskState. Resume interrupted reads on the returned task and period after handback.",
+      "sideEffects": "local-write",
+      "aliases": [
+        "抖音电商罗盘-经营-首页-经营概况",
+        "罗盘经营概况",
+        "抖音经营概况"
+      ],
+      "transport": "ecom-task-cdp",
+      "dateSemantics": "Asia/Shanghai. Prior complete days, inclusive. Realtime uses today. Custom daily people counts are summed.",
+      "recovery": "Use the original task ID and same dates after handback. No automatic retry or field filtering."
     }
   },
   "transport": {

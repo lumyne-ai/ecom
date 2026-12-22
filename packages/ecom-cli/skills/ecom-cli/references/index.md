@@ -1,5 +1,7 @@
 # Ecom business reference index
 
+- [抖音电商罗盘 → 经营 → 首页 → 经营概况](topics/douyin-compass.md) for complete shop metrics, trends and marginal breakdowns.
+
 - [1688 offer details](topics/1688-offer-media.md) for product media links, SKU prices, attributes, certificates, and packaging.
 
 - [First install Ecom from npm](topics/browser-install.md) for an explicit browser installation request.
