@@ -64,7 +64,10 @@
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
+#include "ui/views/controls/webview/webview.h"
+#include "ui/views/view_tracker.h"
 #include "components/download/public/common/download_interrupt_reasons.h"
 #include "components/download/public/common/download_item.h"
 #include "components/embedder_support/user_agent_utils.h"
@@ -951,6 +954,98 @@ bool ApplyAppearance(const base::DictValue& request,
                   .has_value();
 }
 
+// The tab and its delegate stay in the task browser. Only lend its native
+// view to the trusted panel while the user owns the task.
+class TaskPanelView final : public content::WebContentsObserver {
+ public:
+  ~TaskPanelView() override { Reset(); }
+
+  bool BelongsTo(content::WebContents* panel) const {
+    return panel && web_contents() == panel;
+  }
+
+  bool attached() const { return overlay_.view() != nullptr; }
+
+  bool Attach(content::WebContents* panel, content::WebContents* page,
+              const base::DictValue& request) {
+    auto* host = ActiveView(panel);
+    const int top = request.FindInt("top").value_or(0);
+    const int height = request.FindInt("height").value_or(0);
+    if (!host || host->web_contents() != panel || !host->IsDrawn() ||
+        top < 32 || top >= height || height > 65536 ||
+        !page->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
+      return false;
+    }
+    const int y = static_cast<int>(host->height() * (double(top) / height) + 0.5);
+    if (y < 12 || y >= host->height()) {
+      return false;
+    }
+    const gfx::Rect bounds(0, y, host->width(), host->height() - y);
+    if (attached()) {
+      if (!BelongsTo(panel) || page_.get() != page) {
+        return false;
+      }
+      overlay_.view()->SetBoundsRect(bounds);
+      return true;
+    }
+    auto* source = ActiveView(page);
+    if (!source || source == host || source->web_contents() != page) {
+      return false;
+    }
+    Observe(panel);
+    page_ = page->GetWeakPtr();
+    source_.SetView(source);
+    detached_ = host->AddWebContentsDetachedCallback(base::BindRepeating(
+        &TaskPanelView::PanelDetached, weak_.GetWeakPtr()));
+    source->SetWebContents(nullptr);
+    auto* view = host->AddChildView(std::make_unique<views::WebView>());
+    overlay_.SetView(view);
+    view->SetBoundsRect(bounds);
+    view->SetWebContents(page);
+    view->RequestFocus();
+    return true;
+  }
+
+ private:
+  static views::WebView* ActiveView(content::WebContents* page) {
+    auto* tab = tabs::TabInterface::MaybeGetFromContents(page);
+    auto* window = tab ? tab->GetBrowserWindowInterface() : nullptr;
+    auto* browser = window && !window->IsDeleteScheduled()
+                        ? BrowserView::GetBrowserViewForBrowser(window)
+                        : nullptr;
+    return browser ? browser->GetActiveContentsWebView() : nullptr;
+  }
+
+  void PrimaryPageChanged(content::Page&) override { Reset(); }
+  void WebContentsDestroyed() override { Reset(); }
+  void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override {
+    Reset();
+  }
+  void PanelDetached(views::WebView*) { Reset(); }
+
+  void Reset() {
+    detached_ = {};
+    Observe(nullptr);
+    if (auto* view = static_cast<views::WebView*>(overlay_.view())) {
+      view->SetWebContents(nullptr);
+      view->parent()->RemoveChildViewT(view);
+    }
+    auto* source = static_cast<views::WebView*>(source_.view());
+    if (source && !source->web_contents() && page_ &&
+        !page_->IsBeingDestroyed() && ActiveView(page_.get()) == source) {
+      source->SetWebContents(page_.get());
+    }
+    source_.SetView(nullptr);
+    page_.reset();
+  }
+
+  views::ViewTracker source_;
+  views::ViewTracker overlay_;
+  base::WeakPtr<content::WebContents> page_;
+  base::CallbackListSubscription detached_;
+  base::WeakPtrFactory<TaskPanelView> weak_{this};
+};
+
 class ShopService final : public base::SupportsUserData::Data,
                           public ProfileObserver,
                           public content::JavaScriptDialogManager,
@@ -1738,7 +1833,8 @@ class ShopService final : public base::SupportsUserData::Data,
     return task.research.get();
   }
 
-  void RunTask(const base::DictValue& request, TaskReply reply, bool from_panel) {
+  void RunTask(const base::DictValue& request, TaskReply reply, content::WebContents* panel) {
+    const bool from_panel = panel != nullptr;
     if (!profile_ || !profile_->IsRegularProfile() ||
         !base::FeatureList::IsEnabled(containers::features::kContainers) ||
         !profile_->GetPrefs()->GetBoolean(
@@ -1774,6 +1870,22 @@ class ShopService final : public base::SupportsUserData::Data,
     const auto* expected = request.FindString("expectedState");
     if (expected && *expected != PanelState(task)) {
       std::move(reply).Run(TaskError("TASK_STATE_CHANGED"));
+      return;
+    }
+    if (from_panel && method == "task.unembed") {
+      if (task.presentation && task.presentation->BelongsTo(panel)) {
+        task.presentation.reset();
+      }
+      std::move(reply).Run(base::DictValue().Set("ok", true));
+      return;
+    }
+    if (from_panel && method == "task.embed") {
+      if (task.control != TaskControl::kHuman || !TaskTabMatches(task) ||
+          request.FindInt("tabId") != task.tab_id || !EmbedTask(task, panel, request)) {
+        std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
+        return;
+      }
+      std::move(reply).Run(base::DictValue().Set("ok", true));
       return;
     }
     if (method == "task.preview" && from_panel) {
@@ -1829,6 +1941,11 @@ class ShopService final : public base::SupportsUserData::Data,
     auto* requested_page = tab_id ? FindTaskTab(task, *tab_id) : task.page.get();
     if (tab_id && !requested_page) {
       std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
+      return;
+    }
+    if (task.presentation && task.presentation->attached() &&
+        (method == "task.show" || method == "task.handoff")) {
+      std::move(reply).Run(TaskError("TASK_HUMAN_CONTROL"));
       return;
     }
     if (method == "task.show") {
@@ -1919,14 +2036,24 @@ class ShopService final : public base::SupportsUserData::Data,
         SetTaskControl(task, TaskControl::kWaiting);
       }
       task.snapshot_id.clear();
-      const bool shown = !defer && ShowTaskTab(task, task.page.get());
-      if (shown) {
+      const bool embedded = panel && request.FindBool("inline").value_or(false);
+      const bool shown = !embedded && !defer && ShowTaskTab(task, task.page.get());
+      if (embedded && (!expected || !tab_id || !TaskTabMatches(task) ||
+                       !EmbedTask(task, panel, request))) {
+        std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
+        return;
+      }
+      if (shown || embedded) {
         SetTaskControl(task, TaskControl::kHuman);
       }
       if (task.query) {
         FinishTaskQuery(id, task, base::DictValue().Set("outcome", "interrupted"));
       }
-      std::move(reply).Run(TaskReceipt(id, task).Set("tabActivated", shown));
+      auto receipt = TaskReceipt(id, task);
+      if (embedded) {
+        receipt.Set("embedded", true);
+      }
+      std::move(reply).Run(std::move(receipt).Set("tabActivated", shown));
       return;
     }
     if (method == "task.resume") {
@@ -2087,6 +2214,7 @@ class ShopService final : public base::SupportsUserData::Data,
   };
 
   struct PageTask {
+    std::unique_ptr<TaskPanelView> presentation;
     base::WeakPtr<BrowserWindowInterface> window;
     base::WeakPtr<content::WebContents> page;
     GURL page_url;
@@ -2319,6 +2447,9 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
   void SetTaskControl(PageTask& task, TaskControl control) {
+    if (control != TaskControl::kHuman) {
+      task.presentation.reset();
+    }
     task.control = control;
     task.last_activity = base::TimeTicks::Now();
     task.updated_at = base::Time::Now();
@@ -2468,6 +2599,7 @@ class ShopService final : public base::SupportsUserData::Data,
     auto member = std::ranges::find_if(task.other_tabs, [page](const auto& tab) {
       return tab.page.get() == page;
     });
+    task.presentation.reset();
     std::swap(task.page, member->page);
     std::swap(task.page_url, member->initial_url);
     std::swap(task.keep_awake, member->keep_awake);
@@ -2856,6 +2988,22 @@ class ShopService final : public base::SupportsUserData::Data,
                   std::move(done));
             },
             std::move(capture), std::move(reply)));
+  }
+
+  bool EmbedTask(PageTask& task, content::WebContents* panel,
+                 const base::DictValue& request) {
+    if (!task.presentation || !task.presentation->attached()) {
+      auto* tabs = task.window->GetTabStripModel();
+      const int index = tabs->GetIndexOfWebContents(task.page.get());
+      if (index == TabStripModel::kNoTab) {
+        return false;
+      }
+      if (tabs->active_index() != index) {
+        tabs->ActivateTabAt(index);
+      }
+      task.presentation = std::make_unique<TaskPanelView>();
+    }
+    return task.presentation->Attach(panel, task.page.get(), request);
   }
 
   bool ShowTaskTab(const PageTask& task, content::WebContents* page) {
@@ -6007,12 +6155,12 @@ NativeRead* XhsTaskReader(Profile* profile, const std::string& id,
 void RunShopTaskCommand(Profile* profile,
                         const base::DictValue& request,
                         TaskReply callback,
-                        bool from_panel) {
+                        content::WebContents* panel) {
   if (!profile->IsRegularProfile()) {
     std::move(callback).Run(TaskError("PRIVATE_PROFILE_UNSUPPORTED"));
     return;
   }
-  GetShopService(profile)->RunTask(request, std::move(callback), from_panel);
+  GetShopService(profile)->RunTask(request, std::move(callback), panel);
 }
 
 content::JavaScriptDialogManager* GetShopTaskDialogManager(

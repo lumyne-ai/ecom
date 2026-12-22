@@ -185,6 +185,7 @@ class MemoryHandler final : public content::WebUIMessageHandler {
     const auto* method = request ? request->FindString("method") : nullptr;
     AllowJavascript();
     if (!method || (*method != "task.list" && *method != "task.preview" &&
+                    *method != "task.embed" && *method != "task.unembed" &&
                     *method != "task.show" && *method != "task.stop" &&
                     *method != "task.handoff" && *method != "task.resume" &&
                     *method != "task.dialog-takeover" &&
@@ -198,7 +199,7 @@ class MemoryHandler final : public content::WebUIMessageHandler {
     request->Remove("deferActivation");
     RunShopTaskCommand(Profile::FromWebUI(web_ui()), *request,
                        base::BindOnce(&MemoryHandler::Done, weak_.GetWeakPtr(),
-                                      args[0].Clone()), true);
+                                      args[0].Clone()), web_ui()->GetWebContents());
   }
 
   void ProductNavigationPending(const base::ListValue& args) {

@@ -43,7 +43,7 @@ NativeRead* XhsTaskReader(Profile* profile, const std::string& id,
 void RunShopTaskCommand(Profile* profile,
                         const base::DictValue& request,
                         base::OnceCallback<void(base::DictValue)> callback,
-                        bool from_panel = false);
+                        content::WebContents* panel = nullptr);
 content::JavaScriptDialogManager* GetShopTaskDialogManager(
     content::WebContents* source);
 int GetActiveShopTaskCount(Profile* profile);
