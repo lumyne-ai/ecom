@@ -794,6 +794,21 @@ XiaohongshuSurface GetXiaohongshuSurface(const base::DictValue& metadata) {
   return XiaohongshuSurface::kNone;
 }
 
+bool IsArkLoginLanding(const GURL& url) {
+  if (!url.is_valid() || url.has_username() || url.has_password() ||
+      url.has_ref() || url.path() != "/login" ||
+      url::Origin::Create(url).Serialize() != "https://customer.xiaohongshu.com") {
+    return false;
+  }
+  net::QueryIterator it(url);
+  if (it.IsAtEnd() || it.GetKey() != "service" ||
+      GURL(it.GetUnescapedValue()) != GURL("https://ark.xiaohongshu.com/ark")) {
+    return false;
+  }
+  it.Advance();
+  return it.IsAtEnd();
+}
+
 const FrontLoginCheck* GetFrontLoginCheck(const base::DictValue& metadata) {
   if (GetXiaohongshuSurface(metadata) == XiaohongshuSurface::kFront) {
     return &kXiaohongshuFrontCheck;
@@ -3211,17 +3226,8 @@ class ShopService final : public base::SupportsUserData::Data,
         return;
       }
     } else if (red) {
-      net::QueryIterator it(landing);
-      bool service = !it.IsAtEnd() && it.GetKey() == "service" &&
-                     GURL(it.GetUnescapedValue()) ==
-                         GURL("https://ark.xiaohongshu.com/ark");
-      if (service) {
-        it.Advance();
-      }
-      if (!service || !it.IsAtEnd() || landing.has_username() ||
-          landing.has_password() || landing.path() != "/login" ||
-          frame->GetLastCommittedOrigin().Serialize() !=
-              "https://customer.xiaohongshu.com") {
+      if (!IsArkLoginLanding(landing) ||
+          frame->GetLastCommittedOrigin() != url::Origin::Create(landing)) {
         std::move(reply).Run(TaskError("LOGIN_PAGE_CHANGED"));
         return;
       }
@@ -3475,6 +3481,10 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     const bool switchable = red && !passwords && switches == 1 && sms_tabs == 1;
+    const bool ark_home = foreground_entry == kXiaohongshuMerchantOrigin;
+    if (ark_home) {
+      mode = mode && switchable;
+    }
     if (mode != switchable) {
       finish(switchable ? "account-mode-required" : "form-unavailable");
       return;
@@ -3484,8 +3494,9 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     // Never toggle a checked box. Re-read the form after a single click.
-    if (buyer_home && filled) {
-      if (boxes != 1 || (checked != ax::mojom::CheckedState::kTrue &&
+    if ((buyer_home || ark_home) && filled && !mode) {
+      if ((ark_home && (agreements != 1 || policies != 1 || consent_labels != 1)) ||
+          boxes != 1 || (checked != ax::mojom::CheckedState::kTrue &&
                          checked != ax::mojom::CheckedState::kFalse)) {
         finish("terms-unavailable");
         return;
@@ -3499,10 +3510,10 @@ class ShopService final : public base::SupportsUserData::Data,
       } else {
         terms = false;
       }
-    } else if (buyer_home) {
+    } else if (buyer_home || ark_home) {
       terms = false;
     }
-    if (red && !mode && filled) {
+    if (red && !ark_home && !mode && filled) {
       if (boxes != 1 || agreements != 1 || policies != 1 || consent_labels != 1 ||
           (checked != ax::mojom::CheckedState::kTrue &&
            checked != ax::mojom::CheckedState::kFalse)) {
@@ -3605,6 +3616,14 @@ class ShopService final : public base::SupportsUserData::Data,
         !shop->FindBool("sellerAutoLogin").value_or(true)) {
       return false;
     }
+    if (home == kXiaohongshuMerchantOrigin) {
+      const auto origin = Field(*shop, "credentialOrigin");
+      return GetXiaohongshuSurface(*shop) == XiaohongshuSurface::kMerchant &&
+             shop->FindBool("sellerAutoLogin").value_or(false) &&
+             (origin == "https://ark.xiaohongshu.com" ||
+              origin == "https://customer.xiaohongshu.com") &&
+             shop->FindString("encryptedCredentials");
+    }
     if (home == kPinduoduoAccountLoginUrl) {
       return Field(*shop, "platform") == "pinduoduo" &&
              Field(*shop, "credentialOrigin") == "https://mms.pinduoduo.com" &&
@@ -3672,6 +3691,9 @@ class ShopService final : public base::SupportsUserData::Data,
               ? origin == "https://loginmyseller.taobao.com" ||
                     origin == "https://myseller.taobao.com"
               : url == GURL(entry_) ||
+                    (entry_ == kXiaohongshuMerchantOrigin &&
+                     (IsArkLoginLanding(url) ||
+                      url::Origin::Create(url) == url::Origin::Create(GURL(entry_)))) ||
                     (entry_ == kAlibaba1688Login && Is1688SignInLanding(url));
       if (navigation->IsErrorPage() || pinned_ ||
           (!url.IsAboutBlank() && !allowed)) {
@@ -3696,6 +3718,12 @@ class ShopService final : public base::SupportsUserData::Data,
     content::RenderFrameHost* LoginFrame() const {
       auto* main = web_contents()->GetPrimaryMainFrame();
       const auto& url = main->GetLastCommittedURL();
+      if (entry_ == kXiaohongshuMerchantOrigin) {
+        return IsArkLoginLanding(url) &&
+                       main->GetLastCommittedOrigin() == url::Origin::Create(url)
+                   ? main
+                   : nullptr;
+      }
       if (entry_ == kAlibaba1688Login) {
         return Is1688SignInLanding(url) &&
                        main->GetLastCommittedOrigin().Serialize() ==
@@ -3738,7 +3766,9 @@ class ShopService final : public base::SupportsUserData::Data,
         if (pinned_ && !document_.AsRenderFrameHostIfValid()) {
           Stop("frame-changed");
         } else if (!page->IsLoading() &&
-                   page->GetLastCommittedURL().host() == "myseller.taobao.com" &&
+                   (page->GetLastCommittedURL().host() == "myseller.taobao.com" ||
+                    (entry_ == kXiaohongshuMerchantOrigin &&
+                     page->GetLastCommittedURL().host() == "ark.xiaohongshu.com")) &&
                    base::TimeTicks::Now() - started_ > base::Seconds(4)) {
           Stop("backend-page");
         } else {
@@ -3776,8 +3806,9 @@ class ShopService final : public base::SupportsUserData::Data,
       std::string state;
       const bool focus = !focused_ && probes_ >= 2;
       ++probes_;
+      const bool ark = entry_ == kXiaohongshuMerchantOrigin;
       ActOnLoginForm(page, page->GetPrimaryMainFrame(), entry_ == kSellerHome,
-                     document_, focus, !focus, false, false, false,
+                     document_, focus, !focus, false, ark, ark && !mode_selected_,
                      terms_clicked_, entry_, update,
                      [&](base::TimeTicks time) { click_time_ = time; },
                      [&](std::string result) { state = std::move(result); });
@@ -3788,6 +3819,12 @@ class ShopService final : public base::SupportsUserData::Data,
         std::move(submitted_).Run();
       }
       status_ = state;
+      if (state == "mode-selected") {
+        mode_selected_ = true;
+        probes_ = 0;
+        Schedule();
+        return;
+      }
       if (state == "terms-clicked") {
         terms_clicked_ = true;
         focused_ = true;
@@ -3814,6 +3851,7 @@ class ShopService final : public base::SupportsUserData::Data,
     const std::string entry_;
     base::OnceClosure submitted_;
     bool terms_clicked_ = false;
+    bool mode_selected_ = false;
     const base::TimeTicks started_ = base::TimeTicks::Now();
     const base::TimeTicks deadline_ = started_ + base::Seconds(20);
     std::string status_ = "opening";
@@ -4556,6 +4594,7 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     if (auto enabled = request.FindBool("sellerAutoLogin");
         enabled && (Field(updated, "platform") == "pinduoduo" ||
+                    GetXiaohongshuSurface(updated) == XiaohongshuSurface::kMerchant ||
                     (Field(updated, "platform") == "taobao" &&
                      !UsesBuyerVerification(updated)))) {
       updated.Set("sellerAutoLogin", *enabled);
@@ -4624,8 +4663,10 @@ class ShopService final : public base::SupportsUserData::Data,
       item.Set("buyerAutoLogin", request.FindBool("buyerAutoLogin").value_or(false));
     }
     if (Field(request, "platform") == "pinduoduo" ||
+        GetXiaohongshuSurface(request) == XiaohongshuSurface::kMerchant ||
         (Field(request, "platform") == "taobao" && !UsesBuyerVerification(request))) {
-      item.Set("sellerAutoLogin", request.FindBool("sellerAutoLogin").value_or(true));
+      item.Set("sellerAutoLogin", request.FindBool("sellerAutoLogin").value_or(
+          Field(request, "platform") != "xiaohongshu"));
     }
     item.Set("state", SupportsVerification(item) ? "awaiting-login"
                                                  : "verification-unavailable");

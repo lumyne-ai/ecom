@@ -255,6 +255,18 @@ private:
 std::string EffectiveContainerPasswordOrigin(Profile* profile,
                                              std::string_view id,
                                              std::string_view saved_origin) {
+  // Older Ark presets saved the portal origin. Keep the encrypted binding
+  // intact and expose it only to the merchant sign-in origin in this container.
+  if (saved_origin == "https://ark.xiaohongshu.com" &&
+      GetShopHomepage(profile, std::string(id)) == GURL("https://ark.xiaohongshu.com/")) {
+    const auto* shop = profile->GetPrefs()
+                           ->GetDict(containers::prefs::kShopContainers)
+                           .FindDict(id);
+    const auto* platform = shop ? shop->FindString("platform") : nullptr;
+    if (platform && *platform == "xiaohongshu") {
+      return "https://customer.xiaohongshu.com";
+    }
+  }
   if (saved_origin == kTaobaoBuyerStorefrontOrigin &&
       IsTaobaoBuyerContainer(profile, id)) {
     return kTaobaoBuyerLoginOrigin;

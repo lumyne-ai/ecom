@@ -55,6 +55,7 @@ const zh = {
   credentialWdtUsername: '账号名／手机号',
   credentialPassword: '登录密码',
   sellerLogin: '打开时自动登录',
+  arkLoginOn: '开启 · 自动勾选用户协议和隐私政策并登录',
   wdtLoginOn: '开启 · 同意慧策《隐私政策》和《服务协议》并登录',
   buyerLoginOn: '开启 · 自动勾选同意淘宝登录协议并登录',
   sellerLoginOn: '开启 · 预填账号密码后自动点击登录',
@@ -180,6 +181,7 @@ const en = {
   credentialWdtUsername: 'Account name / mobile number',
   credentialPassword: 'Password',
   sellerLogin: 'Sign in on open',
+  arkLoginOn: 'On · Accept User Agreement and Privacy Policy and sign in',
   wdtLoginOn: 'On · Accept Huice Privacy Policy and Service Agreement and sign in',
   buyerLoginOn: 'On · Accept the Taobao agreements and sign in',
   sellerLoginOn: 'On · Submit the autofilled sign-in form',
@@ -529,6 +531,8 @@ function syncSellerLogin(edit) {
     platform !== 'custom' || home !== 'https://www.1688.com/'
   $(edit ? 'edit-buyer-login-field' : 'create-buyer-login-field').hidden =
     platform !== 'taobao' || home !== 'https://www.taobao.com/'
+  $(edit ? 'edit-ark-login-field' : 'create-ark-login-field').hidden =
+    platform !== 'xiaohongshu' || home !== 'https://ark.xiaohongshu.com/'
   $(edit ? 'edit-seller-login-field' : 'create-seller-login-field').hidden =
     !(platform === 'taobao' && home === 'https://myseller.taobao.com/') &&
     !(platform === 'pinduoduo' && home === 'https://mms.pinduoduo.com/login/?tab=1')
@@ -1181,6 +1185,7 @@ async function runAction(action, row) {
     $('edit-wdt-login').value = row.wdtAutoLogin === true ? 'on' : 'off'
     $('edit-storefront-login').value = row.storefrontAutoLogin === true ? 'on' : 'off'
     $('edit-buyer-login').value = row.buyerAutoLogin === true ? 'on' : 'off'
+    $('edit-ark-login').value = row.sellerAutoLogin === true ? 'on' : 'off'
     $('edit-seller-login').value = row.sellerAutoLogin === false ? 'off' : 'on'
     $('edit-language').value = row.browserLanguage || 'inherit'
     $('edit-timezone').value = row.browserTimezone || 'inherit'
@@ -1322,6 +1327,7 @@ $('add').addEventListener('click', () => {
   $('create-wdt-login').value = 'off'
   $('create-storefront-login').value = 'off'
   $('create-buyer-login').value = 'off'
+  $('create-ark-login').value = 'off'
   $('create-seller-login').value = 'on'
   $('create-appearance-settings').open = true
   $('create-dialog').showModal()
@@ -1382,6 +1388,8 @@ $('create-form').addEventListener('submit', async (event) => {
         {storefrontAutoLogin: $('create-storefront-login').value === 'on'}),
       ...($('create-buyer-login-field').hidden ? {} :
         {buyerAutoLogin: $('create-buyer-login').value === 'on'}),
+      ...($('create-ark-login-field').hidden ? {} :
+        {sellerAutoLogin: $('create-ark-login').value === 'on'}),
       ...($('create-seller-login-field').hidden ? {} :
         {sellerAutoLogin: $('create-seller-login').value === 'on'}),
       webRtcPolicy: $('create-webrtc-policy').value,
@@ -1466,6 +1474,8 @@ function clearCredentialInputs() {
 }
 $('edit-dialog').addEventListener('close', clearCredentialInputs)
 function presetLoginSite(preset, homepage) {
+  if (preset === 'xiaohongshu' && homepage === 'https://ark.xiaohongshu.com/')
+    return 'https://customer.xiaohongshu.com/'
   const loginSites = {
       qianniu: 'https://havanalogin.taobao.com/',
       sycm: 'https://login.taobao.com/',
@@ -1531,6 +1541,8 @@ $('edit-form').addEventListener('submit', async (event) => {
       request.storefrontAutoLogin = $('edit-storefront-login').value === 'on'
     if (!$('edit-buyer-login-field').hidden)
       request.buyerAutoLogin = $('edit-buyer-login').value === 'on'
+    if (!$('edit-ark-login-field').hidden)
+      request.sellerAutoLogin = $('edit-ark-login').value === 'on'
     if (!$('edit-seller-login-field').hidden)
       request.sellerAutoLogin = $('edit-seller-login').value === 'on'
     request.accountType = taobaoAccountType(request.platform, request.homeUrl)
