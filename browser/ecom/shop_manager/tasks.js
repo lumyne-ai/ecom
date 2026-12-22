@@ -137,10 +137,39 @@ function message(text, error = false) {
 const cards = new Map()
 const preview = $('preview')
 const image = $('preview-image')
-image.addEventListener('load', () => {
-  if (!preview.open || !image.naturalHeight) return
-  preview.style.setProperty('--frame-ratio', image.naturalWidth / image.naturalHeight)
-  preview.style.setProperty('--frame-width', (image.naturalWidth + 2) + 'px')
+const screen = preview.querySelector('.preview-screen')
+const hint = $('preview-hint')
+function placement() {
+  return {top: Math.round(screen.getBoundingClientRect().top), height: innerHeight}
+}
+
+function detachPage() {
+  if (!expanded) return
+  command({method: 'task.unembed', taskId: expanded.task.taskId}).catch(() => {})
+  delete preview.dataset.live
+}
+
+async function placePage() {
+  if (!preview.open || document.hidden || expanded.task.panelState !== 'human') return
+  const {taskId, tabId} = expanded.task
+  const generation = previewGeneration
+  const result = await command({method: 'task.embed', taskId, tabId,
+    expectedState: 'human', ...placement()}).catch(() => null)
+  if (!preview.open || generation !== previewGeneration || document.hidden ||
+      expanded.task.panelState !== 'human') return
+  if (result?.ok) {
+    preview.dataset.live = 'true'
+    image.hidden = true
+    $('preview-loading').hidden = true
+  } else {
+    hint.classList.add('error')
+    hint.textContent = t('无法嵌入操作页，请收起后重新打开。', 'Unable to attach page. Close and reopen the preview.')
+  }
+}
+new ResizeObserver(placePage).observe(screen)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) detachPage()
+  else placePage()
 })
 const control = $('preview-control')
 const stopTask = $('preview-stop')
@@ -151,6 +180,7 @@ $('preview-close').textContent = t('收起预览', 'Close preview')
 $('preview-close').onclick = () => preview.close()
 preview.addEventListener('close', () => {
   if (preview.open) return
+  detachPage()
   clearTimeout(previewTimer)
   expanded = undefined
   image.removeAttribute('src')
@@ -170,16 +200,19 @@ function syncPreview() {
   const blocked = task.busy || task.dialogs?.some(d => d.status === 'pending')
   $('preview-title').textContent = task.shopName + ' · #' + task.tabId + ' · ' + expanded.title.textContent
   $('preview-state').textContent = states[task.panelState]
-  $('preview-hint').textContent = human
-    ? t('收起窗口后仍由你控制，交回后 Agent 可继续。', 'You retain control until you return it.')
-    : t('只读预览 · 按 Esc 收起，不影响任务', 'Read-only preview · Esc dismisses without interrupting the task')
+  hint.classList.remove('error')
+  hint.textContent = human
+    ? t('收起后仍由你控制', 'You retain control until you return it.')
+    : t('只读预览 · Esc 收起', 'Read-only · Esc to close')
   control.hidden = terminal
   control.disabled = Boolean(blocked)
-  control.textContent = human ? t('交回 Agent', 'Return control') : t('接管操作', 'Take over')
+  control.textContent = human ? t('交还给 Agent', 'Return to Agent') : t('接管操作', 'Take over')
   control.onclick = () => {
-    preview.close()
+    control.disabled = true
     act(task, human ? 'resume' : 'handoff', task.tabId)
   }
+  if (human && !preview.dataset.live) placePage()
+  if (!human && preview.dataset.live) detachPage()
   stopTask.disabled = Boolean(blocked)
   stopTask.textContent = terminal ? t('关闭任务窗口', 'Close task window') : t('终止任务', 'Stop task')
   stopTask.onclick = () => {
@@ -194,7 +227,7 @@ async function openPreview(card) {
   expanded = card
   const generation = ++previewGeneration
   image.hidden = true
-  const {taskId, tabId} = card.task
+  const {taskId} = card.task
   const loading = $('preview-loading')
   loading.hidden = false
   loading.textContent = t('正在读取预览…', 'Loading preview…')
@@ -203,9 +236,14 @@ async function openPreview(card) {
   const active = () => generation === previewGeneration && preview.open && expanded === card && card.button.isConnected
   async function capture() {
     if (!active()) return
-    if (!document.hidden) {
+    if (!document.hidden && card.task.panelState !== 'human') {
+      const {tabId} = card.task
       const result = await command({method: 'task.preview', taskId, tabId, expanded: true}).catch(() => null)
       if (!active()) return
+      if (card.task.panelState === 'human' || tabId !== card.task.tabId) {
+        previewTimer = setTimeout(capture, 250)
+        return
+      }
       const ok = result?.ok && result.image?.startsWith('data:image/png;base64,')
       if (ok) image.src = result.image
       else loading.textContent = t('画面暂不可用，正在重试…', 'Preview unavailable, retrying…')
@@ -469,8 +507,9 @@ function render() {
       button.disabled = disabled
       button.addEventListener('click', () => {
         const card = cards.get(task.taskId)
-        if (action === 'show' && tabId === undefined && card && task.panelState !== 'human') {
+        if (card && tabId === undefined && ['show', 'handoff'].includes(action)) {
           openPreview(card)
+          if (action === 'handoff') control.click()
         } else {
           act(task, action, tabId)
         }
@@ -480,7 +519,7 @@ function render() {
       actions.append(button)
     }
     if (task.tabOpen) {
-      addAction('show', task.panelState === 'human' ? t('打开操作窗口', 'Show window') : t('放大预览', 'Enlarge preview'), false)
+      addAction('show', task.panelState === 'human' ? t('继续操作', 'Continue here') : t('放大预览', 'Enlarge preview'), false)
     }
     if (task.panelState === 'human') {
       addAction('resume', t('交回控制', 'Return control'), task.busy || hasDialog)
@@ -544,6 +583,8 @@ async function act(task, action, tabId, dialog, decision) {
   try {
     const result = await command({
       method: 'task.' + action,
+      ...(action === 'handoff' && preview.open && expanded.task.taskId === task.taskId
+        ? {inline: true, ...placement()} : {}),
       taskId: task.taskId,
       expectedState: task.panelState,
       ...(tabId === undefined ? {} : {tabId}),
@@ -553,7 +594,7 @@ async function act(task, action, tabId, dialog, decision) {
         ? {promptText: promptDrafts.get(dialog.dialogId)} : {}),
     })
     if (!result.ok) throw new Error(result.error?.code)
-    if (action === 'handoff' && !result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')
+    if (action === 'handoff' && !result.embedded && !result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')
     if (action === 'resume') notice = t('控制权已交回 Agent。', 'Control returned to the Agent.')
   } catch (error) {
     failed = true
@@ -563,6 +604,13 @@ async function act(task, action, tabId, dialog, decision) {
     await refresh()
     actionPending = false
     if (notice) message(notice, failed)
+    if (preview.open && expanded.task.taskId === task.taskId) {
+      syncPreview()
+      if (failed) {
+        hint.classList.add('error')
+        hint.textContent = notice
+      }
+    }
   }
 }
 

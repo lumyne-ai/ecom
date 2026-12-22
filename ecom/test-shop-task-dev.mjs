@@ -1474,19 +1474,48 @@ async function verifyIsolatedWindow() {
     await clickPanel('#preview-control');
     await panelRow(pair[0], 'human');
     await assert.rejects(snapshot(pair[0]), {code:'TASK_HUMAN_CONTROL'});
-    await execute('/usr/bin/swift', [fileURLToPath(new URL('./task-toolbar-mac.swift',import.meta.url)),
-      String(connection.endpoint.pid),'0','dismiss-fixture']);
+    const live = async () => eventually(async () => {
+      if (!await evaluatePanel("document.querySelector('#preview[open]')?.dataset.live === 'true'"))
+        throw Object.assign(new Error('Expected live preview'), {code:'PREVIEW_PENDING'});
+    }, ['PREVIEW_PENDING']);
+    await live();
+    assert.equal(await visibleAgentWindows(), 0);
+    const bounds = await evaluatePanel(`(() => {
+      const dialog = document.querySelector('#preview');
+      const screen = dialog.querySelector('.preview-screen');
+      return [dialog.clientWidth === innerWidth, dialog.clientHeight === innerHeight,
+        screen.clientWidth, screen.clientHeight];
+    })()`);
+    assert.deepEqual(bounds.slice(0,2), [true,true]);
+    const taskView = async expression => (await call(pair[0], 'Runtime.evaluate',
+      {expression, returnByValue:true})).result.result.value;
+    const size = await taskView('[innerWidth, innerHeight, document.visibilityState]');
+    console.log('Inline task viewport', size, 'panel space', bounds.slice(2));
+    assert.equal(size[2], 'visible');
+    assert.ok(Math.abs(size[0] - bounds[2]) <= 1 && Math.abs(size[1] - bounds[3]) <= 1);
+    await taskView("document.querySelector('#note').select()");
+    await call(pair[0], 'Input.insertText', {text:'人工接管'});
+    await taskView("document.querySelector('button').click()");
+    await clickPanel('#preview-control');
+    await panelRow(pair[0], 'running');
+    assert.ok(await evaluatePanel("document.querySelector('#preview').open"));
+    find(await snapshot(pair[0]), 'Applied: 人工接管');
+    await clickPanel('#preview-control');
+    await panelRow(pair[0], 'human');
+    await live();
+    await clickPanel('#preview-close');
     assert.equal(await visibleAgentWindows(), 0);
     const retained = await run('task', 'status', '--task-id', pair[0].taskId);
     assert.equal(retained.tabId, pair[0].tabId);
     assert.equal(retained.panelState, 'human');
     assert.equal(retained.tabOpen, true);
     await clickPanel(card);
+    await live();
     await clickPanel('#preview-control');
     await panelRow(pair[0], 'running');
     await snapshot(pair[0]);
     assert.equal(await visibleAgentWindows(), 0);
-    console.log('Panel preview, Esc, takeover, native dismissal and same-tab resume passed.');
+    console.log('Full preview, Esc, inline takeover, input, close, reopen and same-tab resume passed.');
   }
 }
 
