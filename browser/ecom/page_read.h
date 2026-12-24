@@ -222,6 +222,31 @@ class PageRead {
            mode_ == Mode::kQianniuProductsRaw;
   }
 
+  // Only canonical item links may lose skuId. A missing SKU is never
+  // evidence of selection. Keep other requests on exact query matching.
+  bool MatchesItem(const GURL& current) const {
+    const auto id = GetTaobaoProductId(url_);
+    if (id.empty() || GetTaobaoProductId(current) != id ||
+        url_.host() != current.host())
+      return false;
+    std::string sku;
+    if (!net::GetValueForKeyInQuery(url_, "skuId", &sku) || sku.empty() ||
+        sku.size() > 32 || sku.find_first_not_of("0123456789") != std::string::npos)
+      return false;
+    const auto canonical = "id=" + id;
+    const auto with_sku = canonical + "&skuId=" + sku;
+    const auto reversed = "skuId=" + sku + "&" + canonical;
+    return (url_.query() == with_sku || url_.query() == reversed) &&
+           (current.query() == canonical || current.query() == with_sku ||
+            current.query() == reversed);
+  }
+
+  std::string CurrentSku() const {
+    std::string sku;
+    net::GetValueForKeyInQuery(page_->GetLastCommittedURL(), "skuId", &sku);
+    return sku;
+  }
+
   bool SameTarget() const {
     if (!page_ || containers::GetContainerIdForWebContents(page_.get()) != container_)
       return false;
@@ -243,7 +268,8 @@ class PageRead {
     }
     return current.DeprecatedGetOriginAsURL() == url_.DeprecatedGetOriginAsURL() &&
            current.path() == url_.path() &&
-           (IsQianniuRead() || current.query() == url_.query());
+           (IsQianniuRead() || current.query() == url_.query() ||
+            (mode_ == Mode::kRead && MatchesItem(current)));
   }
 
   void Poll() {
@@ -282,6 +308,14 @@ class PageRead {
     if (gate.GetString() != "clear") {
       Fail(gate.GetString().c_str());
       return;
+    }
+    if (mode_ == Mode::kRead && IsTaobaoProductPage(url_)) {
+      const auto host = page_->GetLastCommittedURL().host();
+      if (host == "login.taobao.com" || host == "login.tmall.com" ||
+          host == "passport.taobao.com") {
+        Fail("TAOBAO_LOGIN_REQUIRED");
+        return;
+      }
     }
     if (mode_ == Mode::kAlibaba1688Offer) {
       PollAlibaba1688();
@@ -368,7 +402,21 @@ class PageRead {
           if (m.content.startsWith('https:')) direct.add(m.content);
         }
       }
+      const item = ['detail.tmall.com','item.taobao.com'].includes(location.hostname)
+        && location.pathname === '/item.htm';
+      const params = new URLSearchParams(location.search);
+      const variants = item ? [...document.querySelectorAll('[data-vid]')]
+        .filter(e => visible(e) && /^\d{1,32}$/.test(e.dataset.vid)).slice(0,512) : [];
+      const ids = predicate => [...new Set(variants.filter(predicate).map(e => e.dataset.vid))];
+      const numeric = key => params.getAll(key).length === 1 && /^\d{1,32}$/.test(params.get(key))
+        ? params.get(key) : null;
       return {
+        ...(item && {itemSelection: {
+          itemId: numeric('id'), skuId: numeric('skuId'),
+          selectedVids: ids(e => e.getAttribute('aria-checked') === 'true' ||
+            e.dataset.selected === 'true' || [...e.classList].some(c => /^(?:is)?selected(?:--|_|$)/i.test(c))),
+          disabledVids: ids(e => e.dataset.disabled === 'true' || e.getAttribute('aria-disabled') === 'true')
+        }}),
         ready: !loading && !!(title || text),
         workReady,
         title: (title || text.split("\n").find(line => line.length > 20) || "").slice(0, 512),
@@ -516,14 +564,25 @@ class PageRead {
       OnSearchRead(data);
       return;
     }
-    if (mode_ == Mode::kRead && !data.FindBool("ready").value_or(false) &&
-        base::TimeTicks::Now() - started_ < base::Seconds(7)) {
+    if (mode_ == Mode::kRead && !data.FindBool("ready").value_or(false)) {
       Wait();
       return;
     }
     const auto* title = data.FindString("title");
     title_ = title ? *title : "";
     if (mode_ == Mode::kRead) {
+      if (MatchesItem(page_->GetLastCommittedURL())) {
+        const auto* selection = data.FindDict("itemSelection");
+        const auto* selected = selection ? selection->FindList("selectedVids") : nullptr;
+        if (!selection ||
+            (selection->FindString("skuId") ? *selection->FindString("skuId") : "") !=
+                CurrentSku() ||
+            ((!selected || selected->empty()) &&
+             base::TimeTicks::Now() - started_ < base::Seconds(7))) {
+          Wait();
+          return;
+        }
+      }
       data.Remove("media");
       data.Remove("workReady");
       Finish(base::DictValue().Set("ok", true).Set("page", std::move(data)));
@@ -738,8 +797,17 @@ class PageRead {
     alibaba_capture_.reset();
     if (page_) {
       const bool success = result.FindBool("ok").value_or(false);
-      const char* state = success ? "completed" : "waiting";
-      auto* owned = ManagedReadPage(profile_, task_id_, container_, InitialUrl(), false, state);
+      const auto* error = result.FindStringByDottedPath("error.code");
+      const std::string code = error ? *error : "";
+      const bool login = code == "AUTH_REQUIRED" || code == "LOGIN_REQUIRED" ||
+                         code.ends_with("_LOGIN_REQUIRED");
+      const bool verify = code == "VERIFICATION_REQUIRED" ||
+                          code.ends_with("_VERIFICATION_REQUIRED");
+      const char* state = success ? "completed" : login || verify ? "waiting" : "failed";
+      std::string outcome(state);
+      if (!success)
+        outcome += "|" + code;
+      auto* owned = ManagedReadPage(profile_, task_id_, container_, InitialUrl(), false, outcome);
       if (!owned && success) {
         result = base::DictValue().Set("ok", false).Set("error",
             base::DictValue().Set("code", "TASK_STATE_CHANGED").Set("executed", true));

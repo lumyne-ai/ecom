@@ -572,7 +572,9 @@ function render() {
     if (waiting && !hasDialog) {
       const instruction = task.queryStatus === 'login-required' || task.waitStatus === 'login-required'
         ? t('请接管并登录，完成后交还给 Agent。', 'Take over to sign in, then return to Agent.')
-        : t('请接管页面，完成操作后交还给 Agent。', 'Take over the page, then return to Agent.')
+        : task.queryStatus === 'verification-required'
+          ? t('请接管并完成页面安全验证，然后交还给 Agent。', 'Complete the security check, then return to Agent.')
+          : t('请接管页面，完成操作后交还给 Agent。', 'Take over the page, then return to Agent.')
       const nextAction = node('p', instruction)
       nextAction.className = 'task-next-action'
       state.append(nextAction)

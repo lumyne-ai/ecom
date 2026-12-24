@@ -1819,11 +1819,18 @@ class ShopService final : public base::SupportsUserData::Data,
     task.query_step = std::string(split == std::string_view::npos ? outcome : outcome.substr(split + 1));
     outcome = outcome.substr(0, split);
     auto* page = task.page.get();
-    if (outcome == "completed") {
-      EndTask(task, TaskControl::kCompleted);
+    if (outcome == "completed" || outcome == "failed") {
+      const bool failed = outcome == "failed";
+      if (failed) {
+        task.failure_reason = task.query_step;
+        task.query_step.clear();
+      }
+      EndTask(task, failed ? TaskControl::kFailed : TaskControl::kCompleted);
       TrimTerminalTasks();
       SaveTerminalHistory();
     } else if (outcome == "waiting") {
+      task.query_status = task.query_step.ends_with("VERIFICATION_REQUIRED")
+                              ? "verification-required" : "login-required";
       SetTaskControl(task, TaskControl::kWaiting);
     }
     return page;
@@ -2727,7 +2734,9 @@ class ShopService final : public base::SupportsUserData::Data,
       }
       live = true;
       if (task.control == TaskControl::kHuman ||
-          task.control == TaskControl::kWaiting) {
+          task.control == TaskControl::kWaiting ||
+          (task.read_page && (task.failure_reason.ends_with("ACCESS_RESTRICTED") ||
+                              task.failure_reason.ends_with("RATE_LIMITED")))) {
         continue;
       }
       if (task.busy || task.query ||
