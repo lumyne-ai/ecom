@@ -1,7 +1,7 @@
 import {ensureReadSession} from '../../login/native-session.mjs';
 import path from 'node:path';
 import {setTimeout as pause} from 'node:timers/promises';
-import {callMailbox, discover, readMailbox, resolveContainer} from '../../browser/session.mjs';
+import {callMailbox, discover, inspectInConnection, readMailbox, resolveContainer} from '../../browser/session.mjs';
 import {requireNativeRead,readProduct} from '../native-product.mjs';
 import {exists, fail, writeNew} from '../../common.mjs';
 
@@ -221,8 +221,14 @@ export async function collectItemMedia(options) {
   const container = resolveContainer(listed.containers, options.container);
   if (connection.endpoint.urlRoutingProtocol === 1) {
     const {resolution} = await callMailbox(connection, {method:'routing.test',url});
-    if (resolution?.matched && (!resolution.available || resolution.containerId !== container.id))
-      throw fail('URL_CONTAINER_CONFLICT','The product URL rule selects another container; inspect routing test before choosing the account',{executed:false});
+    if (resolution?.matched && (!resolution.available || resolution.containerId !== container.id)) {
+      // routing.test previews all scopes. The native read resolves again with
+      // the actual source and enforces every applicable routing rule.
+      const source = resolution.sourceScope === 'merchant'
+        ? (await inspectInConnection(connection,container.id)).container : null;
+      if (source?.id !== container.id || source.platform !== 'taobao' || source.login?.service !== 'taobao')
+        throw fail('URL_CONTAINER_CONFLICT','The product URL rule selects another container; inspect routing test before choosing the account',{executed:false});
+    }
   }
   const itemId = options['item-id'];
   await ensureReadSession(connection,container,'taobao');
