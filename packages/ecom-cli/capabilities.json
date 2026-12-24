@@ -3813,6 +3813,7 @@
       "taskLifecycle": "Use Agent task progress and task history. Retain error.recovery.taskId on interruption and hand off the same tab. No automatic resubmission."
     },
     "page read": {
+      "description": "Read a bound background page. Item pages may include itemSelection. Check error.recovery.takeoverRequired for actionable login or verification.",
       "options": {
         "--container": {
           "type": "string",

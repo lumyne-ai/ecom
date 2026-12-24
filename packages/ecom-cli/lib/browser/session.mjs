@@ -190,6 +190,25 @@ function safeDiagnostics(value) {
   });
   return Object.keys(result).length?result:undefined;
 }
+export function taskRecovery(body, instanceId, code) {
+  if (!/^[0-9a-f-]{36}$/.test(body.taskId ?? '')) return undefined;
+  const taskState = ['waiting','human','failed','inspect','completed','running'].includes(body.taskState)
+    ? body.taskState : 'inspect';
+  const base = {taskId:body.taskId,instanceId,taskState};
+  if (taskState === 'waiting') {
+    if (code === 'AUTH_REQUIRED' || /(?:^|_)LOGIN_REQUIRED$/.test(code))
+      return {...base,takeoverRequired:true,action:'Take over the original task to sign in, then return control.'};
+    if (/(?:^|_)VERIFICATION_REQUIRED$/.test(code))
+      return {...base,takeoverRequired:true,action:'Take over the original task to complete the security check, then return control.'};
+  }
+  const action = /(?:^|_)(ACCESS_RESTRICTED|RATE_LIMITED)$/.test(code)
+    ? 'Stop requests and preserve the page until the platform restriction clears.'
+    : code === 'PAGE_TARGET_UNAVAILABLE' ? 'Check the final address and requested target. No matching page was read.'
+    : code === 'PAGE_NOT_READY' ? 'The page did not become ready. Check loading status before another read.'
+    : 'Inspect the task state and error before continuing.';
+  return {...base,takeoverRequired:false,action};
+}
+
 export async function callMailbox({folder,endpoint},payload,timeoutMs=10000) {
   if ((['session.get','business.read'].includes(payload.method) || /^sycm[.].+[.]report$/.test(payload.method)) &&
       endpoint.managedPageReadProtocol !== 1)
@@ -215,11 +234,9 @@ export async function callMailbox({folder,endpoint},payload,timeoutMs=10000) {
       if(body.schemaVersion!==1 || body.instanceId!==endpoint.instanceId || body.operationId!==id) throw fail('PROTOCOL_MISMATCH','Response does not match this operation',{operationId:id,executed:'unknown'});
       fs.unlinkSync(response);
       if(body.ok!==true) {
-        const code=/^[A-Z][A-Z0-9_]{0,63}$/.test(body.error?.code??'')?body.error.code:'BROWSER_ERROR';
+        const code=/^(?:[A-Z]|1688_)[A-Z0-9_]{0,63}$/.test(body.error?.code??'')?body.error.code:'BROWSER_ERROR';
         const diagnostics=safeDiagnostics(body.error?.diagnostics);
-        const recovery = /^[0-9a-f-]{36}$/.test(body.taskId ?? '') ? {
-          taskId:body.taskId,instanceId:endpoint.instanceId,action:'Inspect and take over this task before any further request',
-        } : undefined;
+        const recovery = taskRecovery(body,endpoint.instanceId,code);
         throw fail(code,'Ecom refused the request: '+code,{operationId:id,recovery,executed:body.error?.executed??'unknown',...(Number.isInteger(body.error?.httpStatus)?{httpStatus:body.error.httpStatus}:{}),...(diagnostics?{diagnostics}:{})});
       }
       return body;
