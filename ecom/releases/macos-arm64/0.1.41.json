@@ -35,7 +35,7 @@
   "nativeSmokeTest": false,
   "localUpdateRecoveryVerified": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "integrity": "sha512-IU1F3VqrPtZV8662FKqdnjaQtqWxbTmvaqNO8mbkg82RLOyXwAM4H6eTYlMqNb414VBXBRzEJdBfXBPXvcI4YA==",
   "tarballBytes": 133031051,
   "devValidation": {
@@ -44,5 +44,7 @@
     "evidencePath": "docs/ecom/release-evidence/dev-0.1.41.md"
   },
   "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.41.md",
-  "legacyMigrationVerified": true
+  "legacyMigrationVerified": true,
+  "publishedAt": "2026-12-25T04:53:24.501Z",
+  "publicPayloadVerified": true
 }
