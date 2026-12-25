@@ -715,9 +715,14 @@ private:
   void Fail(std::string code) {
     timer_.Stop();
     loader_.reset();
+    const char* state = "inspect";
     if (!task_id_.empty()) {
+      const char* failure = ManagedReadFailureState(code);
       auto* page = ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
-          "waiting|" + operation_ + " · " + code + " · HTTP " + std::to_string(last_status_));
+          std::string(failure) + "|" + operation_ + " · HTTP " +
+              std::to_string(last_status_) + " · " + code);
+      if (page)
+        state = failure;
       if (page && challenge_.is_valid()) {
         page->GetController().LoadURL(challenge_, content::Referrer(),
                                       ui::PAGE_TRANSITION_FROM_API, {});
@@ -734,6 +739,7 @@ private:
         base::DictValue()
             .Set("ok", false)
             .Set("taskId", task_id_)
+            .Set("taskState", state)
             .Set("error", base::DictValue()
                               .Set("code", std::move(code))
                               .Set("executed", submitted_)
@@ -929,8 +935,8 @@ private:
         loader_->NetError() == net::OK && status == 200 && body;
     loader_.reset();
     if (!success) {
-      Fail(status == 401 || status == 403 ? "AUTH_OR_RISK_CHALLENGE"
-                                          : "REQUEST_FAILED");
+      Fail(status == 401 ? "AUTH_REQUIRED"
+                         : status == 403 ? "ACCESS_RESTRICTED" : "REQUEST_FAILED");
       return;
     }
     if (stage == Stage::kSycm) {

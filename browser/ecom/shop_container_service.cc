@@ -2735,8 +2735,9 @@ class ShopService final : public base::SupportsUserData::Data,
       live = true;
       if (task.control == TaskControl::kHuman ||
           task.control == TaskControl::kWaiting ||
-          (task.read_page && (task.failure_reason.ends_with("ACCESS_RESTRICTED") ||
-                              task.failure_reason.ends_with("RATE_LIMITED")))) {
+          task.failure_reason.ends_with("ACCESS_RESTRICTED") ||
+          task.failure_reason.ends_with("LIMITED_PRODUCT_PAGE") ||
+          task.failure_reason.ends_with("RATE_LIMITED")) {
         continue;
       }
       if (task.busy || task.query ||

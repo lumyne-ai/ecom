@@ -1331,10 +1331,13 @@ class NativeSessionService final : public ProfileObserver {
     const std::string code = status == 429 ? "RATE_LIMITED"
         : status == 401 ? "AUTH_REQUIRED" : status == 403 ? "ACCESS_RESTRICTED"
         : status == 200 ? "NON_JSON_RESPONSE" : "REQUEST_FAILED";
+    const char* state = json ? "completed" : ManagedReadFailureState(code);
     auto* owned = ManagedReadPage(profile_, id, container_id, origin_.GetURL(), false,
-        std::string(json ? "completed|" : "waiting|") + "session.get · HTTP " + std::to_string(status));
+        std::string(state) + "|session.get · HTTP " + std::to_string(status) +
+            (json ? std::string() : " · " + code));
     if (!owned || !json) {
       Respond(id, base::DictValue().Set("ok", false).Set("taskId", id)
+          .Set("taskState", owned ? state : "inspect")
           .Set("error", base::DictValue().Set("code", owned ? code : "TASK_STATE_CHANGED")
               .Set("executed", true).Set("httpStatus", status)));
       return;

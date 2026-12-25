@@ -5,7 +5,7 @@
 #define BRAVE_BROWSER_ECOM_PRODUCT_READ_H_
 
 namespace ecom {
-inline constexpr char kItemMedia[] = R"JS((async ({itemId,search})=>{
+inline constexpr char kItemMedia[] = R"JS((async ({itemId,skuId,search})=>{
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const limit=Date.now()+(search?15000:26000);
   const error=code=>({errorCode:code});
@@ -14,7 +14,8 @@ inline constexpr char kItemMedia[] = R"JS((async ({itemId,search})=>{
   const hosts = ['item.taobao.com', 'detail.tmall.com'];
   if (hosts.includes(location.hostname) &&
       new URL(location.href).searchParams.get('id') !== itemId) return {mismatch:true};
-  if (/安全验证|拖动滑块/.test(text)) return {blocked:true};
+  if (/请求过于频繁|操作过于频繁|访问过于频繁|Too Many Requests/i.test(text)) return {rateLimited:true};
+  if (/安全验证|请完成验证|滑动验证|拖动滑块/.test(text)) return {blocked:true};
   if (/^(login|passport)([.-]|$)/.test(location.hostname)) return {login:true};
   if (!hosts.includes(location.hostname)) return null;
   const result = window.__ICE_APP_CONTEXT__?.loaderData?.home?.data?.res;
@@ -51,9 +52,14 @@ inline constexpr char kItemMedia[] = R"JS((async ({itemId,search})=>{
 
   let state,description,end=limit,scrolled=false;
   do {
+    const ids=new URL(location.href).searchParams.getAll('skuId');
+    if(!search && (ids.length>1 || (skuId && ids.length && ids[0]!==skuId)))
+      return error('PAGE_TARGET_UNAVAILABLE');
     const current=pageState(itemId);
+    if(current?.rateLimited)return error('RATE_LIMITED');
     if(current?.blocked || document.querySelector('#baxia-punish #nocaptcha'))
-      return error('TAOBAO_ACCESS_RESTRICTED');
+      return error('TAOBAO_VERIFICATION_REQUIRED');
+    if(current?.limited && !current.item)return error('TAOBAO_ACCESS_RESTRICTED');
     if(current?.login)return error('TAOBAO_LOGIN_REQUIRED');
     if(search){
       if(location.origin!=='https://s.taobao.com'||location.pathname!=='/search')return error('ITEM_STORE_PAGE_UNAVAILABLE');

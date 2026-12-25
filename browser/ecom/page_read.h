@@ -147,8 +147,11 @@ class PageRead {
       Wait();
       return;
     }
+    std::string requested_sku;
+    if (item)
+      net::GetValueForKeyInQuery(url_, "skuId", &requested_sku);
     auto args = item ? base::WriteJson(base::DictValue().Set("itemId", GetTaobaoProductId(url_))
-                             .Set("search",search_url_.is_valid())).value_or("{}") : settings_;
+                             .Set("skuId", requested_sku).Set("search",search_url_.is_valid())).value_or("{}") : settings_;
     reader_->Read(std::string(item ? kItemMedia : kProductOverview) + "(" + args + ")",
                   base::BindOnce(&PageRead::OnProduct, weak_.GetWeakPtr()));
   }
@@ -165,7 +168,9 @@ class PageRead {
     }
     if (const auto* code = value->FindString("errorCode");
         code && (*code == "TAOBAO_LIMITED_PRODUCT_PAGE" || *code == "AUTH_REQUIRED" || *code == "TAOBAO_ACCESS_RESTRICTED" ||
-                 *code == "TAOBAO_LOGIN_REQUIRED" || *code == "PDD_VERIFICATION_REQUIRED")) {
+                 *code == "TAOBAO_LOGIN_REQUIRED" || *code == "TAOBAO_VERIFICATION_REQUIRED" ||
+                 *code == "PAGE_TARGET_UNAVAILABLE" || *code == "RATE_LIMITED" ||
+                 *code == "PDD_VERIFICATION_REQUIRED")) {
       Fail(code->c_str());
       return;
     }
@@ -180,6 +185,12 @@ class PageRead {
       page_->GetController().LoadURLWithParams(content::NavigationController::LoadURLParams(target));
       Wait();
       return;
+    }
+    if (mode_ == Mode::kItemMedia) {
+      // SameTarget already checked the container and exact product ID.
+      // Only return a host hint, never tracking parameters or credentials.
+      const auto& current = page_->GetLastCommittedURL();
+      value->Set("productHost", std::string(current.host()));
     }
     Finish(base::DictValue().Set("ok",true).Set("visibleTabsCreated",false)
                .Set("productRead",std::move(*value)));
@@ -289,7 +300,8 @@ class PageRead {
              (document.body?.innerText || '').slice(0, 320));
           if (/请求过于频繁|操作过于频繁|访问过于频繁|Too Many Requests/i.test(message)) return 'RATE_LIMITED';
           if (/安全限制|访问受限|禁止访问|访问异常提示|当前访问存在异常/.test(message)) return 'ACCESS_RESTRICTED';
-          if (/安全验证|请完成验证|滑动验证/.test(message)) return 'VERIFICATION_REQUIRED';
+          if (/安全验证|请完成验证|滑动验证|拖动滑块/.test(message) ||
+              document.querySelector('#baxia-punish #nocaptcha')) return 'VERIFICATION_REQUIRED';
           return 'clear';
         })())JS",
         base::BindOnce(&PageRead::AfterGate, weak_.GetWeakPtr()),
@@ -799,11 +811,7 @@ class PageRead {
       const bool success = result.FindBool("ok").value_or(false);
       const auto* error = result.FindStringByDottedPath("error.code");
       const std::string code = error ? *error : "";
-      const bool login = code == "AUTH_REQUIRED" || code == "LOGIN_REQUIRED" ||
-                         code.ends_with("_LOGIN_REQUIRED");
-      const bool verify = code == "VERIFICATION_REQUIRED" ||
-                          code.ends_with("_VERIFICATION_REQUIRED");
-      const char* state = success ? "completed" : login || verify ? "waiting" : "failed";
+      const char* state = success ? "completed" : ManagedReadFailureState(code);
       std::string outcome(state);
       if (!success)
         outcome += "|" + code;

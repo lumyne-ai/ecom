@@ -20,6 +20,17 @@ class WebContents;
 class WebUIMessageHandler;
 }
 namespace ecom {
+// Only a specific user action can put a managed read into the waiting queue.
+inline constexpr const char* ManagedReadFailureState(std::string_view code) {
+  return code == "AUTH_REQUIRED" || code == "LOGIN_REQUIRED" ||
+                 code.ends_with("_LOGIN_REQUIRED") ||
+                 code == "VERIFICATION_REQUIRED" ||
+                 code.ends_with("_VERIFICATION_REQUIRED") ||
+                 code == "TASK_DIALOG_PENDING"
+             ? "waiting"
+             : "failed";
+}
+
 bool IsTaobaoBuyerContainer(Profile* profile, std::string_view container_id);
 bool IsTaobaoMerchantContainer(Profile* profile, std::string_view container_id);
 bool IsMerchantShopContainer(Profile* profile, std::string_view container_id);
