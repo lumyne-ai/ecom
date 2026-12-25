@@ -1,6 +1,6 @@
 {
   "name": "@lumyne/ecom-macos-arm64",
-  "version": "0.1.40",
+  "version": "0.1.41",
   "description": "Ecom native macOS arm64 application payload",
   "license": "MPL-2.0",
   "os": [
