@@ -7,12 +7,17 @@
 
 #include <string>
 
+#include "base/base_switches.h"
 #include "base/command_line.h"
+#include "base/scoped_add_feature_flags.h"
+#include "base/test/scoped_command_line.h"
 #include "brave/components/brave_sync/buildflags.h"
 #include "brave/components/variations/buildflags.h"
+#include "build/build_config.h"
 #include "components/embedder_support/switches.h"
 #include "components/sync/base/command_line_switches.h"
 #include "components/variations/variations_switches.h"
+#include "content/public/common/content_features.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 constexpr char kBraveOriginTrialsPublicKey[] =
@@ -20,8 +25,20 @@ constexpr char kBraveOriginTrialsPublicKey[] =
     "fMS4mpO6buLQ/QMd+zJmxzty/VQ6B1EUZqoCU04zoRU=";
 
 TEST(BraveMainDelegateUnitTest, DefaultCommandLineOverrides) {
-  base::CommandLine& command_line = *base::CommandLine::ForCurrentProcess();
+  base::test::ScopedCommandLine scoped;
+  auto& command_line = *scoped.GetProcessCommandLine();
+  command_line.RemoveSwitch(switches::kEnableFeatures);
+  command_line.RemoveSwitch(switches::kDisableFeatures);
+  command_line.AppendSwitchASCII(switches::kDisableFeatures, "OtherFeature");
   BraveMainDelegate::AppendCommandLineOptions();
+
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  EXPECT_FALSE(base::ScopedAddFeatureFlags(&command_line)
+                   .IsEnabled(features::kTrackEmptyRendererProcessesForReuse));
+  EXPECT_NE(command_line.GetSwitchValueASCII(switches::kDisableFeatures)
+                .find("OtherFeature"),
+            std::string::npos);
+#endif
 
   ASSERT_STREQ(
       kBraveOriginTrialsPublicKey,

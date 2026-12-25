@@ -12,6 +12,7 @@
 #include "base/base_switches.h"
 #include "base/lazy_instance.h"
 #include "base/path_service.h"
+#include "base/scoped_add_feature_flags.h"
 #include "base/strings/strcat.h"
 #include "base/time/time.h"
 #include "brave/browser/brave_content_browser_client.h"
@@ -35,6 +36,7 @@
 #include "components/dom_distiller/core/dom_distiller_switches.h"
 #include "components/embedder_support/switches.h"
 #include "components/sync/base/command_line_switches.h"
+#include "content/public/common/content_features.h"
 #include "google_apis/gaia/gaia_switches.h"
 #include "services/network/public/cpp/is_potentially_trustworthy.h"
 
@@ -135,6 +137,12 @@ void BraveMainDelegate::AppendCommandLineOptions() {
   command_line->AppendSwitchASCII(switches::kLsoUrl, kDummyUrl);
 
   variations::AppendBraveCommandLineOptions(*command_line);
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  // Last-site removal can precede widget teardown. A still-visible host
+  // in the empty tracker trips FindEmptyBackgroundHostForReuse's CHECK.
+  base::ScopedAddFeatureFlags(command_line).DisableIfNotSet(
+      features::kTrackEmptyRendererProcessesForReuse);
+#endif
 #if BUILDFLAG(IS_MAC)
   // Both EcomUpdater and the Dev installer wait for the browser to exit
   // before replacing its bundle. Chromium's live staged-update clone would
