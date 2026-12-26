@@ -1085,6 +1085,8 @@ class ShopService final : public base::SupportsUserData::Data,
     LoadTerminalHistory();
     profile_->AddObserver(this);
     using E = ui::EventType;
+    const auto& delays = profile_->GetPrefs()->GetDict(containers::prefs::kTaskInputDelays);
+    ReadDelays(delays);
     input_monitor_ = views::EventMonitor::CreateApplicationMonitor(
         this, gfx::NativeWindow(),
         {E::kMouseMoved, E::kMouseDragged, E::kMousePressed, E::kMouseReleased,
@@ -1914,6 +1916,15 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(std::move(state));
       return;
     }
+    if (method == "task.input-delays") {
+      if (!ReadDelays(request)) {
+        std::move(reply).Run(TaskError("INVALID_ARGUMENT"));
+        return;
+      }
+      profile_->GetPrefs()->SetDict(containers::prefs::kTaskInputDelays, Delays());
+      std::move(reply).Run(base::DictValue().Set("ok", true).Set("inputDelays", Delays()));
+      return;
+    }
     if (method == "task.list") {
       std::move(reply).Run(ListTasks(request.FindBool("includeFailed").value_or(false)));
       return;
@@ -2021,7 +2032,7 @@ class ShopService final : public base::SupportsUserData::Data,
     if (!from_panel && requested_page &&
         (method == "task.click" || method == "task.fill" ||
          method == "task.close" || method == "task.session-login" ||
-         method == "task.taobao-page") &&
+         method == "task.taobao-page" || method == "task.query") &&
         Remaining(requested_page) > 0) {
       std::move(reply).Run(TaskError("TASK_YIELDING"));
       return;
@@ -2260,6 +2271,18 @@ class ShopService final : public base::SupportsUserData::Data,
     return ShopTaskPopup::kUnmanaged;
   }
 
+  TaskIndicator Indicator(content::WebContents* page) const {
+    for (const auto& [id, task] : tasks_) {
+      if (IsTerminal(task.control) || FindTaskTab(task, TaskTabId(page)) != page) {
+        continue;
+      }
+      if (task.control == TaskControl::kWaiting) return TaskIndicator::kWaiting;
+      if (task.control == TaskControl::kHuman) return TaskIndicator::kHuman;
+      return Remaining(page) ? TaskIndicator::kYielding : TaskIndicator::kRunning;
+    }
+    return TaskIndicator::kNone;
+  }
+
   bool HasLiveTaskWindow(BrowserWindowInterface* window) const {
     return std::ranges::any_of(tasks_, [&](const auto& entry) {
       const auto& task = entry.second;
@@ -2363,6 +2386,24 @@ class ShopService final : public base::SupportsUserData::Data,
   struct ActivityData : public base::SupportsUserData::Data {
     InputYield activity;
   };
+  bool ReadDelays(const base::DictValue& values) {
+    const auto move = values.FindInt("motionMs");
+    const auto edit = values.FindInt("interactionMs");
+    const auto leave = values.FindInt("leaveMs");
+    if (!move || !edit || !leave || *leave < 100 || *move < *leave ||
+        *edit < *move || *edit > 30000) {
+      return false;
+    }
+    motion_ms_ = *move;
+    interaction_ms_ = *edit;
+    leave_ms_ = *leave;
+    return true;
+  }
+  base::DictValue Delays() const {
+    return base::DictValue().Set("motionMs", motion_ms_)
+                            .Set("interactionMs", interaction_ms_)
+                            .Set("leaveMs", leave_ms_);
+  }
   static InputYield& ActivityFor(content::WebContents* page) {
     static constexpr char key[] = "ecom.input-yield";
     if (!page->GetUserData(key)) {
@@ -2396,13 +2437,16 @@ class ShopService final : public base::SupportsUserData::Data,
             return false;
           }
           if (interacting_ && interacting_.get() != page) {
-            ActivityFor(interacting_.get()).Leave(NowMs());
+            ActivityFor(interacting_.get()).Leave(NowMs(), leave_ms_);
           }
           interacting_ = page->GetWeakPtr();
           const bool strong = event.type() != ui::EventType::kMouseMoved;
-          ActivityFor(page).Activity(NowMs(), strong);
+          const bool invalidate = event.type() == ui::EventType::kMousePressed ||
+                                  event.type() == ui::EventType::kKeyPressed ||
+                                  event.type() == ui::EventType::kTouchPressed;
+          ActivityFor(page).Activity(NowMs(), strong, motion_ms_, interaction_ms_, invalidate);
           keyboard_activity_ = event.IsKeyEvent();
-          if (strong) {
+          if (invalidate) {
             for (auto& [id, task] : tasks_) {
               if (task.page.get() == page) {
                 task.snapshot_id.clear();
@@ -2429,7 +2473,7 @@ class ShopService final : public base::SupportsUserData::Data,
               input_monitor_->GetLastMouseLocation()))) {
         return;
       }
-      ActivityFor(page).Leave(NowMs());
+      ActivityFor(page).Leave(NowMs(), leave_ms_);
     }
     interacting_.reset();
     leave_timer_.Stop();
@@ -3085,7 +3129,8 @@ class ShopService final : public base::SupportsUserData::Data,
         list.Append(TaskReceipt(id, task));
       }
     }
-    return base::DictValue().Set("ok", true).Set("tasks", std::move(list));
+    return base::DictValue().Set("ok", true).Set("tasks", std::move(list))
+                            .Set("inputDelays", Delays());
   }
 
   // Only the local task panel can request a thumbnail. Do not store pixels
@@ -6015,6 +6060,9 @@ class ShopService final : public base::SupportsUserData::Data,
   std::map<std::string, PageTask> tasks_;
   base::WeakPtr<content::WebContents> interacting_;
   bool keyboard_activity_ = false;
+  int motion_ms_ = 3000;
+  int interaction_ms_ = 5000;
+  int leave_ms_ = 500;
   base::RepeatingTimer leave_timer_;
   std::unique_ptr<views::EventMonitor> input_monitor_;
   std::map<std::string, std::unique_ptr<SellerOpen>> seller_opens_;
@@ -6434,6 +6482,12 @@ bool IsLiveShopTaskWindow(BrowserWindowInterface* window) {
   const auto* service = static_cast<const ShopService*>(
       window->GetProfile()->GetUserData(kServiceKey));
   return service && service->HasLiveTaskWindow(window);
+}
+
+TaskIndicator GetTaskIndicator(content::WebContents* page) {
+  auto* profile = page ? Profile::FromBrowserContext(page->GetBrowserContext()) : nullptr;
+  auto* service = profile ? static_cast<ShopService*>(profile->GetUserData(kServiceKey)) : nullptr;
+  return service ? service->Indicator(page) : TaskIndicator::kNone;
 }
 
 int GetActiveShopTaskCount(Profile* profile) {

@@ -12,6 +12,8 @@
 #include "base/check.h"
 #include "base/feature_list.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/single_thread_task_runner.h"
+#include "brave/browser/ecom/shop_container_service.h"
 #include "brave/browser/ui/containers/container_model.h"
 #include "brave/browser/ui/tabs/public/vertical_tab_controller.h"
 #include "brave/browser/ui/views/frame/brave_browser_view.h"
@@ -297,6 +299,33 @@ views::BubbleBorder::Arrow BraveTab::GetAnchorPosition() const {
   }
 
   return Tab::GetAnchorPosition();
+}
+
+void BraveTab::OnPaint(gfx::Canvas* canvas) {
+  Tab::OnPaint(canvas);
+#if (BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)) && BUILDFLAG(ENABLE_CONTAINERS)
+  auto* tab = tab_handle().Get();
+  if (!tab || width() < 32) return;
+  const auto state = ecom::GetTaskIndicator(tab->GetContents());
+  if (state == ecom::TaskIndicator::kNone) return;
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true);
+  flags.setColor(state == ecom::TaskIndicator::kHuman ? 0xff438bf4
+                 : state == ecom::TaskIndicator::kWaiting ? 0xffe75050
+                 : state == ecom::TaskIndicator::kYielding ? 0xffe7a421
+                                                           : 0xff22ae78);
+  canvas->DrawCircle(gfx::PointF(12, height() / 2.0f), 3, flags);
+  if (!indicator_refresh_pending_) {
+    indicator_refresh_pending_ = true;
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE, base::BindOnce([](base::WeakPtr<BraveTab> view) {
+          if (view) {
+            view->indicator_refresh_pending_ = false;
+            view->SchedulePaint();
+          }
+        }, weak_factory_.GetWeakPtr()), base::Milliseconds(400));
+  }
+#endif
 }
 
 std::u16string BraveTab::GetRenderedTooltipText(const gfx::Point& p) const {

@@ -186,6 +186,7 @@ class MemoryHandler final : public content::WebUIMessageHandler {
     AllowJavascript();
     if (!method || (*method != "task.list" && *method != "task.preview" &&
                     *method != "task.embed" && *method != "task.unembed" &&
+                    *method != "task.input-delays" &&
                     *method != "task.show" && *method != "task.stop" &&
                     *method != "task.handoff" && *method != "task.resume" &&
                     *method != "task.dialog-takeover" &&

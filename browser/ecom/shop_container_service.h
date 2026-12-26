@@ -58,6 +58,8 @@ void RunShopTaskCommand(Profile* profile,
 content::JavaScriptDialogManager* GetShopTaskDialogManager(
     content::WebContents* source);
 int GetActiveShopTaskCount(Profile* profile);
+enum class TaskIndicator { kNone, kRunning, kYielding, kHuman, kWaiting };
+TaskIndicator GetTaskIndicator(content::WebContents* page);
 bool IsLiveShopTaskWindow(BrowserWindowInterface* window);
 enum class ShopTaskPopup { kUnmanaged, kBackground, kBlocked };
 ShopTaskPopup PrepareShopTaskPopup(content::WebContents* source,

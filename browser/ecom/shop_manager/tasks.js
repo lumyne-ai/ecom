@@ -8,6 +8,12 @@ document.documentElement.lang = zh ? 'zh-CN' : 'en'
 const t = (cn, en) => zh ? cn : en
 const $ = id => document.getElementById(id)
 const labels = {
+  'input-title': t('操作礼让 · 自动继续时间（秒）', 'Yield to user · resume delay (seconds)'),
+  'leave-label': t('离开窗口或切换标签', 'Leave window or tab'),
+  'motion-label': t('鼠标移动', 'Pointer movement'),
+  'interaction-label': t('点击、滚动或输入', 'Click, scroll or type'),
+  'save-input': t('保存', 'Save'),
+  'input-note': t('绿点表示运行，黄点表示礼让，蓝点表示已接管，红点表示等待处理。主动接管后需手动归还。', 'Green means running, amber yielding, blue user control and red waiting. Return control manually after takeover.'),
   'list-heading': t('需要你处理', 'Needs your attention'),
   records: t('任务记录', 'Task history'),
   'no-windows': t('当前没有打开的任务窗口', 'No task windows open'),
@@ -652,9 +658,30 @@ function render() {
   $('empty').hidden = !loaded || rows.length > 0
 }
 
+const delayKeys = ['leaveMs', 'motionMs', 'interactionMs']
+$('input-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const values = Object.fromEntries(delayKeys.map(k => [k, Math.round($(k).valueAsNumber * 1000)]))
+  if (values.leaveMs > values.motionMs || values.motionMs > values.interactionMs) {
+    $('input-note').textContent = t('请从左到右设置不递减的时间。', 'Use increasing or equal delays in the order shown.')
+    return
+  }
+  try {
+    const result = await command({method: 'task.input-delays', ...values})
+    if (!result.ok) throw new Error()
+    $('input-note').textContent = t('已保存。', 'Saved. ') + labels['input-note']
+  } catch {
+    $('input-note').textContent = t('保存失败，请重新检查时间。', 'Could not save. Check the delays.')
+  }
+})
+
 async function loadTasks() {
   try {
     const result = await command({method: 'task.list', includeFailed: true})
+    if (result.inputDelays && $('input-settings').hidden) {
+      for (const key of delayKeys) $(key).value = result.inputDelays[key] / 1000
+      $('input-settings').hidden = false
+    }
     if (!result.ok) throw new Error(result.error?.code)
     const tasks = result.tasks.sort((a, b) =>
       (b.createdAt ?? b.updatedAt) - (a.createdAt ?? a.updatedAt) || b.tabId - a.tabId)

@@ -80,6 +80,7 @@ class BraveTab : public Tab
   std::optional<SkColor> GetGroupColor() const override;
 
   void UpdateIconVisibility() override;
+  void OnPaint(gfx::Canvas* canvas) override;
   bool ShouldRenderAsNormalTab() const override;
   void Layout(PassKey) override;
   void MaybeAdjustLeftForPinnedTab(gfx::Rect* bounds,
@@ -233,6 +234,7 @@ class BraveTab : public Tab
   base::CallbackListSubscription fullscreen_subscription_;
 #endif  // BUILDFLAG(ENABLE_CONTAINERS)
 
+  bool indicator_refresh_pending_ = false;
   base::WeakPtrFactory<BraveTab> weak_factory_{this};
 };
 

@@ -11,16 +11,17 @@ namespace ecom {
 // Ownership is deliberately not part of this timer.
 class InputYield {
  public:
-  void Activity(int64_t now, bool strong) {
-    until_ = std::max(until_, now + (strong ? 5000 : 3000));
+  void Activity(int64_t now, bool strong, int motion_ms = 3000,
+                int interaction_ms = 5000, bool invalidate = true) {
+    until_ = std::max(until_, now + (strong ? interaction_ms : motion_ms));
     away_ = false;
-    if (strong) {
+    if (strong && invalidate) {
       ++revision_;
     }
   }
-  void Leave(int64_t now) {
+  void Leave(int64_t now, int leave_ms = 500) {
     if (!away_) {
-      until_ = std::min(until_, now + 500);
+      until_ = std::min(until_, now + leave_ms);
       away_ = true;
     }
   }
