@@ -173,6 +173,7 @@ document.addEventListener('visibilitychange', () => {
   else placePage()
 })
 const control = $('preview-control')
+const openPageLabel = t('接管原页面', 'Open original page')
 const stopTask = $('preview-stop')
 let expanded
 let previewGeneration = 0
@@ -198,19 +199,26 @@ function syncPreview() {
   const task = expanded.task
   const human = task.panelState === 'human'
   const terminal = ['completed', 'failed'].includes(task.panelState)
+  const review = task.panelState === 'completed' && hasWindow(task)
   const blocked = task.busy || task.dialogs?.some(d => d.status === 'pending')
   $('preview-title').textContent = task.shopName + ' · ' + expanded.title.textContent
   $('preview-state').textContent = states[task.panelState]
   hint.classList.remove('error')
-  hint.textContent = human
+  hint.textContent = task.retainedByUser
+    ? t('已由你接管，窗口将保留至手动关闭', 'Yours until you close the window.')
+    : review
+    ? t('在原窗口继续操作，任务保持已完成', 'Continue in the original window. The task stays completed.')
+    : human
     ? t('收起后仍由你控制', 'You retain control until you return it.')
     : t('只读预览 · Esc 收起', 'Read-only · Esc to close')
-  control.hidden = terminal
+  control.hidden = terminal && !review
   control.disabled = Boolean(blocked || actionPending)
-  control.textContent = human ? t('交还给 Agent', 'Return to Agent') : t('接管操作', 'Take over')
+  control.textContent = task.retainedByUser ? t('继续操作', 'Continue here') :
+    review ? openPageLabel :
+    human ? t('交还给 Agent', 'Return to Agent') : t('接管操作', 'Take over')
   control.onclick = () => {
     control.disabled = true
-    act(task, human ? 'resume' : 'handoff', task.tabId)
+    act(task, review ? 'open-page' : human ? 'resume' : 'handoff', task.tabId)
   }
   if (task.dialogs?.some(d => d.status === 'pending')) {
     preview.close()
@@ -605,7 +613,10 @@ function render() {
     if (task.tabOpen) {
       addAction('show', task.panelState === 'human' ? t('继续操作', 'Continue here') : t('放大预览', 'Enlarge preview'), false)
     }
-    if (task.panelState === 'human') {
+    if (task.panelState === 'completed' && hasWindow(task)) {
+      addAction('open-page', task.retainedByUser ? t('继续操作', 'Continue here') : openPageLabel,
+        task.busy || hasDialog, task.tabId)
+    } else if (task.panelState === 'human') {
       addAction('resume', t('交还给 Agent', 'Return to Agent'), task.busy || hasDialog)
     } else if (!hasDialog && task.tabOpen && ['running', 'waiting'].includes(task.panelState)) {
       addAction('handoff', t('接管', 'Take over'), task.busy)
@@ -617,7 +628,12 @@ function render() {
       const label = node('bdi', member.tabTitle || `#${member.tabId}`)
       related.append(label)
       tab.append(related)
-      addAction('show', t(`定位 #${member.tabId}`, `Locate #${member.tabId}`), false, member.tabId)
+      if (task.panelState === 'completed') {
+        addAction('open-page', `${task.retainedByUser ? t('继续操作', 'Continue here') : openPageLabel} #${member.tabId}`,
+          task.busy || hasDialog, member.tabId)
+      } else {
+        addAction('show', t(`定位 #${member.tabId}`, `Locate #${member.tabId}`), false, member.tabId)
+      }
       if (!hasDialog && ['running', 'waiting'].includes(task.panelState)) {
         addAction('handoff', t(`接管 #${member.tabId}`, `Take over #${member.tabId}`), task.busy, member.tabId)
       }
@@ -666,7 +682,8 @@ async function act(task, action, tabId, dialog, decision) {
   let failed = false
   try {
     const result = await command({
-      method: 'task.' + action,
+      // Show the existing WebContents without reviving a terminal task.
+      method: action === 'open-page' ? 'task.show' : 'task.' + action,
       ...(action === 'handoff' && preview.open && expanded.task.taskId === task.taskId
         ? {inline: true, ...placement()} : {}),
       taskId: task.taskId,
@@ -678,6 +695,10 @@ async function act(task, action, tabId, dialog, decision) {
         ? {promptText: promptDrafts.get(dialog.dialogId)} : {}),
     })
     if (!result.ok) throw new Error(result.error?.code)
+    if (action === 'open-page') {
+      if (!result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')
+      if (preview.open && expanded.task.taskId === task.taskId) preview.close()
+    }
     if (action === 'handoff' && !result.embedded && !result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')
     if (result.embedded && preview.open && expanded.task.taskId === task.taskId &&
         expanded.task.tabId !== result.tabId) {

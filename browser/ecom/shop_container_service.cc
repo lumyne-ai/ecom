@@ -1982,6 +1982,11 @@ class ShopService final : public base::SupportsUserData::Data,
         std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
         return;
       }
+      // A user opening the finished window owns its remaining tabs. Preserve
+      // the terminal result and never grant the agent control again.
+      if (from_panel && task.control == TaskControl::kCompleted) {
+        task.retained_by_user = true;
+      }
       std::move(reply).Run(TaskReceipt(id, task).Set("tabActivated", true));
       return;
     }
@@ -2030,6 +2035,10 @@ class ShopService final : public base::SupportsUserData::Data,
         }
       }
       std::move(reply).Run(std::move(receipt));
+      return;
+    }
+    if (method == "task.close" && task.retained_by_user) {
+      std::move(reply).Run(TaskError("TASK_HUMAN_CONTROL"));
       return;
     }
     if (method == "task.close" && requested_page &&
@@ -2256,6 +2265,7 @@ class ShopService final : public base::SupportsUserData::Data,
     base::Time created_at = base::Time::Now();
     base::Time updated_at = created_at;
     base::TimeTicks last_activity = base::TimeTicks::Now();
+    bool retained_by_user = false;
     std::string finished_title;
     std::string failure_reason;
     std::string snapshot_id;
@@ -2689,6 +2699,7 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("tabId", task.archived ? base::Value() : base::Value(task.tab_id))
         .Set("tabTitle", TaskTabTitle(task))
         .Set("tabOpen", TaskTabMatches(task))
+        .Set("retainedByUser", task.retained_by_user && TaskTabMatches(task))
         .Set("tabs", TaskTabs(task))
         .Set("downloads", task.downloads.Clone())
         .Set("downloadsTruncated", task.downloads_truncated)
@@ -2733,7 +2744,7 @@ class ShopService final : public base::SupportsUserData::Data,
         continue;
       }
       live = true;
-      if (task.control == TaskControl::kHuman ||
+      if (task.retained_by_user || task.control == TaskControl::kHuman ||
           task.control == TaskControl::kWaiting ||
           task.failure_reason.ends_with("ACCESS_RESTRICTED") ||
           task.failure_reason.ends_with("LIMITED_PRODUCT_PAGE") ||
@@ -2794,7 +2805,8 @@ class ShopService final : public base::SupportsUserData::Data,
       std::erase_if(task.other_tabs, [](const auto& member) {
         return !member.page;
       });
-      if (!task.page && !task.query && !task.busy && !IsTerminal(task.control)) {
+      if (!task.page && !task.query && !task.busy &&
+          (!IsTerminal(task.control) || task.retained_by_user)) {
         for (const auto& member : task.other_tabs) {
           const int tab_id = TaskTabId(member.page.get());
           if (tab_id >= 0 && FindTaskTab(task, tab_id)) {

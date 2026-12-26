@@ -935,7 +935,27 @@ async function verifyTasks() {
     const completed = await run('task', 'finish', '--task-id', first.taskId);
     assert.equal(completed.panelState, 'completed');
     assert.equal(completed.tabOpen, true);
-    assert.deepEqual((await panelRow(first, 'completed')).controls, ['show']);
+    assert.equal(completed.retainedByUser, false);
+    assert.deepEqual((await panelRow(first, 'completed')).controls, ['show', 'open-page']);
+    const row = `tr[data-task-id="${first.taskId}"]`;
+    await clickPanel(`.window-card[data-task-id="${first.taskId}"]`);
+    assert.equal(await evaluatePanel("document.querySelector('#preview').open && !document.querySelector('#preview-control').hidden"), true);
+    await clickPanel('#preview-control');
+    await eventually(async () => {
+      if (await evaluatePanel("document.querySelector('#preview').open"))
+        throw Object.assign(new Error('Waiting for original window'), {code:'PANEL_LOADING'});
+    }, ['PANEL_LOADING']);
+    const pageState = async () => (await call(first, 'Runtime.evaluate', {
+      expression:"[document.visibilityState, document.querySelector('#note').value]", returnByValue:true,
+    })).result.result.value;
+    assert.deepEqual(await pageState(), ['visible', 'Human value']);
+    await clickPanel(row + ' [data-action="open-page"]');
+    const reviewed = await run('task', 'status', '--task-id', first.taskId);
+    assert.equal(reviewed.targetId, first.targetId);
+    assert.equal(reviewed.panelState, 'completed');
+    assert.equal(reviewed.retainedByUser, true);
+    await assert.rejects(run('task', 'close', '--task-id', first.taskId), {code:'TASK_HUMAN_CONTROL'});
+    await assert.rejects(run('task', 'resume', '--task-id', first.taskId), {code:'TASK_COMPLETED'});
     await assert.rejects(snapshot(first), {code:'TASK_COMPLETED'});
     await panelRow(second, 'running');
     console.log('Verified task panel entry, shop and tab identity, waiting, UI takeover and return, and completed state.');
@@ -1648,11 +1668,21 @@ try {
         status = await eventually(() => run('task', 'handoff', '--task-id', taskId, '--defer'), ['TASK_BUSY']);
       }
       if (status.state === 'human') await run('task', 'resume', '--task-id', taskId);
-      for (const tab of status.tabs ?? []) {
-        if (tab.tabId !== status.tabId)
-          await run('task', 'close', '--task-id', taskId, '--tab', String(tab.tabId));
+      if (status.retainedByUser && panel) {
+        // Only the fixture panel may explicitly close this retained window.
+        const request = JSON.stringify({method:'task.stop', taskId,
+          expectedState:'completed', tabId:status.tabId});
+        const result = await call(panel, 'Runtime.evaluate', {awaitPromise:true, returnByValue:true,
+          expression:`import('chrome://resources/js/cr.js').then(m => m.sendWithPromise(
+            'ecomShopTaskPanelCommand', ${JSON.stringify(request)}))`});
+        assert.equal(result.result.result.value?.ok, true);
+      } else {
+        for (const tab of status.tabs ?? []) {
+          if (tab.tabId !== status.tabId)
+            await run('task', 'close', '--task-id', taskId, '--tab', String(tab.tabId));
+        }
+        await run('task', 'close', '--task-id', taskId);
       }
-      await run('task', 'close', '--task-id', taskId);
       const terminal = ['completed', 'failed'].includes(status.panelState);
       await eventually(async () => {
         if (terminal) {
