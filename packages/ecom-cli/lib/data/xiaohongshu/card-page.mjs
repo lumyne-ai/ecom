@@ -1,4 +1,5 @@
 import {cdpCommand,withCdpTarget} from '../../browser/cdp.mjs';
+import {guardInput} from '../../browser/input-yield.mjs';
 import {fail} from '../../common.mjs';
 
 export async function searchEndpoint(connection) {
@@ -94,6 +95,7 @@ export function commentResponse(response,id) {
 }
 
 export async function withSearchCard(connection,card,id,status,run,comments) {
+  const readControl = guardInput(status);
   const {httpUrl} = await searchEndpoint(connection);
   const {targetId} = card;
   if (!/^[a-f0-9]{32}$/i.test(targetId)) throw fail('TASK_STATE_CHANGED','Missing original search tab');
@@ -122,7 +124,7 @@ export async function withSearchCard(connection,card,id,status,run,comments) {
   return withCdpTarget(httpUrl.replace(/^http:/,'ws:')+'/devtools/page/'+targetId,observe,async send=>{
     if (comments) await send('Network.enable');
     return run(async (action,argument)=>{
-      const task = await status();
+      const task = await readControl();
       if (!task.tabOpen || task.state !== 'agent' || task.busy || task.targetId !== targetId || task.tabId !== card.tabId)
         throw fail('TASK_STATE_CHANGED','Original task changed or control was transferred',{executed:'unknown'});
       if (error) throw error;

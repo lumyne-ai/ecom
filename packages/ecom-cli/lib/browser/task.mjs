@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {fail} from '../common.mjs';
+import {awaitIdle} from './input-yield.mjs';
 import {
   callMailbox, discover, instanceOf, readMailbox, resolveContainer,
 } from './session.mjs';
@@ -9,6 +10,16 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export function taskPayload(command, options) {
   const action = command.slice(5);
   if (action === 'list') return {method:'task.list', includeFailed:true};
+  if (action === 'input-delays') {
+    let values;
+    try { values = JSON.parse(options['params-json']); } catch {}
+    const {leaveMs, motionMs, interactionMs} = values ?? {};
+    if (![leaveMs, motionMs, interactionMs].every(Number.isInteger) ||
+        Object.keys(values).length !== 3 || leaveMs < 100 || leaveMs > motionMs ||
+        motionMs > interactionMs || interactionMs > 30000)
+      throw fail('INVALID_ARGUMENT', 'Require 100 <= leaveMs <= motionMs <= interactionMs <= 30000 in integer milliseconds');
+    return {method:'task.input-delays', leaveMs, motionMs, interactionMs};
+  }
   const taskId = options['task-id'] ?? (action === 'open' ? randomUUID() : '');
   if (!uuid.test(taskId)) throw fail('INVALID_ARGUMENT', 'Specify a task UUID');
   const payload = {method:`task.${action}`, taskId};
@@ -55,6 +66,12 @@ export function taskPayload(command, options) {
     payload.reason = input.reason;
   }
   if (action === 'open') {
+    if (options['window-id'] !== undefined) {
+      const id = options['window-id'];
+      if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647)
+        throw fail('INVALID_ARGUMENT', 'Select an ordinary window ID from memory tabs');
+      payload.windowId = Number(id);
+    }
     let url;
     try { url = new URL(options.url); } catch {}
     if (!options.container?.trim() || !url || url.username || url.password ||
@@ -126,6 +143,14 @@ export async function taskCommand(command, options) {
   const connection = discover(options, {allowFixedDevCdp:true});
   if (connection.endpoint.shopTaskProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports native shop tasks');
+  if (command === 'task input-delays') {
+    if (connection.endpoint.inputYieldProtocol !== 1)
+      throw fail('BROWSER_UPGRADE_REQUIRED', 'Use a browser with user activity protection');
+    const response = await callMailbox(connection, payload);
+    if (['leaveMs','motionMs','interactionMs'].some(key => response.inputDelays?.[key] !== payload[key]))
+      throw fail('PROTOCOL_MISMATCH', 'Check current delays with task list', {executed:'unknown'});
+    return {...response, instance:instanceOf(connection)};
+  }
   if (command === 'task heartbeat' && connection.endpoint.shopTaskLifetimeProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with task lifetime support');
   if (payload.query && connection.endpoint.shopTaskQueryProtocol !== 1)
@@ -146,11 +171,24 @@ export async function taskCommand(command, options) {
       throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports the shop task panel');
   }
   if (command === 'task open') {
+    if (payload.windowId && connection.endpoint.inputYieldProtocol !== 1)
+      throw fail('BROWSER_UPGRADE_REQUIRED', 'Use a browser supporting ordinary background task tabs');
     const {containers} = await readMailbox(connection);
     payload.containerId = resolveContainer(containers, options.container).id;
   }
   const timed = payload.wait ?? payload.query;
-  const result = await callMailbox(connection, payload, timed ? timed.timeoutMs + 5000 : undefined);
+  const dispatch = () => callMailbox(connection, payload, timed ? timed.timeoutMs + 5000 : undefined);
+  let result;
+  try {
+    result = await dispatch();
+  } catch (error) {
+    if (error.code !== 'TASK_YIELDING' || error.executed !== false ||
+        connection.endpoint.inputYieldProtocol !== 1) throw error;
+    const read = () => callMailbox(connection, {method:'task.status', taskId:payload.taskId});
+    await awaitIdle(read);
+    // The native dispatcher checks ownership, inactivity and snapshot again.
+    result = await dispatch();
+  }
   if (command === 'task list') {
     if (!Array.isArray(result.tasks) || result.tasks.some(task =>
       !uuid.test(task?.taskId ?? '') || typeof task.containerId !== 'string' ||

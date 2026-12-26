@@ -34,6 +34,28 @@ Use `task select` when the Agent should act in that member tab. It changes the t
 
 If the expected tab is absent, inspect the original task and report the observed blocker. The browser's popup policy applies. An unavailable, closed or foreign task tab requires reconciliation against the live `tabs` list. If an action or wait is already in progress, observe the task before changing the selected target.
 
+### Background operation and user activity
+
+For an ordinary window, select its exact windowId from `memory tabs` and use
+`task open --window-id ID` with the same instance and container. This creates a
+new background task tab. Omit the window option for a dedicated task window.
+Check `sharedWindow`, task, tab and target before acting. Never borrow another
+tab because the window or account looks similar. Use deferred handoff unless
+the user requests foreground display. Keep system input and clipboard untouched.
+
+On browsers advertising inputYieldProtocol 1, a running task with positive
+`yieldMs` is temporarily yielding. Motion holds for 3 seconds, clicks, scrolling
+and typing for 5 seconds, departure for about half a second by default.
+Read current profile settings from `task list`. Only on explicit user request,
+use `task input-delays --params-json '{"leaveMs":500,"motionMs":3000,"interactionMs":5000}'`
+with the chosen values and verify the result. Never shorten delays to bypass
+user activity. Allow the CLI to
+wait. Do not send resume to a yielding task. For TASK_INPUT_CHANGED or stale
+references, observe again and reconcile account, object, fields and prior
+effects. Continue only verified unfinished work. Never overwrite user edits.
+Human control, verification, login, explicit pause and stop take precedence.
+Never retry an unknown result or use an unbound CDP command to regain control.
+
 ## 2. Observe and act on the current page
 
 Run the commands below through the installed entry, with the same instance and task ID.

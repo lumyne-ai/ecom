@@ -7,6 +7,7 @@ import {fail,privatePath,writeNew} from '../../common.mjs';
 import {callMailbox,discover,inspectInConnection} from '../../browser/session.mjs';
 import {windowsMailboxPath} from '../../browser/windows-session.mjs';
 import {cdpCommand,withCdpTarget} from '../../browser/cdp.mjs';
+import {guardInput} from '../../browser/input-yield.mjs';
 
 const checkPrivate = process.platform==='win32' ? windowsMailboxPath : privatePath;
 const home = 'https://compass.jinritemai.com/shop';
@@ -55,13 +56,17 @@ function clean(body) {
 }
 
 export async function collect(run,task,bind,period,dir,collectSummary) {
+  const readControl = guardInput(async () => {
+    const state = await task('status');
+    return {...state, nativeBusy:state.busy, busy:false};
+  });
   const check = async()=>{
     // A native task action may still be completing. Only poll local
     // status while it remains under Agent control. Never repeat a page GET.
     for (let i=0;;i++) {
-      const current = await task('status');
+      const current = await readControl();
       assertTarget({...current,busy:false},bind);
-      if (!current.busy) return;
+      if (!current.nativeBusy) return;
       if (i>=12) reject('TASK_BUSY');
       await delay(200);
     }

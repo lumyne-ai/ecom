@@ -353,6 +353,10 @@
     "task open": {
       "description": "Open a task tab in the storage partition of one selected container",
       "options": {
+        "--window-id": {
+          "type": "string",
+          "description": "Add a background task tab to this visible ordinary window from memory tabs (inputYieldProtocol 1). Omit for a dedicated window."
+        },
         "--task-id": {
           "type": "string",
           "description": "Supply a stable UUID to reconcile an uncertain open without creating a duplicate task"
@@ -382,6 +386,9 @@
       },
       "output": {
         "taskId": "UUID of the browser-owned task",
+        "sharedWindow": "True for a new background tab in the requested ordinary window",
+        "yieldMs": "Remaining user activity delay on compatible browsers",
+        "inputRevision": "User interaction revision for the current tab",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
         "state": "agent, human, completed or close-requested",
@@ -418,6 +425,9 @@
         "shopTaskProtocol": 1
       },
       "output": {
+        "sharedWindow": "True for a task tab added to an ordinary window (inputYieldProtocol 1)",
+        "yieldMs": "Remaining temporary input hold in milliseconds, independent of manual takeover",
+        "inputRevision": "Page-local human interaction revision. Re-observe after change before dispatch.",
         "dialogs": "On shopTaskDialogsProtocol=1, native dialog ID, origin, bounded message, type, source tab and status",
         "frameId": "Most recent subframe operation target, or null",
         "frameStatus": "Most recent subframe operation state or blocker",
@@ -897,6 +907,34 @@
         "updatedAt": "State change time in epoch milliseconds"
       }
     },
+    "task input-delays": {
+      "description": "Set profile-wide user activity delays in integer milliseconds, 100 <= leaveMs <= motionMs <= interactionMs <= 30000",
+      "options": {
+        "--params-json": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Only change user activity delays at the user's explicit request",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "inputYieldProtocol": 1
+      },
+      "output": {
+        "inputDelays": "Saved leaveMs, motionMs and interactionMs",
+        "instance": "Authenticated Ecom instance identity"
+      }
+    },
     "task list": {
       "description": "List active tasks and recent completed or failed tasks, including history on compatible browsers",
       "options": {
@@ -917,6 +955,7 @@
         "shopTaskPanelProtocol": 1
       },
       "output": {
+        "inputDelays": "Profile timing preferences in milliseconds on compatible browsers",
         "tasks": "Task receipts with shop name, tab identity and availability, panel state, latest monitored step and downloads on compatible browsers. Archived records have archived=true, tabOpen=false and tabId=null on browsers with shopTaskHistoryProtocol=1.",
         "instance": "Authenticated Ecom instance identity"
       }

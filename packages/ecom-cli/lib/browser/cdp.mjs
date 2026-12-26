@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fail} from '../common.mjs';
 
-import {discover, instanceOf} from './session.mjs';
+import {callMailbox, discover, instanceOf} from './session.mjs';
+import {awaitIdle, checkFocusMethod} from './input-yield.mjs';
 import {taskCommand} from './task.mjs';
 
 export async function cdpCommand(command, options, resolve = discover, status = taskCommand) {
@@ -84,6 +85,16 @@ export async function cdpCommand(command, options, resolve = discover, status = 
     if (!params || typeof params !== 'object' || Array.isArray(params)) throw new Error();
   } catch {
     throw fail('INVALID_ARGUMENT', 'CDP parameters must be a JSON object');
+  }
+  checkFocusMethod(method, params);
+  if (target && connection.endpoint.inputYieldProtocol === 1) {
+    await awaitIdle(async () => {
+      const state = await callMailbox(connection, {method:'task.input-state', targetId:target});
+      if (state.targetId !== target || state.taskId !== taskId ||
+          (taskId && state.containerId !== options.container))
+        throw fail('CDP_TASK_MISMATCH', 'Bind the original task and container before dispatch', {executed:false});
+      return state;
+    });
   }
   const url = target ? 'ws://' + host + '/devtools/page/' + target : webSocketDebuggerUrl;
   const socket = new WebSocket(url);
