@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.13.2",
+  "version": "0.14.0",
   "skills": [
     "ecom-cli"
   ],
@@ -4579,6 +4579,491 @@
       "transport": "ecom-task-cdp",
       "dateSemantics": "Asia/Shanghai. Prior complete days, inclusive. Realtime uses today. Custom daily people counts are summed.",
       "recovery": "Use the original task ID and same dates after handback. No automatic retry or field filtering."
+    },
+    "listing inspect": {
+      "description": "Inspect the new seller form and required controls",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing category": {
+      "description": "Match first category from product search and enter editor",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--category": {
+          "type": "string",
+          "required": true
+        },
+        "--keyword": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing materials": {
+      "description": "Read media folders using MTOP",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing title": {
+      "description": "Set planned title on an empty form",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing attributes": {
+      "description": "Apply planned attribute values",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing media": {
+      "description": "Upload and verify one image group",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--group": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing sku": {
+      "description": "Recognize sales columns and append to an empty SKU table",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing pricing": {
+      "description": "Apply row values, lowest price and default two-item discount",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing verify": {
+      "description": "Compare current form with local plan",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing drafts": {
+      "description": "List drafts for current category via API",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing save": {
+      "description": "Save a new draft only and verify a unique new ID",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "result": "See qianniu-listing reference for command fields"
+      }
+    },
+    "listing columns": {
+      "description": "Inspect local workbook headers and suggest SKU column mappings",
+      "options": {
+        "--workbook": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Local authorized spreadsheet only",
+      "output": {
+        "candidates": "One-based sheet, row, column mapping, missing and competing fields",
+        "sheets": "Bounded header labels for Agent review"
+      }
     }
   },
   "transport": {

@@ -16,7 +16,8 @@ test('discovery v1 classifies local access without hiding external actions', () 
       assert.ok(contract.authorization,name);
     }
   }
-  for (const name of ['task dialog-respond','task click','task fill','task query',
+  for (const name of [...['category','title','attributes','media','sku','pricing','save'].map(action => 'listing '+action),
+    'task dialog-respond','task click','task fill','task query',
     ...['item-roi','item-report','item-overall'].flatMap(type =>
       ['create','read','cleanup'].map(action => 'sycm '+type+' '+action)),
     'xhs note prepare','xhs note submit','xhs note upload','xhs note fill']) {
