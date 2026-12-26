@@ -175,7 +175,9 @@ A timeout leaves the result pending or unverified. Use the native terminal statu
 
 On browsers with shopTaskLifetimeProtocol 1, native page commands renew activity. During long processing between commands, send `task heartbeat --instance INSTANCE --task-id TASK --json` once per minute only while actively working on that task. Stop on handoff, failure or completion. Status checks and panel previews do not renew activity. Five idle minutes without a heartbeat fail and close an unattended Agent task. Waiting and human-controlled tasks remain available.
 
-Completed and failed tasks keep their background tabs for five minutes. Open user windows and ongoing operations are protected. The history retains the outcome after the tabs close.
+Unattended completed and failed background tabs normally expire after five minutes. A preview leaves the timer unchanged. If the user wants to inspect a result, leave its tabs open after completion and point them to **Open original page** in the task panel. On supported builds this user action keeps the entire window until manual closure, even when hidden. The task stays completed. An Agent calling `task show` only activates a tab. Closed tabs retain a history entry without a live page.
+
+Check `task status` before cleanup. When `retainedByUser=true`, leave every member tab open. If a close races with user takeover and returns `TASK_HUMAN_CONTROL`, stop cleanup and recheck status. Never retry closure, resume the completed task or ask for control back. Older builds may omit the retention field.
 
 After reading back the requested page or business result, run `task finish --instance INSTANCE --task-id TASK --json`. Verify `panelState=completed` on the same task. The panel shows **Completed** and lets the user view the tab while it remains open. On an uncertain reply, read `task status` before deciding whether to repeat the completion request. Report any partial or unverified result with its actual status.
 

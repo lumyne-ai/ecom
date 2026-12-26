@@ -431,6 +431,7 @@
         "tabId": "Native tab handle",
         "tabTitle": "Title of the bound tab",
         "tabOpen": "Whether the bound tab remains open",
+        "retainedByUser": "Optional boolean. The user claimed this completed window. Leave all its tabs open.",
         "panelState": "running, waiting, human or completed",
         "updatedAt": "State change time in epoch milliseconds",
         "downloads": "On shopTaskDownloadsProtocol=1, native downloads with downloadId, taskId, containerId, original tabId, filename, status, receivedBytes, totalBytes (null if unknown) and interruptReason",
@@ -877,7 +878,7 @@
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Close only the tab associated with this task",
+      "authorization": "Close only an authorized task tab. A user-retained window rejects closure with TASK_HUMAN_CONTROL.",
       "requires": {
         "shopTaskProtocol": 1
       },

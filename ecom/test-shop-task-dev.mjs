@@ -958,6 +958,32 @@ async function verifyTasks() {
     await assert.rejects(run('task', 'resume', '--task-id', first.taskId), {code:'TASK_COMPLETED'});
     await assert.rejects(snapshot(first), {code:'TASK_COMPLETED'});
     await panelRow(second, 'running');
+    if (process.env.ECOM_TEST_TASK_RETENTION === '1') {
+      assert(!verifyQuery, 'Run the retention case with --panel alone');
+      const {windowId} = (await browserCall('Browser.getWindowForTarget',
+        {targetId:first.targetId})).result;
+      await browserCall('Browser.setWindowBounds', {windowId, bounds:{windowState:'minimized'}});
+      const unattended = await run('task', 'finish', '--task-id', second.taskId);
+      assert.equal(unattended.retainedByUser, false);
+      const start = Date.now();
+      console.log('Observing the normal five-minute cleanup deadline.');
+      while (true) {
+        await delay(5000);
+        const kept = await run('task', 'status', '--task-id', first.taskId);
+        assert.equal(kept.retainedByUser, true);
+        assert.equal(kept.targetId, first.targetId);
+        assert.equal(kept.tabOpen, true);
+        const idle = await run('task', 'status', '--task-id', second.taskId);
+        if (!idle.tabOpen) {
+          assert(Date.now() - unattended.updatedAt >= 300000);
+          break;
+        }
+        assert(Date.now() - start < 320000, 'Unclaimed window did not expire');
+      }
+      await clickPanel(row + ' [data-action="open-page"]');
+      assert.deepEqual(await pageState(), ['visible', 'Human value']);
+      console.log('Claimed window preserved, unattended window closed after', Date.now() - start, 'ms');
+    }
     console.log('Verified task panel entry, shop and tab identity, waiting, UI takeover and return, and completed state.');
   }
   if (verifyQuery) await verifyProductQueries(second, origin);
@@ -1668,7 +1694,9 @@ try {
         status = await eventually(() => run('task', 'handoff', '--task-id', taskId, '--defer'), ['TASK_BUSY']);
       }
       if (status.state === 'human') await run('task', 'resume', '--task-id', taskId);
-      if (status.retainedByUser && panel) {
+      if (!status.tabOpen && !status.tabs?.length) {
+        assert.equal(status.retainedByUser, false);
+      } else if (status.retainedByUser && panel) {
         // Only the fixture panel may explicitly close this retained window.
         const request = JSON.stringify({method:'task.stop', taskId,
           expectedState:'completed', tabId:status.tabId});
