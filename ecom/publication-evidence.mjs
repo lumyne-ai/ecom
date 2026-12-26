@@ -12,6 +12,7 @@ const publicationFiles = new Set([
   'AGENTS.md', 'ecom/publication-evidence.mjs', 'ecom/verify-release-payload.mjs',
   'ecom/check-local-payload.mjs', 'ecom/stage-local-publication.mjs',
   'ecom/test-macos-scope-migration.mjs',
+  'ecom/test-container-tabs-dev.mjs',
   'ecom/verify-windows-payload.mjs', 'ecom/registry-payload-status.mjs',
   'ecom/windows-release-transfer.mjs', 'ecom/test-macos-update-recovery.mjs',
   'ecom/tests/release-contract.test.mjs', 'ecom/tests/windows-release-contract.test.mjs',
