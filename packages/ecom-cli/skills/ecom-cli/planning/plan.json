@@ -1,8 +1,8 @@
 {
   "language": "zh-CN",
   "title": "Ecom CLI 后台登录与后台取数",
-  "summary": "在选定账号中读取商品、经营指标及小红书内容，保留页面响应和完整性状态。",
-  "revision": 40,
+  "summary": "在指定账号中使用已注册命令、原生网页任务或已开放的 CDP 完成授权读取。",
+  "revision": 41,
   "status": "DELIVERED",
   "input": "目标实例、账号、商品或笔记标识、搜索词或统计日期。",
   "output": "对应命令的结果、操作编号和完整性信息。",
@@ -12,9 +12,9 @@
       "input": "平台和查询条件。",
       "work": "确认当前实例、账号和目标资源。",
       "handoff": "已核对的查询及容器。",
-      "method": "通过原生信箱检查版本和账号，按命令校验参数。",
+      "method": "默认选择正式版，显式指定后才使用 Dev。核对实例、Profile、容器、任务和页面目标。",
       "evidence": "原生能力、容器标识和平台状态。",
-      "decision": "选择与任务相符的注册命令。",
+      "decision": "优先匹配注册操作。通用动作使用原生任务，开发研究、明确探索或未注册的临时读取可用目标实例的 CDP。",
       "exception": "旧版提示升级，登录或验证在指定容器中完成。",
       "acceptance": "查询归属唯一。"
     },
@@ -26,7 +26,7 @@
       "method": "由 Ecom 在独立任务窗口中核对容器和表单，提交后核验会话。",
       "evidence": "协议、登录按钮送达状态及原业务查询。",
       "decision": "已登录时直接执行原查询。",
-      "exception": "需要验证码或无法确认登录表单时交由用户处理。",
+      "exception": "需要人工登录、验证或接管时暂停，交还后重新核对原任务和页面。",
       "acceptance": "由原服务的返回确认会话可用。"
     },
     {
@@ -38,7 +38,7 @@
       "evidence": "平台返回的数据、操作编号及清理结果。",
       "decision": "区分完整、部分和未取得。",
       "exception": "验证、限流或身份不符时停止，报告未取得的部分。",
-      "acceptance": "任务页关闭，原有标签及选中状态保持不变。"
+      "acceptance": "区分快照与完整数据。已注册命令失败按原命令恢复，保留任务与覆盖证据。"
     }
   ],
   "knowledgeDesign": {
@@ -50,12 +50,17 @@
       "references/topics/1688-offer-media.md",
       "references/topics/qianniu-products.md",
       "references/topics/pinduoduo-product-overview.md",
-      "references/topics/xiaohongshu-research.md"
+      "references/topics/xiaohongshu-research.md",
+      "references/topics/shop-tasks.md"
     ]
   },
   "openDecisions": [],
   "scope": "容器登录、原生后台查询和登录恢复。",
-  "verification": "核对登录目标、协议与按钮状态，检查业务响应及后台任务清理。",
+  "verification": "核对正式版与显式 Dev 选择、端点异常、陌生网页、已知命令及接管交还。",
+  "userData": {
+    "mode": "stateless",
+    "reason": "网页探索复用 Ecom 的任务状态，Skill 不保存会话和调试地址。"
+  },
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -418,6 +423,15 @@
       "reason": "登录表单的提交条件因平台而异。",
       "validation": "覆盖表单预填、协议勾选、提交与验证交接。",
       "skillVersion": "0.11.1"
+    },
+    {
+      "revision": 41,
+      "kind": "updated",
+      "date": "2026-12-26",
+      "change": "明确正式版网页探索与任务校验。",
+      "reason": "按操作覆盖情况选择网页读取方式。",
+      "validation": "核验实例、端点、任务归属和接管恢复。",
+      "skillVersion": "0.13.2"
     }
   ]
 }

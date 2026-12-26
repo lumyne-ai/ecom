@@ -2,28 +2,44 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fail} from '../common.mjs';
 
-export async function cdpCommand(command, options) {
-  if (!options.profile || !path.isAbsolute(options.profile)) {
-    throw fail('INVALID_ARGUMENT', 'Specify the absolute Ecom Dev --profile path');
-  }
+import {discover, instanceOf} from './session.mjs';
+import {taskCommand} from './task.mjs';
+
+export async function cdpCommand(command, options, resolve = discover, status = taskCommand) {
+  if (options.profile !== undefined && !path.isAbsolute(options.profile))
+    throw fail('INVALID_ARGUMENT', 'Use an absolute Ecom --profile path');
   const target = options['cdp-target'];
-  if (command === 'snapshot' && !/^[\da-f]{32}$/i.test(target ?? ''))
+  const taskId = options['task-id'];
+  const expectedPort = options['cdp-port'];
+  if (expectedPort !== undefined && (!/^[1-9]\d{0,4}$/.test(expectedPort) || Number(expectedPort) > 65535))
+    throw fail('INVALID_ARGUMENT', 'Specify a port from 1 to 65535');
+  if ((taskId !== undefined || options.container !== undefined) &&
+      (!taskId || !options.container || !target))
+    throw fail('INVALID_ARGUMENT', 'Task checks require --task-id, --container ID and --cdp-target together');
+  if ((command === 'snapshot' || target !== undefined) && !/^[\da-f]{32}$/i.test(target ?? ''))
     throw fail('INVALID_ARGUMENT', 'Select a page target ID from cdp tabs');
+
+  const connection = resolve(options, {allowFixedDevCdp:true});
+  const instance = instanceOf(connection);
+  const profile = connection.endpoint.userDataDir;
   let endpoint;
   try {
-    const file = path.join(options.profile, 'DevToolsActivePort');
+    const file = path.join(profile, 'DevToolsActivePort');
     const info = await fs.lstat(file);
-    if (!info.isFile() || info.size > 256) throw new Error();
+    if (!info.isFile() || info.size > 256) throw fail('CDP_ENDPOINT_INVALID', 'Invalid Ecom CDP endpoint file');
     endpoint = (await fs.readFile(file, 'utf8')).trim().split(/\r?\n/);
-  } catch {
-    throw fail('CDP_NOT_ENABLED', 'No CDP endpoint in this profile. Start Ecom Dev in CDP mode.');
+  } catch (error) {
+    if (error.code === 'CDP_ENDPOINT_INVALID') throw error;
+    throw fail('CDP_NOT_ENABLED', 'No readable DevToolsActivePort in the selected Ecom profile. Check that instance’s local CDP availability.');
   }
   const [rawPort, browserPath] = endpoint;
   const port = Number(rawPort);
-  if (!/^\d{1,5}$/.test(rawPort) || port < 1 || port > 65535 ||
+  if (endpoint.length !== 2 || !/^\d{1,5}$/.test(rawPort) || port < 1 || port > 65535 ||
       !/^\/devtools\/browser\/[\da-f-]+$/i.test(browserPath ?? '')) {
     throw fail('CDP_ENDPOINT_INVALID', 'Invalid Ecom CDP endpoint record');
   }
+  if (expectedPort !== undefined && Number(expectedPort) !== port)
+    throw fail('CDP_ENDPOINT_INVALID', 'Requested port does not match the selected Ecom profile');
   const host = '127.0.0.1:' + port;
   const httpUrl = 'http://' + host;
   const webSocketDebuggerUrl = 'ws://' + host + browserPath;
@@ -37,20 +53,29 @@ export async function cdpCommand(command, options) {
     }
   }
   const version = await read('/json/version');
-  if (version.webSocketDebuggerUrl !== webSocketDebuggerUrl) {
+  if (version?.webSocketDebuggerUrl !== webSocketDebuggerUrl) {
     throw fail('CDP_ENDPOINT_INVALID', 'The live CDP endpoint does not match the selected profile');
   }
-  if (command === 'endpoint') return {ok: true, httpUrl, webSocketDebuggerUrl};
-  if (command === 'tabs') return {ok: true, targets: await read('/json/list')};
-  if (command === 'snapshot') {
+  if (command === 'endpoint') return {ok: true, instance, httpUrl, webSocketDebuggerUrl};
+  if (command === 'tabs') return {ok: true, instance, targets: await read('/json/list')};
+  if (target) {
     const targets = await read('/json/list');
-    if (!targets.some(entry => entry.id === target && entry.type === 'page'))
+    if (!Array.isArray(targets) || !targets.some(entry => entry.id === target && entry.type === 'page'))
       throw fail('CDP_PAGE_UNAVAILABLE', 'Select a live page from cdp tabs');
-    return pageSnapshot('ws://' + host + '/devtools/page/' + target, target);
+    if (taskId) {
+      const task = await status('task status', {instance:instance.id, 'task-id':taskId});
+      if (task.instance?.id !== instance.id || task.taskId !== taskId ||
+          task.containerId !== options.container || task.targetId !== target ||
+          !task.tabOpen || !task.tabs?.some(tab => tab.selected && tab.tabId === task.tabId && tab.targetId === target))
+        throw fail('CDP_TASK_MISMATCH', 'Reconcile the original instance, container and selected task tab');
+      if (task.panelState !== 'running' || task.state !== 'agent' || task.busy)
+        throw fail('CDP_TASK_PAUSED', 'Wait for control to return and check task status before continuing');
+    }
+    if (command === 'snapshot')
+      return {...await pageSnapshot('ws://' + host + '/devtools/page/' + target, target), instance};
   }
   const method = options['cdp-method'];
-  if (!/^[A-Za-z]+\.[A-Za-z][A-Za-z0-9]*$/.test(method ?? '') ||
-      (target && !/^[\da-f]+$/i.test(target))) {
+  if (!/^[A-Za-z]+\.[A-Za-z][A-Za-z0-9]*$/.test(method ?? '')) {
     throw fail('INVALID_ARGUMENT', 'Specify a CDP Domain.method and optionally a target ID from cdp tabs');
   }
   let params;
@@ -80,7 +105,7 @@ export async function cdpCommand(command, options) {
       socket.addEventListener('error', () => finish(fail('CDP_DISCONNECTED', 'CDP socket failed; check the target before retrying')), {once: true});
       socket.addEventListener('close', () => finish(fail('CDP_DISCONNECTED', 'CDP socket closed before reply')), {once: true});
     });
-    return {ok: true, result};
+    return {ok: true, instance, result};
   } finally {
     socket.close();
   }

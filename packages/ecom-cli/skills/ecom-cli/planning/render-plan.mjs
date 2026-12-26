@@ -27,7 +27,39 @@ const chinese = {
 const flowFields = ['input', 'work', 'handoff'];
 const strategyFields = ['method', 'evidence', 'decision', 'exception', 'acceptance'];
 
+function userDataText(plan) {
+  const d = plan.userData;
+  const zh = plan.language === 'zh-CN';
+  if (d === undefined) return '';
+  if (!d || !['stateless','persistent'].includes(d.mode)) throw new Error('Invalid userData.mode');
+  const reason = nonempty(d.reason, 'userData.reason');
+  const label = zh ? '用户数据' : 'User data';
+  const exact = keys => {
+    if (Object.keys(d).some(key => !keys.includes(key))) throw new Error('Unexpected userData field');
+  };
+  if (d.mode === 'stateless') {
+    exact(['mode','reason']);
+    return label + (zh ? ' · 无状态 · ' : ' · stateless · ') + reason;
+  }
+  const fields = ['scope','read','write','controls','migration'];
+  exact(['mode','reason','store','namespace','schemaVersion',...fields]);
+  if (typeof d.namespace !== 'string' || d.namespace.length > 64 ||
+      !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(d.namespace) ||
+      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(d.namespace) ||
+      !['user-data','managed-service'].includes(d.store) ||
+      !Number.isSafeInteger(d.schemaVersion) || d.schemaVersion < 1) {
+    throw new Error('Invalid userData namespace, store or schemaVersion');
+  }
+  const names = zh ? ['范围','读取','写入','用户控制','迁移'] : fields;
+  return [label + (zh ? ' · 持久化' : ' · persistent'), reason, d.store + ' / ' + d.namespace + ' · schema ' + d.schemaVersion,
+    ...fields.map((key,i) => names[i] + ' — ' + nonempty(d[key], 'userData.' + key))].join(' · ');
+}
+
 function knowledgeDesignText(plan) {
+  return [knowledgeText(plan), userDataText(plan)].filter(Boolean).join('\n\n');
+}
+
+function knowledgeText(plan) {
   if (!plan.knowledgeDesign) return '';
   const {mode, profile, wikiAccess, entry, strategyFiles} = plan.knowledgeDesign;
   return plan.language === 'zh-CN'
@@ -67,6 +99,7 @@ export function readPlan(path) {
       throw new Error('Invalid knowledgeDesign: declare the mode, profile, Wiki authorization, local entry, and strategy topics');
     }
   }
+  userDataText(plan);
   plan.openDecisions = plan.openDecisions.map((item) => nonempty(item, 'openDecisions'));
   if (plan.status === 'BLOCKED' && !plan.openDecisions.length) throw new Error('A blocked plan must show what is needed');
   if (plan.status === 'DELIVERED') {
@@ -117,7 +150,7 @@ function toMarkdown(plan, labels) {
   const lines = ['# ' + markdownText(plan.title), '', markdownText(revisionLabel(plan, labels)), '', markdownText(plan.summary), ''];
   const field = (item, key) => '**' + markdownText(labels[key]) + '** — ' + markdownText(item[key]);
   lines.push(field(plan, 'input'), '', field(plan, 'output'), '');
-  if (plan.knowledgeDesign) lines.push(markdownText(knowledgeDesignText(plan)), '');
+  if (plan.knowledgeDesign || plan.userData) lines.push(markdownText(knowledgeDesignText(plan)), '');
   for (const [heading, fields] of [['flow', flowFields], ['strategy', strategyFields]]) {
     lines.push('## ' + markdownText(labels[heading]), '');
     for (const [index, step] of plan.steps.entries()) {

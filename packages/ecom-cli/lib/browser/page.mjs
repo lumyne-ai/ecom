@@ -34,7 +34,7 @@ export async function pageCommand(command, options) {
     throw fail('BROWSER_UPGRADE_REQUIRED','Use Ecom with managedPageReadProtocol 1');
   const search = command === 'taobao search';
   if (search && connection.endpoint.taobaoSearchProtocol !== 1)
-    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom Dev build with Taobao search protocol 1');
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with Taobao search protocol 1');
   if (!search && connection.endpoint.backgroundPageProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with background page protocol 1');
   const {containers} = await readMailbox(connection);

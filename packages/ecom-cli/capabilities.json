@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "skills": [
     "ecom-cli"
   ],
@@ -221,34 +221,56 @@
       "options": {
         "--profile": {
           "type": "string",
-          "required": true
+          "description": "Absolute user data directory of a running Ecom instance"
         },
         "--json": {
           "type": "boolean"
+        },
+        "--instance": {
+          "type": "string",
+          "description": "Pin the authenticated Ecom instance ID"
+        },
+        "--cdp-port": {
+          "type": "string",
+          "description": "Assert the selected profile port (1–65535). Never scans or changes ports."
         }
       },
       "sideEffects": "none",
-      "authorization": "Discover the browser-level CDP WebSocket in an explicitly enabled local Ecom Dev profile"
+      "authorization": "Discover the browser-level CDP WebSocket on the selected Ecom loopback endpoint. Default stable. Select Dev explicitly by profile or instance.",
+      "output": {
+        "instance": "Selected Ecom id, pid and channel"
+      }
     },
     "cdp tabs": {
       "options": {
         "--profile": {
           "type": "string",
-          "required": true
+          "description": "Absolute user data directory of a running Ecom instance"
         },
         "--json": {
           "type": "boolean"
+        },
+        "--instance": {
+          "type": "string",
+          "description": "Pin the authenticated Ecom instance ID"
+        },
+        "--cdp-port": {
+          "type": "string",
+          "description": "Assert the selected profile port (1–65535). Never scans or changes ports."
         }
       },
       "sideEffects": "none",
-      "authorization": "List debuggable targets in an explicitly enabled local Ecom Dev profile"
+      "authorization": "List debuggable targets on the selected Ecom loopback endpoint. Default stable. Select Dev explicitly by profile or instance.",
+      "output": {
+        "instance": "Selected Ecom id, pid and channel"
+      }
     },
     "cdp snapshot": {
       "description": "Read bounded accessibility roles and names from the top frame of an explicitly selected HTTP(S) page",
       "options": {
         "--profile": {
           "type": "string",
-          "required": true
+          "description": "Absolute user data directory of a running Ecom instance"
         },
         "--cdp-target": {
           "type": "string",
@@ -256,22 +278,39 @@
         },
         "--json": {
           "type": "boolean"
+        },
+        "--instance": {
+          "type": "string",
+          "description": "Pin the authenticated Ecom instance ID"
+        },
+        "--cdp-port": {
+          "type": "string",
+          "description": "Assert the selected profile port (1–65535). Never scans or changes ports."
+        },
+        "--task-id": {
+          "type": "string",
+          "description": "Check Agent control and selected task page with --container and --cdp-target"
+        },
+        "--container": {
+          "type": "string",
+          "description": "Stable container ID paired with --task-id and --cdp-target"
         }
       },
       "sideEffects": "none",
-      "authorization": "Read one explicitly selected page in the local Ecom Dev CDP session",
+      "authorization": "Read one explicitly selected page on the selected Ecom loopback endpoint. Default stable. Select Dev explicitly by profile or instance.",
       "output": {
         "targetId": "Selected CDP page target ID",
         "url": "Observed top-frame URL",
         "entries": "Up to 250 accessibility entries in tree order, with role, name and depth. Names are limited to 400 UTF-16 code units",
-        "truncated": "Whether additional entries were omitted"
+        "truncated": "Whether additional entries were omitted",
+        "instance": "Selected Ecom id, pid and channel"
       }
     },
     "cdp call": {
       "options": {
         "--profile": {
           "type": "string",
-          "required": true
+          "description": "Absolute user data directory of a running Ecom instance"
         },
         "--json": {
           "type": "boolean"
@@ -285,12 +324,31 @@
         },
         "--params-json": {
           "type": "string"
+        },
+        "--instance": {
+          "type": "string",
+          "description": "Pin the authenticated Ecom instance ID"
+        },
+        "--cdp-port": {
+          "type": "string",
+          "description": "Assert the selected profile port (1–65535). Never scans or changes ports."
+        },
+        "--task-id": {
+          "type": "string",
+          "description": "Check Agent control and selected task page with --container and --cdp-target"
+        },
+        "--container": {
+          "type": "string",
+          "description": "Stable container ID paired with --task-id and --cdp-target"
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Run one CDP command on an explicit target or the browser endpoint in an explicitly enabled local Ecom Dev profile",
+      "authorization": "Run one CDP command on an explicit target or the browser endpoint on the selected Ecom loopback endpoint. Default stable. Select Dev explicitly by profile or instance.",
       "operationEffect": "browser-operation",
-      "externalSideEffects": "external-write"
+      "externalSideEffects": "external-write",
+      "output": {
+        "instance": "Selected Ecom id, pid and channel"
+      }
     },
     "task open": {
       "description": "Open a task tab in the storage partition of one selected container",
@@ -3798,7 +3856,7 @@
       },
       "sideEffects": "local-write",
       "authorization": "Search Taobao in a background Agent task window using the explicitly selected container and its existing session",
-      "compatibility": "Ecom Dev with taobaoSearchProtocol 1",
+      "compatibility": "Ecom with taobaoSearchProtocol 1",
       "output": {
         "search.status": "results, no-results, loading-timeout, results-unrecognized, login-required, verification-required, access-restricted, or target-unavailable",
         "search.products": "Up to 100 distinct observed products with itemId, title, canonical URL and routingCandidate",
@@ -3835,7 +3893,7 @@
       },
       "sideEffects": "local-write",
       "authorization": "Open the specified HTTPS page in a background Agent task window in the selected container",
-      "compatibility": "Ecom Dev with backgroundPageProtocol 1",
+      "compatibility": "Ecom with backgroundPageProtocol 1",
       "output": {
         "page": "bounded title, text and visible player metadata",
         "containerId": "selected container",
@@ -3872,7 +3930,7 @@
       },
       "sideEffects": "local-write",
       "authorization": "Open the specified HTTPS page in a background Agent task window in the selected container and save one unambiguous direct video to a new local file",
-      "compatibility": "Ecom Dev with backgroundPageProtocol 1",
+      "compatibility": "Ecom with backgroundPageProtocol 1",
       "output": {
         "output": "new local video file",
         "pageUrl": "effective media page",
@@ -4727,7 +4785,17 @@
     "SESSION_LOGIN_IN_PROGRESS",
     "IDENTITY_REQUIRED",
     "IDENTITY_UNCONFIRMED",
-    "GLOBAL_ENTRY_REQUIRED"
+    "GLOBAL_ENTRY_REQUIRED",
+    "CDP_NOT_ENABLED",
+    "CDP_ENDPOINT_INVALID",
+    "CDP_UNREACHABLE",
+    "CDP_TASK_MISMATCH",
+    "CDP_TASK_PAUSED",
+    "CDP_PAGE_UNAVAILABLE",
+    "CDP_PAGE_CHANGED",
+    "CDP_TIMEOUT",
+    "CDP_DISCONNECTED",
+    "CDP_COMMAND_FAILED"
   ],
   "businessIntegration": {
     "sourcePackage": "@petercjl/sycmcli",

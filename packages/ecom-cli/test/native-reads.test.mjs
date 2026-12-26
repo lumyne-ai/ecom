@@ -91,7 +91,9 @@ test('browser product scripts return exact item and date-bound responses',async(
   assert.equal((await run({itemId})).description,description);
   assert.equal((await run({itemId:'123'})).errorCode,'ITEM_ID_MISMATCH');
   context.document.body.innerText='安全验证';
-  assert.equal((await run({itemId})).errorCode,'TAOBAO_ACCESS_RESTRICTED');
+  assert.equal((await run({itemId})).errorCode,'TAOBAO_VERIFICATION_REQUIRED');
+  context.document.body.innerText='请求过于频繁';
+  assert.equal((await run({itemId})).errorCode,'RATE_LIMITED');
   const date='2026-12-13';
   const cards=['goods_visit_uv','goods_visit_pv','goods_like_uv','goods_visit_num','pay_money','pay_order_num','pay_uv','pay_cvr']
     .map(id=>({dataset:{trackingClickViewid:id},getBoundingClientRect:()=>({height:24}),firstElementChild:{innerText:'label'},
