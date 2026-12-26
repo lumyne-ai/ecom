@@ -26,6 +26,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/performance_manager/freezing/freezing_policy.h"
 #include "components/performance_manager/public/decorators/page_live_state_decorator.h"
@@ -37,6 +38,8 @@
 #include "components/performance_manager/public/graph/worker_node.h"
 #include "components/performance_manager/public/performance_manager.h"
 #include "components/performance_manager/public/user_tuning/prefs.h"
+#include "components/tab_groups/tab_group_visual_data.h"
+#include "components/tabs/public/tab_group.h"
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_thread.h"
@@ -245,6 +248,13 @@ void GetMemorySnapshot(Profile *profile,
           tab.Set("tabId", id);
           tab.Set("windowId", browser->GetSessionID().id());
           tab.Set("index", i);
+          if (const auto group = strip->GetTabGroupForTab(i)) {
+            const auto* visuals =
+                strip->group_model()->GetTabGroup(*group)->visual_data();
+            tab.Set("tabGroupId", group->ToString());
+            tab.Set("tabGroupTitle", base::UTF16ToUTF8(visuals->title()));
+            tab.Set("tabGroupColor", static_cast<int>(visuals->color()));
+          }
           tab.Set("title", base::UTF16ToUTF8(wc->GetTitle()));
           // Origins suffice for discovery; query strings and paths may contain
           // credentials.

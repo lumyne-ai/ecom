@@ -11,6 +11,9 @@
 #include <utility>
 #include <vector>
 
+#include "base/functional/bind.h"
+#include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
 #include "brave/browser/ui/browser_commands.h"
 #include "brave/browser/ui/tabs/brave_tab_prefs.h"
 #include "brave/browser/ui/tabs/brave_tab_strip_model.h"
@@ -38,12 +41,185 @@
 #include "ui/events/event.h"
 #include "ui/views/view_utils.h"
 
+#if BUILDFLAG(ENABLE_CONTAINERS)
+#include "brave/components/containers/content/browser/storage_partition_utils.h"
+#include "brave/components/containers/core/browser/pref_names.h"
+#include "brave/components/containers/core/browser/prefs.h"
+#include "brave/components/containers/core/common/features.h"
+#include "brave/components/containers/core/mojom/containers.mojom.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
+#include "components/tab_groups/tab_group_color.h"
+#include "components/tab_groups/tab_group_visual_data.h"
+#include "third_party/skia/include/core/SkColor.h"
+
+namespace {
+// Native groups share a theme-aware palette between the chip and underline.
+tab_groups::TabGroupColorId ContainerGroupColor(SkColor color) {
+  using Color = tab_groups::TabGroupColorId;
+  SkScalar hsv[3];
+  SkColorToHSV(color, hsv);
+  if (hsv[1] < 0.12f)
+    return Color::kGrey;
+  if (hsv[0] < 15 || hsv[0] >= 345)
+    return Color::kRed;
+  if (hsv[0] < 43)
+    return Color::kOrange;
+  if (hsv[0] < 75)
+    return Color::kYellow;
+  if (hsv[0] < 165)
+    return Color::kGreen;
+  if (hsv[0] < 199)
+    return Color::kCyan;
+  if (hsv[0] < 250)
+    return Color::kBlue;
+  if (hsv[0] < 300)
+    return Color::kPurple;
+  return Color::kPink;
+}
+}  // namespace
+#endif
+
 BraveBrowserTabStripController::BraveBrowserTabStripController(
     TabStripModel* model,
     BrowserView* browser_view)
-    : BrowserTabStripController(model, browser_view) {}
+    : BrowserTabStripController(model, browser_view) {
+#if BUILDFLAG(ENABLE_CONTAINERS)
+  if (base::FeatureList::IsEnabled(containers::features::kContainers) &&
+      model->SupportsTabGroups() && browser_view && model->profile()) {
+    container_prefs_.Init(model->profile()->GetPrefs());
+    container_prefs_.Add(
+        containers::prefs::kContainersList,
+        base::BindRepeating(
+            &BraveBrowserTabStripController::ScheduleContainerGroups,
+            base::Unretained(this)));
+    ScheduleContainerGroups();
+  }
+#endif
+}
 
 BraveBrowserTabStripController::~BraveBrowserTabStripController() = default;
+
+#if BUILDFLAG(ENABLE_CONTAINERS)
+void BraveBrowserTabStripController::ScheduleContainerGroups() {
+  // TabStripModel disallows reentrant edits. Coalesce restore and drag events.
+  if (!container_prefs_.IsEmpty() && !group_timer_.IsRunning()) {
+    group_timer_.Start(FROM_HERE, base::Milliseconds(70), this,
+                       &BraveBrowserTabStripController::UpdateContainerGroups);
+  }
+}
+
+void BraveBrowserTabStripController::OnTabPinnedStateChanged(
+    tabs::TabInterface* tab,
+    int index) {
+  BrowserTabStripController::OnTabPinnedStateChanged(tab, index);
+  ScheduleContainerGroups();
+}
+
+void BraveBrowserTabStripController::TabGroupedStateChanged(
+    TabStripModel* model,
+    std::optional<tab_groups::TabGroupId> old_group,
+    std::optional<tab_groups::TabGroupId> new_group,
+    tabs::TabInterface* tab,
+    int index) {
+  BrowserTabStripController::TabGroupedStateChanged(model, old_group, new_group,
+                                                    tab, index);
+  ScheduleContainerGroups();
+}
+
+void BraveBrowserTabStripController::UpdateContainerGroups() {
+  if (!model_ || !browser_view_ || !tabstrip_ || model_->closing_all() ||
+      !browser_view_->GetIsNormalType() || !model_->SupportsTabGroups() ||
+      ShouldShowTreeTabs()) {
+    return;
+  }
+  if (!tabstrip_->IsTabStripEditable()) {
+    ScheduleContainerGroups();
+    return;
+  }
+  using Group = tab_groups::TabGroupId;
+  auto* groups = model_->group_model();
+  base::EraseIf(container_groups_, [groups](const auto& entry) {
+    return !groups->ContainsTabGroup(entry.first);
+  });
+  const auto accounts =
+      containers::GetContainersFromPrefs(*model_->profile()->GetPrefs());
+  const auto account_at = [this](int i) {
+    return containers::GetContainerIdForWebContents(
+        model_->GetWebContentsAt(i));
+  };
+  // Separate a tab inserted into a different account's native group, without
+  // changing its WebContents, storage partition or the user's custom groups.
+  std::vector<int> misplaced;
+  for (int i = 0; i < model_->count(); ++i) {
+    auto group = model_->GetTabGroupForTab(i);
+    if (!group || model_->IsTabPinned(i) || model_->GetSplitForTab(i))
+      continue;
+    auto owner = container_groups_.find(*group);
+    if (owner != container_groups_.end() && owner->second != account_at(i))
+      misplaced.push_back(i);
+  }
+  if (!misplaced.empty()) {
+    model_->RemoveFromGroup(misplaced);
+    ScheduleContainerGroups();
+    return;
+  }
+  for (const auto& account : accounts) {
+    if (account->name.empty())
+      continue;
+    const auto title = base::UTF8ToUTF16(account->name);
+    const auto color = ContainerGroupColor(account->background_color);
+    std::optional<Group> destination;
+    std::vector<int> pending;
+    // Re-read indices after each operation. Moving a group shifts later tabs.
+    for (int i = 0; i < model_->count(); ++i) {
+      if (model_->IsTabPinned(i) || model_->GetSplitForTab(i) ||
+          account_at(i) != account->id)
+        continue;
+      const auto group = model_->GetTabGroupForTab(i);
+      if (!group) {
+        pending.push_back(i);
+        continue;
+      }
+      // A restored group may have a fresh ID. Require matching visuals and
+      // uniform membership before adopting it.
+      if (!container_groups_.contains(*group) &&
+          GetGroupTitle(*group) == title && GetGroupColorId(*group) == color) {
+        bool matches = true;
+        for (int j = 0; j < model_->count(); ++j) {
+          if (model_->GetTabGroupForTab(j) == group &&
+              account_at(j) != account->id) {
+            matches = false;
+            break;
+          }
+        }
+        if (matches)
+          container_groups_.emplace(*group, account->id);
+      }
+      if (!container_groups_.contains(*group))
+        continue;
+      if (!destination)
+        destination = group;
+      if (group != destination)
+        pending.push_back(i);
+    }
+    if (!destination && pending.empty())
+      continue;
+    if (!destination) {
+      destination = model_->AddToNewGroup(pending);
+      container_groups_.emplace(*destination, account->id);
+    } else if (!pending.empty()) {
+      model_->AddToExistingGroup(pending, *destination, true);
+    }
+    if (GetGroupTitle(*destination) != title ||
+        GetGroupColorId(*destination) != color) {
+      model_->ChangeTabGroupVisuals(
+          *destination,
+          tab_groups::TabGroupVisualData(
+              title, color, model_->IsGroupCollapsed(*destination)));
+    }
+  }
+}
+#endif
 
 int BraveBrowserTabStripController::GetTreeHeight(
     const tree_tab::TreeTabNodeId& id) const {
@@ -244,6 +420,10 @@ void BraveBrowserTabStripController::OnTabStripModelChanged(
     const TabStripSelectionChange& selection) {
   BrowserTabStripController::OnTabStripModelChanged(tab_strip_model, change,
                                                     selection);
+#if BUILDFLAG(ENABLE_CONTAINERS)
+  if (change.type() != TabStripModelChange::kSelectionOnly)
+    ScheduleContainerGroups();
+#endif
 
   if (!ShouldShowTreeTabs()) {
     return;

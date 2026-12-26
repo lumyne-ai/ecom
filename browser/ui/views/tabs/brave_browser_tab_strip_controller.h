@@ -7,8 +7,14 @@
 #define BRAVE_BROWSER_UI_VIEWS_TABS_BRAVE_BROWSER_TAB_STRIP_CONTROLLER_H_
 
 #include <optional>
+#include <string>
 
+#include "base/containers/flat_map.h"
+#include "base/timer/timer.h"
+#include "brave/components/containers/buildflags/buildflags.h"
 #include "chrome/browser/ui/views/tabs/browser_tab_strip_controller.h"
+#include "components/prefs/pref_change_registrar.h"
+#include "components/tab_groups/tab_group_id.h"
 
 namespace tabs {
 class TabInterface;
@@ -70,6 +76,19 @@ class BraveBrowserTabStripController : public BrowserTabStripController {
       const TabStripSelectionChange& selection) override;
 
  private:
+#if BUILDFLAG(ENABLE_CONTAINERS)
+  void ScheduleContainerGroups();
+  void UpdateContainerGroups();
+  void OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) override;
+  void TabGroupedStateChanged(TabStripModel* model,
+                              std::optional<tab_groups::TabGroupId> old_group,
+                              std::optional<tab_groups::TabGroupId> new_group,
+                              tabs::TabInterface* tab,
+                              int index) override;
+  base::flat_map<tab_groups::TabGroupId, std::string> container_groups_;
+  PrefChangeRegistrar container_prefs_;
+  base::OneShotTimer group_timer_;
+#endif
   bool ShouldShowTreeTabs();
 
   void ExpandAllCollapsedAncestors(const tree_tab::TreeTabNodeId& id);
