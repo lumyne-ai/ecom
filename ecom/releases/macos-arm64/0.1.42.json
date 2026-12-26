@@ -35,7 +35,7 @@
   "nativeSmokeTest": false,
   "localUpdateRecoveryVerified": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "devValidation": {
     "verified": true,
     "sourceRevision": "1bd1f9a556179f7a396ecb54d489d9823a17d2cf",
@@ -44,5 +44,7 @@
   "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.42.md",
   "legacyMigrationVerified": true,
   "integrity": "sha512-PFGwPpmoeFUA1mySCnk7QZNowUxg+tUzZZs6rUdDaJfCBB0RcDUwAqukw/TemZMaRaLHbSBHbKquPlMC0q23Mg==",
-  "tarballBytes": 133034940
+  "tarballBytes": 133034940,
+  "publishedAt": "2026-12-26T16:33:04.803Z",
+  "publicPayloadVerified": true
 }
