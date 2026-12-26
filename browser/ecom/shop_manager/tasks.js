@@ -31,6 +31,9 @@ const states = {
   completed: t('已完成', 'Completed'),
   failed: t('已失败', 'Failed'),
 }
+const controlLabel = task => task.panelState === 'running' && task.yieldMs > 0
+  ? t('正在礼让，稍后自动继续', 'Waiting for idle · auto-resume')
+  : states[task.panelState]
 const queryStates = {
   'dialog-pending': t('等待处理网页对话框', 'Waiting for a page dialog'),
   waiting: t('等待页面查询结果', 'Waiting for query results'),
@@ -202,7 +205,7 @@ function syncPreview() {
   const review = task.panelState === 'completed' && hasWindow(task)
   const blocked = task.busy || task.dialogs?.some(d => d.status === 'pending')
   $('preview-title').textContent = task.shopName + ' · ' + expanded.title.textContent
-  $('preview-state').textContent = states[task.panelState]
+  $('preview-state').textContent = controlLabel(task)
   hint.classList.remove('error')
   hint.textContent = task.retainedByUser
     ? t('已由你接管，窗口将保留至手动关闭', 'Yours until you close the window.')
@@ -360,7 +363,7 @@ function renderWindows(tasks) {
     card.task = task
     card.button.dataset.state = task.panelState
     card.title.textContent = task.step || task.tabTitle || task.shopName
-    card.badge.textContent = states[task.panelState]
+    card.badge.textContent = controlLabel(task)
     card.shop.textContent = task.shopName
     card.button.title = t('放大预览', 'Enlarge preview') + ' · ' + card.title.textContent
   }
@@ -450,7 +453,7 @@ function render() {
     detail.className = 'task-tab-id'
     tab.append(title, detail)
     const state = node('td')
-    const badge = node('span', states[task.panelState])
+    const badge = node('span', controlLabel(task))
     badge.className = 'task-state ' + task.panelState
     state.append(badge)
     const stepLabel = task.step || (waiting && t('等待人工处理', 'Waiting for manual action')) ||
@@ -684,7 +687,7 @@ async function act(task, action, tabId, dialog, decision) {
     const result = await command({
       // Show the existing WebContents without reviving a terminal task.
       method: action === 'open-page' ? 'task.show' : 'task.' + action,
-      ...(action === 'handoff' && preview.open && expanded.task.taskId === task.taskId
+      ...(action === 'handoff' && !task.sharedWindow && preview.open && expanded.task.taskId === task.taskId
         ? {inline: true, ...placement()} : {}),
       taskId: task.taskId,
       expectedState: task.panelState,

@@ -127,7 +127,11 @@
 #include "ui/accessibility/ax_node.h"
 #include "ui/accessibility/ax_tree.h"
 #include "ui/accessibility/ax_tree_update.h"
+#include "brave/browser/ecom/input_yield.h"
 #include "ui/base/base_window.h"
+#include "ui/events/event.h"
+#include "ui/events/event_observer.h"
+#include "ui/views/event_monitor.h"
 #include "ui/base/page_transition_types.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/webui/web_ui_util.h"
@@ -1069,6 +1073,7 @@ class TaskPanelView final : public content::WebContentsObserver {
 };
 
 class ShopService final : public base::SupportsUserData::Data,
+                          public ui::EventObserver,
                           public ProfileObserver,
                           public content::JavaScriptDialogManager,
                           public content::DownloadManager::Observer,
@@ -1079,6 +1084,12 @@ class ShopService final : public base::SupportsUserData::Data,
     InvalidateLegacyBuyerChecks();
     LoadTerminalHistory();
     profile_->AddObserver(this);
+    using E = ui::EventType;
+    input_monitor_ = views::EventMonitor::CreateApplicationMonitor(
+        this, gfx::NativeWindow(),
+        {E::kMouseMoved, E::kMouseDragged, E::kMousePressed, E::kMouseReleased,
+         E::kKeyPressed, E::kKeyReleased, E::kMousewheel, E::kScroll,
+         E::kTouchPressed, E::kTouchMoved, E::kTouchReleased});
     timer_.Start(
         FROM_HERE, base::Seconds(15),
         base::BindRepeating(&ShopService::ScheduleChecks, weak_.GetWeakPtr(),
@@ -1090,6 +1101,8 @@ class ShopService final : public base::SupportsUserData::Data,
     }
   }
   void OnProfileWillBeDestroyed(Profile*) override {
+    input_monitor_.reset();
+    leave_timer_.Stop();
     timer_.Stop();
     pump_timer_.Stop();
     task_timer_.Stop();
@@ -1873,6 +1886,34 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     const auto method = Field(request, "method");
     PruneClosedTasks();
+    if (!from_panel && method == "task.input-state") {
+      auto host = content::DevToolsAgentHost::GetForId(Field(request, "targetId"));
+      auto* page = host ? host->GetWebContents() : nullptr;
+      auto* tab = page ? tabs::TabInterface::MaybeGetFromContents(page) : nullptr;
+      if (!tab || page->GetBrowserContext() != profile_ ||
+          !tab->GetBrowserWindowInterface()) {
+        std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
+        return;
+      }
+      auto state = base::DictValue()
+          .Set("ok", true)
+          .Set("targetId", host->GetId())
+          .Set("tabId", TaskTabId(page))
+          .Set("containerId", containers::GetContainerIdForWebContents(page))
+          .Set("windowId", tab->GetBrowserWindowInterface()->GetSessionID().id())
+          .Set("yieldMs", Remaining(page))
+          .Set("inputRevision", ActivityFor(page).revision());
+      for (const auto& [owner, candidate] : tasks_) {
+        if (FindTaskTab(candidate, TaskTabId(page)) == page) {
+          state.Set("taskId", owner);
+          state.Set("agentControlled", candidate.control == TaskControl::kAgent &&
+                       !candidate.busy && candidate.page.get() == page);
+          break;
+        }
+      }
+      std::move(reply).Run(std::move(state));
+      return;
+    }
     if (method == "task.list") {
       std::move(reply).Run(ListTasks(request.FindBool("includeFailed").value_or(false)));
       return;
@@ -1940,6 +1981,11 @@ class ShopService final : public base::SupportsUserData::Data,
       }
     }
     if (method == "task.dialog-respond" || method == "task.dialog-takeover") {
+      if (!from_panel && method == "task.dialog-respond" &&
+          Remaining(task.page.get()) > 0) {
+        std::move(reply).Run(TaskError("TASK_YIELDING"));
+        return;
+      }
       RespondToTaskDialog(id, task, request, from_panel, std::move(reply));
       return;
     }
@@ -1970,6 +2016,14 @@ class ShopService final : public base::SupportsUserData::Data,
     auto* requested_page = tab_id ? FindTaskTab(task, *tab_id) : task.page.get();
     if (tab_id && !requested_page) {
       std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
+      return;
+    }
+    if (!from_panel && requested_page &&
+        (method == "task.click" || method == "task.fill" ||
+         method == "task.close" || method == "task.session-login" ||
+         method == "task.taobao-page") &&
+        Remaining(requested_page) > 0) {
+      std::move(reply).Run(TaskError("TASK_YIELDING"));
       return;
     }
     if (task.presentation && task.presentation->attached() &&
@@ -2037,7 +2091,9 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(std::move(receipt));
       return;
     }
-    if (method == "task.close" && task.retained_by_user) {
+    if (method == "task.close" && (task.retained_by_user ||
+        (task.shared_window && requested_page && task.window &&
+         task.window->GetTabStripModel()->GetActiveWebContents() == requested_page))) {
       std::move(reply).Run(TaskError("TASK_HUMAN_CONTROL"));
       return;
     }
@@ -2070,7 +2126,8 @@ class ShopService final : public base::SupportsUserData::Data,
         }
         SelectTaskTab(task, *tab_id);
       }
-      const bool embedded = panel && request.FindBool("inline").value_or(false);
+      const bool embedded = !task.shared_window && panel &&
+                            request.FindBool("inline").value_or(false);
       if (!embedded && task.control != TaskControl::kHuman) {
         SetTaskControl(task, TaskControl::kWaiting);
       }
@@ -2099,7 +2156,7 @@ class ShopService final : public base::SupportsUserData::Data,
         std::move(reply).Run(TaskError("TASK_HANDOFF_REQUIRED"));
         return;
       }
-      if (task.window && task.window->GetWindow()) {
+      if (!task.shared_window && task.window && task.window->GetWindow()) {
         task.window->GetWindow()->Hide();
       }
       SetTaskControl(task, TaskControl::kAgent);
@@ -2206,7 +2263,7 @@ class ShopService final : public base::SupportsUserData::Data,
   bool HasLiveTaskWindow(BrowserWindowInterface* window) const {
     return std::ranges::any_of(tasks_, [&](const auto& entry) {
       const auto& task = entry.second;
-      return task.window.get() == window && !IsTerminal(task.control) &&
+      return !task.shared_window && task.window.get() == window && !IsTerminal(task.control) &&
              TaskTabMatches(task);
     });
   }
@@ -2253,6 +2310,7 @@ class ShopService final : public base::SupportsUserData::Data,
 
   struct PageTask {
     std::unique_ptr<TaskPanelView> presentation;
+    std::optional<int> shared_window;
     base::WeakPtr<BrowserWindowInterface> window;
     base::WeakPtr<content::WebContents> page;
     GURL page_url;
@@ -2301,6 +2359,81 @@ class ShopService final : public base::SupportsUserData::Data,
     base::ListValue downloads;
     std::map<int, TaskDialog> dialogs;
   };
+
+  struct ActivityData : public base::SupportsUserData::Data {
+    InputYield activity;
+  };
+  static InputYield& ActivityFor(content::WebContents* page) {
+    static constexpr char key[] = "ecom.input-yield";
+    if (!page->GetUserData(key)) {
+      page->SetUserData(key, std::make_unique<ActivityData>());
+    }
+    return static_cast<ActivityData*>(page->GetUserData(key))->activity;
+  }
+  static int64_t NowMs() {
+    return base::TimeTicks::Now().since_origin().InMilliseconds();
+  }
+  static int Remaining(content::WebContents* page) {
+    return page ? ActivityFor(page).Remaining(NowMs()) : 0;
+  }
+
+  // Only native application events reach the monitor. Renderer JavaScript and
+  // CDP input do not move the OS pointer or renew a human activity lease.
+  void OnEvent(const ui::Event& event) override {
+    if (!profile_ || !input_monitor_) {
+      return;
+    }
+    ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+        [&](BrowserWindowInterface* browser) {
+          if (browser->GetProfile() != profile_ || !browser->IsActive() ||
+              !browser->GetWindow() || !browser->GetTabStripModel()) {
+            return true;
+          }
+          auto* page = browser->GetTabStripModel()->GetActiveWebContents();
+          if (!page || (!event.IsKeyEvent() &&
+                        !browser->GetWindow()->GetBounds().Contains(
+                            input_monitor_->GetLastMouseLocation()))) {
+            return false;
+          }
+          if (interacting_ && interacting_.get() != page) {
+            ActivityFor(interacting_.get()).Leave(NowMs());
+          }
+          interacting_ = page->GetWeakPtr();
+          const bool strong = event.type() != ui::EventType::kMouseMoved;
+          ActivityFor(page).Activity(NowMs(), strong);
+          keyboard_activity_ = event.IsKeyEvent();
+          if (strong) {
+            for (auto& [id, task] : tasks_) {
+              if (task.page.get() == page) {
+                task.snapshot_id.clear();
+              }
+            }
+          }
+          if (!leave_timer_.IsRunning()) {
+            leave_timer_.Start(FROM_HERE, base::Milliseconds(100), this,
+                               &ShopService::CheckDeparture);
+          }
+          return false;
+        });
+  }
+
+  void CheckDeparture() {
+    auto* page = interacting_.get();
+    if (Remaining(page)) {
+      auto* tab = tabs::TabInterface::MaybeGetFromContents(page);
+      auto* browser = tab ? tab->GetBrowserWindowInterface() : nullptr;
+      if (browser && browser->IsActive() && browser->GetTabStripModel() &&
+          browser->GetTabStripModel()->GetActiveWebContents() == page &&
+          browser->GetWindow() && (keyboard_activity_ ||
+          browser->GetWindow()->GetBounds().Contains(
+              input_monitor_->GetLastMouseLocation()))) {
+        return;
+      }
+      ActivityFor(page).Leave(NowMs());
+    }
+    interacting_.reset();
+    leave_timer_.Stop();
+  }
 
   static content::JavaScriptDialogManager* NativeDialogs(
       content::WebContents* page) {
@@ -2698,6 +2831,9 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("targetId", task.target_id)
         .Set("tabId", task.archived ? base::Value() : base::Value(task.tab_id))
         .Set("tabTitle", TaskTabTitle(task))
+        .Set("sharedWindow", task.shared_window.has_value())
+        .Set("yieldMs", task.control == TaskControl::kAgent ? Remaining(task.page.get()) : 0)
+        .Set("inputRevision", task.page ? ActivityFor(task.page.get()).revision() : 0)
         .Set("tabOpen", TaskTabMatches(task))
         .Set("retainedByUser", task.retained_by_user && TaskTabMatches(task))
         .Set("tabs", TaskTabs(task))
@@ -3036,6 +3172,9 @@ class ShopService final : public base::SupportsUserData::Data,
 
   bool EmbedTask(PageTask& task, content::WebContents* panel,
                  const base::DictValue& request) {
+    if (task.shared_window) {
+      return false;
+    }
     if (!task.presentation || !task.presentation->attached()) {
       for (const auto& [id, other] : tasks_) {
         if (&other != &task && other.presentation &&
@@ -3098,9 +3237,14 @@ class ShopService final : public base::SupportsUserData::Data,
       return TaskError("CONTAINER_NOT_FOUND");
     }
     const bool login = request.FindBool("sessionLogin").value_or(false);
+    const auto shared = request.FindInt("windowId");
+    if (request.contains("windowId") &&
+        (!shared || *shared <= 0 || login || research || defer)) {
+      return TaskError("INVALID_ARGUMENT");
+    }
     if (const auto existing = tasks_.find(id); existing != tasks_.end()) {
       auto& task = existing->second;
-      return task.session_login == login && task.container_id == container_id &&
+      return task.shared_window == shared && task.session_login == login && task.container_id == container_id &&
                      task.initial_url == url &&
                      (TaskTabMatches(task) || IsTerminal(task.control))
                  ? TaskReceipt(id, task)
@@ -3123,12 +3267,12 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     std::string error;
     base::WeakPtr<BrowserWindowInterface> window;
-    auto page = CreateBackgroundContainerTab(container_id, url, window, error);
+    auto page = CreateBackgroundContainerTab(container_id, url, window, error, shared);
     if (!page) {
       return TaskError(std::move(error));
     }
     auto it = tasks_.emplace(
-        id, PageTask{.window = window,
+        id, PageTask{.shared_window = shared, .window = window,
                      .page = page,
                      .page_url = url,
                      .container_id = container_id,
@@ -4490,7 +4634,7 @@ class ShopService final : public base::SupportsUserData::Data,
       const std::string& id,
       const GURL& site,
       base::WeakPtr<BrowserWindowInterface>& window,
-      std::string& error) {
+      std::string& error, std::optional<int> shared = std::nullopt) {
     // Bind the empty tab to the account before the CLI navigates it.
     const auto config = content::StoragePartitionConfig::Create(
         profile_, containers::kContainersStoragePartitionDomain, id, false);
@@ -4507,6 +4651,32 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     PinUrlRoutingPage(contents.get());
     auto page = contents->GetWeakPtr();
+    if (shared) {
+      ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+          [&](BrowserWindowInterface* candidate) {
+            if (candidate->GetProfile() != profile_ ||
+                candidate->GetSessionID().id() != *shared ||
+                candidate->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
+                candidate->IsDeleteScheduled() || !candidate->GetWindow() ||
+                !candidate->GetWindow()->IsVisible() || HasLiveTaskWindow(candidate) ||
+                !candidate->GetTabStripModel()->GetActiveWebContents()) {
+              return true;
+            }
+            window = candidate->GetWeakPtr();
+            return false;
+          });
+      if (!window) {
+        error = "BROWSER_WINDOW_REQUIRED";
+        return {};
+      }
+      window->GetTabStripModel()->AddWebContents(
+          std::move(contents), TabStripModel::kNoTab,
+          ui::PAGE_TRANSITION_FROM_API, ADD_NONE);
+      if (!page) {
+        error = "CONTAINER_NAVIGATION_FAILED";
+      }
+      return page;
+    }
     // A normal tab strip preserves container and popup semantics. Keep its
     // native window hidden until an explicit locate or takeover request.
     if (GetBrowserWindowCreationStatusForProfile(*profile_) !=
@@ -5843,6 +6013,10 @@ class ShopService final : public base::SupportsUserData::Data,
   std::map<std::string, PendingCheck> loaders_;
   std::map<std::string, DeletePlan> delete_plans_;
   std::map<std::string, PageTask> tasks_;
+  base::WeakPtr<content::WebContents> interacting_;
+  bool keyboard_activity_ = false;
+  base::RepeatingTimer leave_timer_;
+  std::unique_ptr<views::EventMonitor> input_monitor_;
   std::map<std::string, std::unique_ptr<SellerOpen>> seller_opens_;
   base::ScopedObservation<content::DownloadManager,
                           content::DownloadManager::Observer>
