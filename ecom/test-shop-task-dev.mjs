@@ -324,7 +324,7 @@ async function clickPanel(selector) {
   const position = await eventually(async () => {
     const point = await evaluatePanel(`(() => {
       const button = document.querySelector(${JSON.stringify(selector)});
-      if (!button || button.disabled) return null;
+      if (!button || button.disabled || !button.getClientRects().length) return null;
       button.scrollIntoView({block:'nearest', inline:'nearest'});
       const rect = button.getBoundingClientRect();
       return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
@@ -948,8 +948,32 @@ async function verifyTasks() {
     const pageState = async () => (await call(first, 'Runtime.evaluate', {
       expression:"[document.visibilityState, document.querySelector('#note').value]", returnByValue:true,
     })).result.result.value;
-    assert.deepEqual(await pageState(), ['visible', 'Human value']);
+    const windowInfo = async () => (await browserCall('Browser.getWindowForTarget',
+      {targetId:first.targetId})).result;
+    const {windowId} = await windowInfo();
+    const checkVisibility = (visible) => eventually(async () => {
+      const current = await windowInfo();
+      const [visibility, value] = await pageState();
+      assert.equal(current.windowId, windowId);
+      assert.equal(value, 'Human value');
+      // Chromium reports maximized in preference to minimized when both
+      // are true on macOS. Check the actual document on each transition.
+      if ((visible && current.bounds.windowState === 'minimized') ||
+          visibility !== (visible ? 'visible' : 'hidden')) {
+        throw Object.assign(new Error(`Window ${current.bounds.windowState}, page ${visibility}`),
+          {code:'WINDOW_TRANSITION'});
+      }
+    }, ['WINDOW_TRANSITION']);
+    const minimize = async () => {
+      await browserCall('Browser.setWindowBounds', {windowId, bounds:{windowState:'minimized'}});
+      await checkVisibility(false);
+    };
+    await checkVisibility(true);
+    if (await evaluatePanel("document.querySelector('#records').getAttribute('aria-pressed') !== 'true'"))
+      await clickPanel('#records');
+    await minimize();
     await clickPanel(row + ' [data-action="open-page"]');
+    await checkVisibility(true);
     const reviewed = await run('task', 'status', '--task-id', first.taskId);
     assert.equal(reviewed.targetId, first.targetId);
     assert.equal(reviewed.panelState, 'completed');
@@ -960,9 +984,7 @@ async function verifyTasks() {
     await panelRow(second, 'running');
     if (process.env.ECOM_TEST_TASK_RETENTION === '1') {
       assert(!verifyQuery, 'Run the retention case with --panel alone');
-      const {windowId} = (await browserCall('Browser.getWindowForTarget',
-        {targetId:first.targetId})).result;
-      await browserCall('Browser.setWindowBounds', {windowId, bounds:{windowState:'minimized'}});
+      await minimize();
       const unattended = await run('task', 'finish', '--task-id', second.taskId);
       assert.equal(unattended.retainedByUser, false);
       const start = Date.now();
@@ -981,7 +1003,7 @@ async function verifyTasks() {
         assert(Date.now() - start < 320000, 'Unclaimed window did not expire');
       }
       await clickPanel(row + ' [data-action="open-page"]');
-      assert.deepEqual(await pageState(), ['visible', 'Human value']);
+      await checkVisibility(true);
       console.log('Claimed window preserved, unattended window closed after', Date.now() - start, 'ms');
     }
     console.log('Verified task panel entry, shop and tab identity, waiting, UI takeover and return, and completed state.');
