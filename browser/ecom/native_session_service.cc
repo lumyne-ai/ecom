@@ -1304,7 +1304,7 @@ class NativeSessionService final : public ProfileObserver {
     loader->SetTimeoutDuration(base::Seconds(20));
     loader->SetAllowHttpErrorResults(true);
     auto* pending = loader.get();
-    if (!ManagedReadPage(profile_, id, container_id, origin_.GetURL(), true,
+    if (!ManagedApiRead(profile_, id, container_id, origin_.GetURL(), true,
                          "running|session.get · 请求中")) {
       Fail(id, "TASK_OPEN_FAILED");
       return;
@@ -1333,7 +1333,7 @@ class NativeSessionService final : public ProfileObserver {
         : status == 401 ? "AUTH_REQUIRED" : status == 403 ? "ACCESS_RESTRICTED"
         : status == 200 ? "NON_JSON_RESPONSE" : "REQUEST_FAILED";
     const char* state = json ? "completed" : ManagedReadFailureState(code);
-    auto* owned = ManagedReadPage(profile_, id, container_id, origin_.GetURL(), false,
+    const bool owned = ManagedApiRead(profile_, id, container_id, origin_.GetURL(), false,
         std::string(state) + "|session.get · HTTP " + std::to_string(status) +
             (json ? std::string() : " · " + code));
     if (!owned || !json) {

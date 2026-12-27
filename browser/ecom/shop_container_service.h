@@ -44,6 +44,11 @@ void RunShopCommand(Profile* profile,
                     std::string request,
                     base::OnceCallback<void(std::string)> callback);
 // Available through the authenticated native mailbox.
+// Network-only reads allocate a tab only when a user action is required.
+bool ManagedApiRead(Profile* profile, const std::string& id,
+                    const std::string& container, const GURL& origin,
+                    bool create, std::string_view outcome,
+                    const GURL* challenge = nullptr);
 content::WebContents* ManagedReadPage(Profile* profile, const std::string& id,
                                       const std::string& container, const GURL& url,
                                       bool create, std::string_view outcome);

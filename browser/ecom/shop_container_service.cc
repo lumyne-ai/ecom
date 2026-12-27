@@ -1816,6 +1816,50 @@ class ShopService final : public base::SupportsUserData::Data,
     Send(std::move(callback), Error("UNSUPPORTED_COMMAND"));
   }
 
+  bool ApiRead(const std::string& id, const std::string& container,
+               const GURL& origin, bool create, std::string_view outcome,
+               const GURL* challenge) {
+    if (create) {
+      PruneClosedTasks();
+      if (tasks_.contains(id)) {
+        return false;
+      }
+      OpenTask(id, base::DictValue().Set("containerId", container)
+                                    .Set("url", origin.spec()),
+               false, false, true);
+    }
+    auto it = tasks_.find(id);
+    if (it == tasks_.end()) {
+      return false;
+    }
+    auto& task = it->second;
+    if (!task.api_only || task.control != TaskControl::kAgent ||
+        task.container_id != container || task.initial_url != origin) {
+      return false;
+    }
+    if (outcome.starts_with("waiting|")) {
+      // Keep the original ID, timestamps and container through the handoff.
+      const auto routing = ResolveUrlRouting(profile_, origin, container);
+      std::string error;
+      if (!containers::GetContainerFromPrefs(*profile_->GetPrefs(), container) ||
+          (!routing.empty() && (!routing.FindBool("available").value_or(false) ||
+                                Field(routing, "containerId") != container)) ||
+          !AttachTaskPage(task, error)) {
+        UpdateRead(task, "failed|TASK_OPEN_FAILED");
+        return false;
+      }
+      task.api_only = false;
+      UpdateRead(task, outcome);
+      if (challenge && challenge->is_valid()) {
+        task.page->GetController().LoadURL(*challenge, content::Referrer(),
+                                            ui::PAGE_TRANSITION_FROM_API, {});
+      }
+      return true;
+    }
+    UpdateRead(task, outcome);
+    return true;
+  }
+
   content::WebContents* ReadPage(const std::string& id, const std::string& container,
                                  const GURL& url, bool create, std::string_view outcome) {
     if (create) {
@@ -1829,25 +1873,8 @@ class ShopService final : public base::SupportsUserData::Data,
     if (!task.read_page || task.read_page.get() != task.page.get() ||
         task.container_id != container || task.initial_url != url ||
         task.control != TaskControl::kAgent || !TaskTabMatches(task)) return nullptr;
-    task.last_activity = base::TimeTicks::Now();
-    const auto split = outcome.find('|');
-    task.query_step = std::string(split == std::string_view::npos ? outcome : outcome.substr(split + 1));
-    outcome = outcome.substr(0, split);
     auto* page = task.page.get();
-    if (outcome == "completed" || outcome == "failed") {
-      const bool failed = outcome == "failed";
-      if (failed) {
-        task.failure_reason = task.query_step;
-        task.query_step.clear();
-      }
-      EndTask(task, failed ? TaskControl::kFailed : TaskControl::kCompleted);
-      TrimTerminalTasks();
-      SaveTerminalHistory();
-    } else if (outcome == "waiting") {
-      task.query_status = task.query_step.ends_with("VERIFICATION_REQUIRED")
-                              ? "verification-required" : "login-required";
-      SetTaskControl(task, TaskControl::kWaiting);
-    }
+    UpdateRead(task, outcome);
     return page;
   }
 
@@ -1975,6 +2002,10 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     if (method == "task.status") {
       std::move(reply).Run(TaskReceipt(id, task));
+      return;
+    }
+    if (task.api_only && !IsTerminal(task.control)) {
+      std::move(reply).Run(TaskError("TASK_BUSY"));
       return;
     }
     // Status, list and preview are observations, never keep-alives.
@@ -2376,6 +2407,7 @@ class ShopService final : public base::SupportsUserData::Data,
     base::TimeTicks login_verified_at;
     bool agreement_dispatched = false;
     content::WeakDocumentPtr login_document;
+    bool api_only = false;
     bool archived = false;
     bool downloads_truncated = false;
     std::vector<TaskTab> other_tabs;
@@ -2873,7 +2905,7 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("containerId", task.container_id)
         .Set("shopName", container ? container->name : task.shop_name)
         .Set("targetId", task.target_id)
-        .Set("tabId", task.archived ? base::Value() : base::Value(task.tab_id))
+        .Set("tabId", (task.archived || task.api_only) ? base::Value() : base::Value(task.tab_id))
         .Set("tabTitle", TaskTabTitle(task))
         .Set("sharedWindow", task.shared_window.has_value())
         .Set("yieldMs", task.control == TaskControl::kAgent ? Remaining(task.page.get()) : 0)
@@ -2901,6 +2933,27 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("frameOrigin", task.frame_origin)
         .Set("frameStatus", task.frame_status)
         .Set("busy", task.busy);
+  }
+
+  void UpdateRead(PageTask& task, std::string_view outcome) {
+    task.last_activity = base::TimeTicks::Now();
+    const auto split = outcome.find('|');
+    task.query_step = std::string(split == std::string_view::npos ? outcome : outcome.substr(split + 1));
+    outcome = outcome.substr(0, split);
+    if (outcome == "completed" || outcome == "failed") {
+      const bool failed = outcome == "failed";
+      if (failed) {
+        task.failure_reason = task.query_step;
+        task.query_step.clear();
+      }
+      EndTask(task, failed ? TaskControl::kFailed : TaskControl::kCompleted);
+      TrimTerminalTasks();
+      SaveTerminalHistory();
+    } else if (outcome == "waiting") {
+      task.query_status = task.query_step.ends_with("VERIFICATION_REQUIRED")
+                              ? "verification-required" : "login-required";
+      SetTaskControl(task, TaskControl::kWaiting);
+    }
   }
 
   void EndTask(PageTask& task, TaskControl control) {
@@ -2998,7 +3051,8 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     TrimTerminalTasks();
     std::erase_if(tasks_, [](const auto& entry) {
-      return !entry.second.page && !entry.second.query && !entry.second.busy &&
+      return !entry.second.api_only && !entry.second.page &&
+             !entry.second.query && !entry.second.busy &&
              !IsTerminal(entry.second.control);
     });
   }
@@ -3125,7 +3179,8 @@ class ShopService final : public base::SupportsUserData::Data,
       if (!include_failed && task.control == TaskControl::kFailed) {
         continue;
       }
-      if (TaskTabMatches(task) || !task.other_tabs.empty() || IsTerminal(task.control)) {
+      if (task.api_only || TaskTabMatches(task) || !task.other_tabs.empty() ||
+          IsTerminal(task.control)) {
         list.Append(TaskReceipt(id, task));
       }
     }
@@ -3266,8 +3321,29 @@ class ShopService final : public base::SupportsUserData::Data,
     return true;
   }
 
+  bool AttachTaskPage(PageTask& task, std::string& error) {
+    auto page = CreateBackgroundContainerTab(task.container_id, task.initial_url,
+                                             task.window, error, task.shared_window);
+    if (!page) {
+      return false;
+    }
+    task.page = page;
+    task.target_id = content::DevToolsAgentHost::GetOrCreateFor(page.get())->GetId();
+    task.tab_id = tabs::TabInterface::GetFromContents(page.get())->GetHandle().raw_value();
+    task.keep_awake = ProtectMemoryPageTask(page.get());
+    if (!task_timer_.IsRunning()) {
+      task_timer_.Start(FROM_HERE, base::Seconds(1), this,
+                        &ShopService::ReapIdleTasks);
+    }
+    if (!download_manager_.IsObserving()) {
+      download_manager_.Observe(profile_->GetDownloadManager());
+    }
+    return true;
+  }
+
   base::DictValue OpenTask(const std::string& id,
-                           const base::DictValue& request, bool research = false, bool defer = false) {
+                           const base::DictValue& request, bool research = false, bool defer = false,
+                           bool api_only = false) {
     const auto container_id = Field(request, "containerId");
     const GURL url(Field(request, "url"));
     const bool loopback =
@@ -3310,33 +3386,26 @@ class ShopService final : public base::SupportsUserData::Data,
          Field(routing, "containerId") != container_id)) {
       return TaskError("URL_CONTAINER_CONFLICT");
     }
+    PageTask task{.shared_window = shared,
+                  .page_url = url,
+                  .container_id = container_id,
+                  .shop_name = container->name,
+                  .initial_url = url,
+                  .api_only = api_only};
+    if (api_only) {
+      auto it = tasks_.emplace(id, std::move(task)).first;
+      return TaskReceipt(id, it->second);
+    }
     std::string error;
-    base::WeakPtr<BrowserWindowInterface> window;
-    auto page = CreateBackgroundContainerTab(container_id, url, window, error, shared);
-    if (!page) {
+    if (!AttachTaskPage(task, error)) {
       return TaskError(std::move(error));
     }
-    auto it = tasks_.emplace(
-        id, PageTask{.shared_window = shared, .window = window,
-                     .page = page,
-                     .page_url = url,
-                     .container_id = container_id,
-                     .shop_name = container->name,
-                     .initial_url = url,
-                     .target_id = content::DevToolsAgentHost::GetOrCreateFor(page.get())->GetId(),
-                     .tab_id = tabs::TabInterface::GetFromContents(page.get())->GetHandle().raw_value(),
-                     .keep_awake = ProtectMemoryPageTask(page.get())}).first;
+    auto page = task.page;
+    auto it = tasks_.emplace(id, std::move(task)).first;
     it->second.session_login = login;
     if (research) {
       page->SetAudioMuted(true);
       it->second.research = std::make_unique<NativeRead>(page.get());
-    }
-    if (!task_timer_.IsRunning()) {
-      task_timer_.Start(FROM_HERE, base::Seconds(1), this,
-                        &ShopService::ReapIdleTasks);
-    }
-    if (!download_manager_.IsObserving()) {
-      download_manager_.Observe(profile_->GetDownloadManager());
     }
     if (defer) {
       it->second.read_page = page;
@@ -6443,6 +6512,13 @@ void RunShopCommand(Profile* profile, std::string request, Reply callback) {
     return;
   }
   GetShopService(profile)->Run(parsed->GetDict(), std::move(callback));
+}
+
+bool ManagedApiRead(Profile* profile, const std::string& id,
+                    const std::string& container, const GURL& origin,
+                    bool create, std::string_view outcome, const GURL* challenge) {
+  return GetShopService(profile)->ApiRead(id, container, origin, create, outcome,
+                                          challenge);
 }
 
 content::WebContents* ManagedReadPage(Profile* profile, const std::string& id,
