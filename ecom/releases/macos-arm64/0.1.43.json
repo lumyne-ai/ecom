@@ -35,7 +35,7 @@
   "nativeSmokeTest": false,
   "localUpdateRecoveryVerified": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "tarballBytes": 133027466,
   "integrity": "sha512-bh1/xOnuBkKnPLQ/lUoF7CPCQtZB3NYJDCC70Zac3Qq2CfxG7C+oQ8W8rgKxKNdNsMubOhM5UfZn8/CuDLGbrw==",
   "legacyMigrationVerified": true,
@@ -44,5 +44,7 @@
     "sourceRevision": "41f006b10465ed3199e5de4a9a0f0e103078358a",
     "evidencePath": "docs/ecom/release-evidence/dev-0.1.43.md"
   },
-  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.43.md"
+  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.43.md",
+  "publishedAt": "2026-12-27T04:05:51.272Z",
+  "publicPayloadVerified": true
 }
