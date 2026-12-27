@@ -282,13 +282,18 @@ menu.setAttribute('aria-label', t('容器', 'Containers'))
 let selectedContainer = ''
 let menuKey = ''
 const hasWindow = task => task.tabOpen && !task.archived
+const isRequest = task => task.tabId === null && !task.archived
+const runningRequest = task => isRequest(task) && task.panelState === 'running'
+const isActive = task => hasWindow(task) || runningRequest(task)
+const requests = node('div')
+$('window-strip').before(requests)
 
 function renderMenu() {
   const groups = new Map()
   for (const task of current) {
-    if (!hasWindow(task) && task.containerId !== selectedContainer) continue
+    if (!isActive(task) && task.containerId !== selectedContainer) continue
     const group = groups.get(task.containerId) ?? {name: task.shopName, count: 0}
-    if (hasWindow(task)) group.count++
+    if (isActive(task)) group.count++
     groups.set(task.containerId, group)
   }
   if (!groups.has(selectedContainer)) selectedContainer = ''
@@ -297,7 +302,7 @@ function renderMenu() {
   if (key !== menuKey) {
     menuKey = key
     const focus = document.activeElement?.dataset.container
-    const total = current.filter(hasWindow).length
+    const total = current.filter(isActive).length
     const options = [['', {name: t('全部容器', 'All containers'), count: total}], ...entries]
     menu.replaceChildren(...options.map(([id, {name, count}]) => {
       const button = node('button')
@@ -330,13 +335,16 @@ menu.addEventListener('click', event => {
 
 function renderWindows(tasks) {
   const open = tasks.filter(hasWindow)
+  const running = tasks.filter(runningRequest)
+  requests.replaceChildren(...running.map(task =>
+    node('p', [task.shopName, task.tabTitle, task.step].filter(Boolean).join(' · '))))
   for (const [id, card] of cards) {
     if (!open.some(task => task.taskId === id && task.tabId === card.task.tabId)) {
       card.button.remove()
       cards.delete(id)
     }
   }
-  $('no-windows').hidden = !loaded || open.length > 0
+  $('no-windows').hidden = !loaded || open.length > 0 || running.length > 0
   const grid = $('window-strip')
   for (const [index, task] of open.entries()) {
     let card = cards.get(task.taskId)
@@ -455,6 +463,7 @@ function render() {
     const title = node('bdi', task.tabTitle)
     const detail = node('small', task.archived
       ? t('历史记录 · 原标签未关联', 'History · Original tab not linked')
+      : isRequest(task) ? t('接口请求', 'API request')
       : `#${task.tabId}${task.tabOpen ? '' : t(' · 已关闭', ' · Closed')}`)
     detail.className = 'task-tab-id'
     tab.append(title, detail)
