@@ -133,7 +133,9 @@ export function resolve(item, schema) {
         : [value]
     const matches = fields.filter(
       (f) =>
-        (p.labels ? f.label === k : f.name === 'p-' + k) &&
+        (p.labels
+          ? f.label === k && (!Object.hasOwn(p.attributeIds ?? {}, k) || f.name === 'p-' + p.attributeIds[k])
+          : f.name === 'p-' + k) &&
         (f.uiType === 'input' || values.every((v) => f.dataSource?.some((o) => o.text === v))),
     )
     check(matches.length === 1, key + ' check attribute ID/value ' + k)

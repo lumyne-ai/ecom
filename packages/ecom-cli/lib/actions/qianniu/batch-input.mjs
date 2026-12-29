@@ -99,10 +99,21 @@ export async function prepare(file) {
   const items = []
   if (m.workbook) {
     check(
-      Object.keys(m).every((k) => ['workbook', 'catId'].includes(k)),
+      Object.keys(m).every((k) => ['workbook', 'catId', 'attributeIds'].includes(k)),
       'Use one workbook or product plans',
     )
-    for (const r of await template(asset(file, m.workbook, /\.xlsx$/i))) items.push({ ...r, catId: m.catId })
+    for (const r of await template(asset(file, m.workbook, /\.xlsx$/i))) {
+      if (m.attributeIds) {
+        check(
+          Object.entries(m.attributeIds).every(
+            ([k, v]) => k && typeof v === 'string' && /^\d+(-\d+)*$/.test(v),
+          ),
+          'Map Excel labels to property IDs',
+        )
+        r.p.attributeIds = m.attributeIds
+      }
+      items.push({ ...r, catId: m.catId })
+    }
   } else {
     check(Array.isArray(m.products) && Object.keys(m).length === 1, 'Use products array')
     for (const row of m.products) {

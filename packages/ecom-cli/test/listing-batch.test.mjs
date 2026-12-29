@@ -180,3 +180,25 @@ test('only blank category forms and new draft transport', async (t) => {
     await request({ step, catId: '1', draft })
   assert.deepEqual(calls, ['publish', 'addDraft'])
 })
+
+test('duplicate Excel labels require explicit IDs and still check the option', () => {
+  const body = {
+    id: 101,
+    category: { categorySelect: { leaf: true, id: 1, path: ['A'] } },
+    descRepublicOfSell: { descPageCommitParam: {} },
+  }
+  const fields = ['1', '2'].map((n) => ({
+    label: '空间',
+    name: 'p-' + n,
+    uiType: 'checkbox',
+    required: n === '2',
+    dataSource: [{ value: 3, text: '卧室' }],
+  }))
+  const schema = { body, fields, color: 'newColorSelect' }
+  const item = { key: '001', catId: '1', p: { category: 'A', min: 5, labels: { 空间: '卧室' } } }
+  assert.throws(() => resolve(item, schema), /attribute/)
+  item.p.attributeIds = { 空间: '2' }
+  assert.deepEqual(resolve(item, schema).catProp, { 'p-2': [{ value: 3, text: '卧室' }] })
+  item.p.labels.空间 = '未知'
+  assert.throws(() => resolve(item, schema), /attribute/)
+})
