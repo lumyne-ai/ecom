@@ -7,7 +7,7 @@ description: Ecom 浏览器操作、千牛商品草稿填写与授权网页探�
 
 ## 千牛商品草稿
 
-填写千牛商品并保存草稿时读取 [千牛商品草稿](references/topics/qianniu-listing.md)。通过 listing 命令核对账号与表单、上传图文和 SKU、读取草稿容量并核实保存结果。草稿满额时保留任务并告知用户。
+按单款计划或千牛双表批量保存商品草稿时读取 [千牛商品草稿](references/topics/qianniu-listing.md)。批量使用 listing batch 预检、按摘要执行并逐款回读。单款通过 listing 命令核对账号与表单、上传图文和 SKU、读取草稿容量并核实保存结果。草稿满额时保留任务并告知用户。
 
 ## URL opening rules
 

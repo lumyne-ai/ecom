@@ -32,6 +32,7 @@ const aliases = {
   ],
   stock: [
     '库存',
+    '数量',
     '库存数量',
     '可售库存',
     '可售数量',
@@ -44,6 +45,7 @@ const aliases = {
   ],
   price: [
     '上架价格',
+    '价格',
     '上架价',
     '销售价',
     '销售价格',
@@ -94,27 +96,43 @@ export function guess(cells) {
 }
 export async function scan(file) {
   need(
-    path.isAbsolute(file)
-      && /\.xlsx$/i.test(file)
-      && fs.lstatSync(file).isFile()
-      && fs.statSync(file).size <= 64 * 1024 * 1024,
+    path.isAbsolute(file) &&
+      /\.xlsx$/i.test(file) &&
+      fs.lstatSync(file).isFile() &&
+      fs.statSync(file).size <= 64 * 1024 * 1024,
     'Use a local .xlsx file up to 64 MiB',
   )
   const { default: Excel } = await import('@excel.js/exceljs')
-  const wb = new Excel.stream.xlsx.WorkbookReader(file, {
-    worksheets: 'emit',
-    sharedStrings: 'cache',
-    hyperlinks: 'ignore',
-    styles: 'ignore',
-  })
-  wb.model ??= { sheets: [] }
+  // Inline-string workbooks can lose the last worksheet in the stream reader.
+  // Bound the expanded archive before using the complete document reader.
+  const { default: zip } = await import('yauzl')
+  await new Promise((resolve, reject) =>
+    zip.open(file, { lazyEntries: true }, (err, z) => {
+      if (err) return reject(fail('WORKBOOK_REVIEW', 'Invalid workbook archive'))
+      let size = 0
+      z.on('error', reject)
+        .on('end', resolve)
+        .on('entry', (e) => {
+          size += e.uncompressedSize
+          if (size > 64 * 1024 * 1024 || z.entryCount > 4096) {
+            z.close()
+            return reject(fail('WORKBOOK_REVIEW', 'Workbook exceeds expanded size limits'))
+          }
+          z.readEntry()
+        })
+      z.readEntry()
+    }),
+  )
+  const wb = await new Excel.Workbook().xlsx.readFile(file)
   const sheets = [],
     candidates = []
-  for await (const ws of wb) {
+  for (const ws of wb.worksheets) {
     const sheet = sheets.length + 1,
       rows = []
     need(sheet <= 64, 'Too many worksheets')
-    for await (const row of ws) {
+    need(ws.rowCount <= 10000 && ws.columnCount <= 512, 'Limit the input to the relevant table')
+    for (let n = 1; n <= ws.rowCount; n++) {
+      const row = ws.getRow(n)
       if (!row.actualCellCount) continue
       need(rows.length < 10000 && row.cellCount <= 512, 'Limit the input to the relevant table')
       const cells = {}
@@ -127,7 +145,7 @@ export async function scan(file) {
       const g = guess(cells)
       if (Object.keys(g.map).length >= 2) candidates.push({ sheet, header: row.number, ...g })
     }
-    sheets.push({ sheet, rows })
+    sheets.push({ sheet, name: ws.name, rows })
   }
   return { sheets, candidates }
 }
@@ -135,7 +153,8 @@ export function describe({ sheets, candidates }) {
   return {
     ok: true,
     candidates: candidates.slice(0, 60),
-    sheets: sheets.map(({ sheet, rows }) => ({
+    sheets: sheets.map(({ sheet, name, rows }) => ({
+      name,
       sheet,
       rows: rows.length,
       headers: rows
@@ -171,21 +190,21 @@ export function extract({ sheets, candidates }, p) {
   const rows = sheets.find((s) => s.sheet === sheet)?.rows
   const h = rows?.find((r) => r.line === header)
   need(
-    h
-      && map
-      && required.every((k) => map[k])
-      && Number.isInteger(start)
-      && start > header
-      && Number.isInteger(end)
-      && end >= start,
+    h &&
+      map &&
+      required.every((k) => map[k]) &&
+      Number.isInteger(start) &&
+      start > header &&
+      Number.isInteger(end) &&
+      end >= start,
     'Invalid header or data range',
   )
   const cols = Object.values(map).flat()
   need(
-    cols.length
-      && new Set(cols).size === cols.length
-      && cols.every((i) => Number.isInteger(i) && i > 0 && i <= 512)
-      && Object.keys(map).every(
+    cols.length &&
+      new Set(cols).size === cols.length &&
+      cols.every((i) => Number.isInteger(i) && i > 0 && i <= 512) &&
+      Object.keys(map).every(
         (k) => Object.hasOwn(aliases, k) && (!Array.isArray(map[k]) || (k === 'model' && map[k].length > 0)),
       ),
     'Check distinct column numbers',

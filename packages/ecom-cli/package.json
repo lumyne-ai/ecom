@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@excel.js/exceljs": "0.9.0",
+    "image-size": "2.4.0",
     "yauzl": "3.4.0"
   },
   "bin": {

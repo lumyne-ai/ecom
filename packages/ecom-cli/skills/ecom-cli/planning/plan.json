@@ -1,46 +1,4 @@
 {
-  "language": "zh-CN",
-  "title": "ecom-cli · 千牛商品草稿",
-  "summary": "使用千牛商品草稿，将指定商品资料填入指定店铺并保存。",
-  "revision": 42,
-  "status": "DELIVERED",
-  "input": "指定店铺、商品资料、当前任务及草稿授权",
-  "output": "可回读的草稿编号，或人工处理原因和保留的任务",
-  "steps": [
-    {
-      "name": "核对任务",
-      "input": "店铺与商品资料",
-      "work": "核对目标和类目",
-      "handoff": "已绑定的发布页",
-      "method": "用任务状态核对容器与页面，加载千牛草稿说明。",
-      "evidence": "用户指定店铺和页面身份",
-      "decision": "优先使用已验证读取接口",
-      "exception": "人机验证暂停",
-      "acceptance": "店铺和类目匹配"
-    },
-    {
-      "name": "填写商品",
-      "input": "图文、属性和规格",
-      "work": "上传配图并填表",
-      "handoff": "商品预览",
-      "method": "通过 CDP 操作平台控件，按规格编码和素材编号核对。",
-      "evidence": "商品资料和平台必填标记",
-      "decision": "取最低价，启用默认多件优惠",
-      "exception": "遇到冲突停止重入",
-      "acceptance": "无遗漏、价格库存一致"
-    },
-    {
-      "name": "保存草稿",
-      "input": "已核对表单",
-      "work": "保存并核实新增记录",
-      "handoff": "编号或暂停原因",
-      "method": "接口查容量、页面保存、接口回读。",
-      "evidence": "草稿列表和操作回执",
-      "decision": "满额即停，保留任务",
-      "exception": "结果未知仅查列表",
-      "acceptance": "新编号及标题匹配，未正式发布"
-    }
-  ],
   "knowledgeDesign": {
     "mode": "hybrid",
     "profile": "shareable",
@@ -50,13 +8,55 @@
       "references/topics/qianniu-listing.md"
     ]
   },
-  "openDecisions": [],
-  "scope": "扩展 ecom-cli 和配套 Skill 的千牛草稿章节，覆盖单维 SKU 的新版发布页。",
-  "verification": "单元测试、真实店铺填写和草稿回读，容量满时暂停。",
   "userData": {
     "mode": "stateless",
     "reason": "网页探索复用 Ecom 的任务状态，Skill 不保存会话和调试地址。"
   },
+  "language": "zh-CN",
+  "revision": 43,
+  "title": "ecom-cli · 千牛商品草稿",
+  "summary": "用千牛商品草稿把这批商品保存到指定店铺草稿箱。",
+  "status": "DELIVERED",
+  "input": "已有商品计划、图片、SKU 表、指定店铺",
+  "output": "逐款草稿 ID、验证状态及可恢复进度",
+  "scope": "在 packages/ecom-cli 扩展 listing 命令、契约、测试及配套 SKILL.md、索引、qianniu-listing.md 和流程记录。保持网页单款流程。",
+  "verification": "离线双商品、断点及异常测试，正式版 Ecom 验证店铺、读取类目和草稿。实际新增草稿按授权范围。",
+  "openDecisions": [],
+  "steps": [
+    {
+      "name": "检查整批资料",
+      "input": "商品计划和图包",
+      "work": "生成逐款预览",
+      "handoff": "核对后执行",
+      "method": "按千牛商品草稿主题校验类目、SKU、价格库存和图片",
+      "evidence": "现有 listing 计划和官方双表",
+      "decision": "只接受明确映射",
+      "exception": "缺项返回具体商品",
+      "acceptance": "无写入且能定位问题"
+    },
+    {
+      "name": "逐款保存草稿",
+      "input": "已确认的批次和店铺",
+      "work": "复用 Ecom 会话，上传图片并新建草稿",
+      "handoff": "返回草稿编号",
+      "method": "绑定实例、容器、任务和页面店名，按款串行",
+      "evidence": "已验证的单款发品请求",
+      "decision": "仅允许新增草稿",
+      "exception": "验证或写入不明即暂停",
+      "acceptance": "收到有效草稿编号"
+    },
+    {
+      "name": "核对与恢复",
+      "input": "编号和批次记录",
+      "work": "回读结果，续跑未完成项",
+      "handoff": "逐款回执",
+      "method": "核对标题、规格及图片，按输入指纹隔离进度",
+      "evidence": "千牛草稿页与本地回执",
+      "decision": "跳过完成项",
+      "exception": "不重放未知写入",
+      "acceptance": "区分已验证、待核实和未执行"
+    }
+  ],
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -436,6 +436,15 @@
       "change": "支持千牛商品草稿填写及 Excel 表头映射。",
       "reason": "核对店铺、销售规格和素材，区分填写、保存与发布。",
       "validation": "单元测试覆盖表头映射、最低价、优惠、配图、满额暂停及新草稿回读。",
+      "skillVersion": "0.14.0"
+    },
+    {
+      "revision": 43,
+      "kind": "updated",
+      "date": "2026-12-29",
+      "change": "新增千牛批量草稿预检、分款保存与回读恢复。",
+      "reason": "将单款计划和千牛双表接入同一条草稿流程。",
+      "validation": "双款真实草稿验证，重复执行均跳过。离线覆盖表格、授权、回读及未知结果。",
       "skillVersion": "0.14.0"
     }
   ]

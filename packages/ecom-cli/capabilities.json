@@ -5002,6 +5002,52 @@
         "result": "See qianniu-listing reference for command fields"
       }
     },
+    "listing batch": {
+      "description": "Preview new product drafts or save and verify the reviewed batch",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--digest": {
+          "type": "string"
+        }
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "digest": "Bound product and store fingerprint",
+        "rows": "Per-product verification status and draft IDs"
+      }
+    },
     "listing save": {
       "description": "Save a new draft only and verify a unique new ID",
       "options": {
