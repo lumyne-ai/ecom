@@ -8,6 +8,12 @@ document.documentElement.lang = zh ? 'zh-CN' : 'en'
 const t = (cn, en) => zh ? cn : en
 const $ = id => document.getElementById(id)
 const labels = {
+  'input-title': t('操作礼让 · 自动继续时间（秒）', 'Yield to user · resume delay (seconds)'),
+  'leave-label': t('离开窗口或切换标签', 'Leave window or tab'),
+  'motion-label': t('鼠标移动', 'Pointer movement'),
+  'interaction-label': t('点击、滚动或输入', 'Click, scroll or type'),
+  'save-input': t('保存', 'Save'),
+  'input-note': t('绿点表示运行，黄点表示礼让，蓝点表示已接管，红点表示等待处理。主动接管后需手动归还。', 'Green means running, amber yielding, blue user control and red waiting. Return control manually after takeover.'),
   'list-heading': t('需要你处理', 'Needs your attention'),
   records: t('任务记录', 'Task history'),
   'no-windows': t('当前没有打开的任务窗口', 'No task windows open'),
@@ -31,6 +37,9 @@ const states = {
   completed: t('已完成', 'Completed'),
   failed: t('已失败', 'Failed'),
 }
+const controlLabel = task => task.panelState === 'running' && task.yieldMs > 0
+  ? t('正在礼让，稍后自动继续', 'Waiting for idle · auto-resume')
+  : states[task.panelState]
 const queryStates = {
   'dialog-pending': t('等待处理网页对话框', 'Waiting for a page dialog'),
   waiting: t('等待页面查询结果', 'Waiting for query results'),
@@ -173,6 +182,7 @@ document.addEventListener('visibilitychange', () => {
   else placePage()
 })
 const control = $('preview-control')
+const openPageLabel = t('接管原页面', 'Open original page')
 const stopTask = $('preview-stop')
 let expanded
 let previewGeneration = 0
@@ -198,19 +208,26 @@ function syncPreview() {
   const task = expanded.task
   const human = task.panelState === 'human'
   const terminal = ['completed', 'failed'].includes(task.panelState)
+  const review = task.panelState === 'completed' && hasWindow(task)
   const blocked = task.busy || task.dialogs?.some(d => d.status === 'pending')
   $('preview-title').textContent = task.shopName + ' · ' + expanded.title.textContent
-  $('preview-state').textContent = states[task.panelState]
+  $('preview-state').textContent = controlLabel(task)
   hint.classList.remove('error')
-  hint.textContent = human
+  hint.textContent = task.retainedByUser
+    ? t('已由你接管，窗口将保留至手动关闭', 'Yours until you close the window.')
+    : review
+    ? t('在原窗口继续操作，任务保持已完成', 'Continue in the original window. The task stays completed.')
+    : human
     ? t('收起后仍由你控制', 'You retain control until you return it.')
     : t('只读预览 · Esc 收起', 'Read-only · Esc to close')
-  control.hidden = terminal
+  control.hidden = terminal && !review
   control.disabled = Boolean(blocked || actionPending)
-  control.textContent = human ? t('交还给 Agent', 'Return to Agent') : t('接管操作', 'Take over')
+  control.textContent = task.retainedByUser ? t('继续操作', 'Continue here') :
+    review ? openPageLabel :
+    human ? t('交还给 Agent', 'Return to Agent') : t('接管操作', 'Take over')
   control.onclick = () => {
     control.disabled = true
-    act(task, human ? 'resume' : 'handoff', task.tabId)
+    act(task, review ? 'open-page' : human ? 'resume' : 'handoff', task.tabId)
   }
   if (task.dialogs?.some(d => d.status === 'pending')) {
     preview.close()
@@ -265,13 +282,18 @@ menu.setAttribute('aria-label', t('容器', 'Containers'))
 let selectedContainer = ''
 let menuKey = ''
 const hasWindow = task => task.tabOpen && !task.archived
+const isRequest = task => task.tabId === null && !task.archived
+const runningRequest = task => isRequest(task) && task.panelState === 'running'
+const isActive = task => hasWindow(task) || runningRequest(task)
+const requests = node('div')
+$('window-strip').before(requests)
 
 function renderMenu() {
   const groups = new Map()
   for (const task of current) {
-    if (!hasWindow(task) && task.containerId !== selectedContainer) continue
+    if (!isActive(task) && task.containerId !== selectedContainer) continue
     const group = groups.get(task.containerId) ?? {name: task.shopName, count: 0}
-    if (hasWindow(task)) group.count++
+    if (isActive(task)) group.count++
     groups.set(task.containerId, group)
   }
   if (!groups.has(selectedContainer)) selectedContainer = ''
@@ -280,7 +302,7 @@ function renderMenu() {
   if (key !== menuKey) {
     menuKey = key
     const focus = document.activeElement?.dataset.container
-    const total = current.filter(hasWindow).length
+    const total = current.filter(isActive).length
     const options = [['', {name: t('全部容器', 'All containers'), count: total}], ...entries]
     menu.replaceChildren(...options.map(([id, {name, count}]) => {
       const button = node('button')
@@ -313,13 +335,16 @@ menu.addEventListener('click', event => {
 
 function renderWindows(tasks) {
   const open = tasks.filter(hasWindow)
+  const running = tasks.filter(runningRequest)
+  requests.replaceChildren(...running.map(task =>
+    node('p', [task.shopName, task.tabTitle, task.step].filter(Boolean).join(' · '))))
   for (const [id, card] of cards) {
     if (!open.some(task => task.taskId === id && task.tabId === card.task.tabId)) {
       card.button.remove()
       cards.delete(id)
     }
   }
-  $('no-windows').hidden = !loaded || open.length > 0
+  $('no-windows').hidden = !loaded || open.length > 0 || running.length > 0
   const grid = $('window-strip')
   for (const [index, task] of open.entries()) {
     let card = cards.get(task.taskId)
@@ -352,7 +377,7 @@ function renderWindows(tasks) {
     card.task = task
     card.button.dataset.state = task.panelState
     card.title.textContent = task.step || task.tabTitle || task.shopName
-    card.badge.textContent = states[task.panelState]
+    card.badge.textContent = controlLabel(task)
     card.shop.textContent = task.shopName
     card.button.title = t('放大预览', 'Enlarge preview') + ' · ' + card.title.textContent
   }
@@ -438,11 +463,12 @@ function render() {
     const title = node('bdi', task.tabTitle)
     const detail = node('small', task.archived
       ? t('历史记录 · 原标签未关联', 'History · Original tab not linked')
+      : isRequest(task) ? t('接口请求', 'API request')
       : `#${task.tabId}${task.tabOpen ? '' : t(' · 已关闭', ' · Closed')}`)
     detail.className = 'task-tab-id'
     tab.append(title, detail)
     const state = node('td')
-    const badge = node('span', states[task.panelState])
+    const badge = node('span', controlLabel(task))
     badge.className = 'task-state ' + task.panelState
     state.append(badge)
     const stepLabel = task.step || (waiting && t('等待人工处理', 'Waiting for manual action')) ||
@@ -605,7 +631,10 @@ function render() {
     if (task.tabOpen) {
       addAction('show', task.panelState === 'human' ? t('继续操作', 'Continue here') : t('放大预览', 'Enlarge preview'), false)
     }
-    if (task.panelState === 'human') {
+    if (task.panelState === 'completed' && hasWindow(task)) {
+      addAction('open-page', task.retainedByUser ? t('继续操作', 'Continue here') : openPageLabel,
+        task.busy || hasDialog, task.tabId)
+    } else if (task.panelState === 'human') {
       addAction('resume', t('交还给 Agent', 'Return to Agent'), task.busy || hasDialog)
     } else if (!hasDialog && task.tabOpen && ['running', 'waiting'].includes(task.panelState)) {
       addAction('handoff', t('接管', 'Take over'), task.busy)
@@ -617,7 +646,12 @@ function render() {
       const label = node('bdi', member.tabTitle || `#${member.tabId}`)
       related.append(label)
       tab.append(related)
-      addAction('show', t(`定位 #${member.tabId}`, `Locate #${member.tabId}`), false, member.tabId)
+      if (task.panelState === 'completed') {
+        addAction('open-page', `${task.retainedByUser ? t('继续操作', 'Continue here') : openPageLabel} #${member.tabId}`,
+          task.busy || hasDialog, member.tabId)
+      } else {
+        addAction('show', t(`定位 #${member.tabId}`, `Locate #${member.tabId}`), false, member.tabId)
+      }
       if (!hasDialog && ['running', 'waiting'].includes(task.panelState)) {
         addAction('handoff', t(`接管 #${member.tabId}`, `Take over #${member.tabId}`), task.busy, member.tabId)
       }
@@ -633,9 +667,30 @@ function render() {
   $('empty').hidden = !loaded || rows.length > 0
 }
 
+const delayKeys = ['leaveMs', 'motionMs', 'interactionMs']
+$('input-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const values = Object.fromEntries(delayKeys.map(k => [k, Math.round($(k).valueAsNumber * 1000)]))
+  if (values.leaveMs > values.motionMs || values.motionMs > values.interactionMs) {
+    $('input-note').textContent = t('请从左到右设置不递减的时间。', 'Use increasing or equal delays in the order shown.')
+    return
+  }
+  try {
+    const result = await command({method: 'task.input-delays', ...values})
+    if (!result.ok) throw new Error()
+    $('input-note').textContent = t('已保存。', 'Saved. ') + labels['input-note']
+  } catch {
+    $('input-note').textContent = t('保存失败，请重新检查时间。', 'Could not save. Check the delays.')
+  }
+})
+
 async function loadTasks() {
   try {
     const result = await command({method: 'task.list', includeFailed: true})
+    if (result.inputDelays && $('input-settings').hidden) {
+      for (const key of delayKeys) $(key).value = result.inputDelays[key] / 1000
+      $('input-settings').hidden = false
+    }
     if (!result.ok) throw new Error(result.error?.code)
     const tasks = result.tasks.sort((a, b) =>
       (b.createdAt ?? b.updatedAt) - (a.createdAt ?? a.updatedAt) || b.tabId - a.tabId)
@@ -666,8 +721,9 @@ async function act(task, action, tabId, dialog, decision) {
   let failed = false
   try {
     const result = await command({
-      method: 'task.' + action,
-      ...(action === 'handoff' && preview.open && expanded.task.taskId === task.taskId
+      // Show the existing WebContents without reviving a terminal task.
+      method: action === 'open-page' ? 'task.show' : 'task.' + action,
+      ...(action === 'handoff' && !task.sharedWindow && preview.open && expanded.task.taskId === task.taskId
         ? {inline: true, ...placement()} : {}),
       taskId: task.taskId,
       expectedState: task.panelState,
@@ -678,6 +734,10 @@ async function act(task, action, tabId, dialog, decision) {
         ? {promptText: promptDrafts.get(dialog.dialogId)} : {}),
     })
     if (!result.ok) throw new Error(result.error?.code)
+    if (action === 'open-page') {
+      if (!result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')
+      if (preview.open && expanded.task.taskId === task.taskId) preview.close()
+    }
     if (action === 'handoff' && !result.embedded && !result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')
     if (result.embedded && preview.open && expanded.task.taskId === task.taskId &&
         expanded.task.tabId !== result.tabId) {

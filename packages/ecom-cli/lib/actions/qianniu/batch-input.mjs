@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { imageSize } from 'image-size'
 import { asset, check, readPlan, validate, norm } from './plan.mjs'
 import { scan } from './workbook.mjs'
 
@@ -91,6 +90,7 @@ async function template(file) {
   )
 }
 export async function prepare(file) {
+  const { imageSize } = await import('image-size')
   check(
     path.isAbsolute(file) && fs.lstatSync(file).isFile() && fs.statSync(file).size < 2000000,
     'Use absolute batch JSON',

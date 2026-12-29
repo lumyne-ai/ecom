@@ -324,7 +324,7 @@ async function clickPanel(selector) {
   const position = await eventually(async () => {
     const point = await evaluatePanel(`(() => {
       const button = document.querySelector(${JSON.stringify(selector)});
-      if (!button || button.disabled) return null;
+      if (!button || button.disabled || !button.getClientRects().length) return null;
       button.scrollIntoView({block:'nearest', inline:'nearest'});
       const rect = button.getBoundingClientRect();
       return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
@@ -935,9 +935,77 @@ async function verifyTasks() {
     const completed = await run('task', 'finish', '--task-id', first.taskId);
     assert.equal(completed.panelState, 'completed');
     assert.equal(completed.tabOpen, true);
-    assert.deepEqual((await panelRow(first, 'completed')).controls, ['show']);
+    assert.equal(completed.retainedByUser, false);
+    assert.deepEqual((await panelRow(first, 'completed')).controls, ['show', 'open-page']);
+    const row = `tr[data-task-id="${first.taskId}"]`;
+    await clickPanel(`.window-card[data-task-id="${first.taskId}"]`);
+    assert.equal(await evaluatePanel("document.querySelector('#preview').open && !document.querySelector('#preview-control').hidden"), true);
+    await clickPanel('#preview-control');
+    await eventually(async () => {
+      if (await evaluatePanel("document.querySelector('#preview').open"))
+        throw Object.assign(new Error('Waiting for original window'), {code:'PANEL_LOADING'});
+    }, ['PANEL_LOADING']);
+    const pageState = async () => (await call(first, 'Runtime.evaluate', {
+      expression:"[document.visibilityState, document.querySelector('#note').value]", returnByValue:true,
+    })).result.result.value;
+    const windowInfo = async () => (await browserCall('Browser.getWindowForTarget',
+      {targetId:first.targetId})).result;
+    const {windowId} = await windowInfo();
+    const checkVisibility = (visible) => eventually(async () => {
+      const current = await windowInfo();
+      const [visibility, value] = await pageState();
+      assert.equal(current.windowId, windowId);
+      assert.equal(value, 'Human value');
+      // Chromium reports maximized in preference to minimized when both
+      // are true on macOS. Check the actual document on each transition.
+      if ((visible && current.bounds.windowState === 'minimized') ||
+          visibility !== (visible ? 'visible' : 'hidden')) {
+        throw Object.assign(new Error(`Window ${current.bounds.windowState}, page ${visibility}`),
+          {code:'WINDOW_TRANSITION'});
+      }
+    }, ['WINDOW_TRANSITION']);
+    const minimize = async () => {
+      await browserCall('Browser.setWindowBounds', {windowId, bounds:{windowState:'minimized'}});
+      await checkVisibility(false);
+    };
+    await checkVisibility(true);
+    if (await evaluatePanel("document.querySelector('#records').getAttribute('aria-pressed') !== 'true'"))
+      await clickPanel('#records');
+    await minimize();
+    await clickPanel(row + ' [data-action="open-page"]');
+    await checkVisibility(true);
+    const reviewed = await run('task', 'status', '--task-id', first.taskId);
+    assert.equal(reviewed.targetId, first.targetId);
+    assert.equal(reviewed.panelState, 'completed');
+    assert.equal(reviewed.retainedByUser, true);
+    await assert.rejects(run('task', 'close', '--task-id', first.taskId), {code:'TASK_HUMAN_CONTROL'});
+    await assert.rejects(run('task', 'resume', '--task-id', first.taskId), {code:'TASK_COMPLETED'});
     await assert.rejects(snapshot(first), {code:'TASK_COMPLETED'});
     await panelRow(second, 'running');
+    if (process.env.ECOM_TEST_TASK_RETENTION === '1') {
+      assert(!verifyQuery, 'Run the retention case with --panel alone');
+      await minimize();
+      const unattended = await run('task', 'finish', '--task-id', second.taskId);
+      assert.equal(unattended.retainedByUser, false);
+      const start = Date.now();
+      console.log('Observing the normal five-minute cleanup deadline.');
+      while (true) {
+        await delay(5000);
+        const kept = await run('task', 'status', '--task-id', first.taskId);
+        assert.equal(kept.retainedByUser, true);
+        assert.equal(kept.targetId, first.targetId);
+        assert.equal(kept.tabOpen, true);
+        const idle = await run('task', 'status', '--task-id', second.taskId);
+        if (!idle.tabOpen) {
+          assert(Date.now() - unattended.updatedAt >= 300000);
+          break;
+        }
+        assert(Date.now() - start < 320000, 'Unclaimed window did not expire');
+      }
+      await clickPanel(row + ' [data-action="open-page"]');
+      await checkVisibility(true);
+      console.log('Claimed window preserved, unattended window closed after', Date.now() - start, 'ms');
+    }
     console.log('Verified task panel entry, shop and tab identity, waiting, UI takeover and return, and completed state.');
   }
   if (verifyQuery) await verifyProductQueries(second, origin);
@@ -1648,11 +1716,23 @@ try {
         status = await eventually(() => run('task', 'handoff', '--task-id', taskId, '--defer'), ['TASK_BUSY']);
       }
       if (status.state === 'human') await run('task', 'resume', '--task-id', taskId);
-      for (const tab of status.tabs ?? []) {
-        if (tab.tabId !== status.tabId)
-          await run('task', 'close', '--task-id', taskId, '--tab', String(tab.tabId));
+      if (!status.tabOpen && !status.tabs?.length) {
+        assert.equal(status.retainedByUser, false);
+      } else if (status.retainedByUser && panel) {
+        // Only the fixture panel may explicitly close this retained window.
+        const request = JSON.stringify({method:'task.stop', taskId,
+          expectedState:'completed', tabId:status.tabId});
+        const result = await call(panel, 'Runtime.evaluate', {awaitPromise:true, returnByValue:true,
+          expression:`import('chrome://resources/js/cr.js').then(m => m.sendWithPromise(
+            'ecomShopTaskPanelCommand', ${JSON.stringify(request)}))`});
+        assert.equal(result.result.result.value?.ok, true);
+      } else {
+        for (const tab of status.tabs ?? []) {
+          if (tab.tabId !== status.tabId)
+            await run('task', 'close', '--task-id', taskId, '--tab', String(tab.tabId));
+        }
+        await run('task', 'close', '--task-id', taskId);
       }
-      await run('task', 'close', '--task-id', taskId);
       const terminal = ['completed', 'failed'].includes(status.panelState);
       await eventually(async () => {
         if (terminal) {

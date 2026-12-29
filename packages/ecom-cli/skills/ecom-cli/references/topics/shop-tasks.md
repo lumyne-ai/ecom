@@ -34,6 +34,28 @@ Use `task select` when the Agent should act in that member tab. It changes the t
 
 If the expected tab is absent, inspect the original task and report the observed blocker. The browser's popup policy applies. An unavailable, closed or foreign task tab requires reconciliation against the live `tabs` list. If an action or wait is already in progress, observe the task before changing the selected target.
 
+### Background operation and user activity
+
+For an ordinary window, select its exact windowId from `memory tabs` and use
+`task open --window-id ID` with the same instance and container. This creates a
+new background task tab. Omit the window option for a dedicated task window.
+Check `sharedWindow`, task, tab and target before acting. Never borrow another
+tab because the window or account looks similar. Use deferred handoff unless
+the user requests foreground display. Keep system input and clipboard untouched.
+
+On browsers advertising inputYieldProtocol 1, a running task with positive
+`yieldMs` is temporarily yielding. Motion holds for 3 seconds, clicks, scrolling
+and typing for 5 seconds, departure for about half a second by default.
+Read current profile settings from `task list`. Only on explicit user request,
+use `task input-delays --params-json '{"leaveMs":500,"motionMs":3000,"interactionMs":5000}'`
+with the chosen values and verify the result. Never shorten delays to bypass
+user activity. Allow the CLI to
+wait. Do not send resume to a yielding task. For TASK_INPUT_CHANGED or stale
+references, observe again and reconcile account, object, fields and prior
+effects. Continue only verified unfinished work. Never overwrite user edits.
+Human control, verification, login, explicit pause and stop take precedence.
+Never retry an unknown result or use an unbound CDP command to regain control.
+
 ## 2. Observe and act on the current page
 
 Run the commands below through the installed entry, with the same instance and task ID.
@@ -175,7 +197,9 @@ A timeout leaves the result pending or unverified. Use the native terminal statu
 
 On browsers with shopTaskLifetimeProtocol 1, native page commands renew activity. During long processing between commands, send `task heartbeat --instance INSTANCE --task-id TASK --json` once per minute only while actively working on that task. Stop on handoff, failure or completion. Status checks and panel previews do not renew activity. Five idle minutes without a heartbeat fail and close an unattended Agent task. Waiting and human-controlled tasks remain available.
 
-Completed and failed tasks keep their background tabs for five minutes. Open user windows and ongoing operations are protected. The history retains the outcome after the tabs close.
+Unattended completed and failed background tabs normally expire after five minutes. A preview leaves the timer unchanged. If the user wants to inspect a result, leave its tabs open after completion and point them to **Open original page** in the task panel. On supported builds this user action keeps the entire window until manual closure, even when hidden. The task stays completed. An Agent calling `task show` only activates a tab. Closed tabs retain a history entry without a live page.
+
+Check `task status` before cleanup. When `retainedByUser=true`, leave every member tab open. If a close races with user takeover and returns `TASK_HUMAN_CONTROL`, stop cleanup and recheck status. Never retry closure, resume the completed task or ask for control back. Older builds may omit the retention field.
 
 After reading back the requested page or business result, run `task finish --instance INSTANCE --task-id TASK --json`. Verify `panelState=completed` on the same task. The panel shows **Completed** and lets the user view the tab while it remains open. On an uncertain reply, read `task status` before deciding whether to repeat the completion request. Report any partial or unverified result with its actual status.
 

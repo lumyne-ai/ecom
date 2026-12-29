@@ -18,6 +18,7 @@ inline constexpr char kShopContainers[] = "ecom.shop_containers";
 // Local terminal shop task summaries. Live tab identities are session-bound.
 inline constexpr char kShopGroups[] = "ecom.shop_groups";
 inline constexpr char kShopTaskHistory[] = "ecom.shop_task_history";
+inline constexpr char kTaskInputDelays[] = "ecom.task_input_delays";
 
 // Syncable list of containers.
 inline constexpr char kContainersList[] = "brave.containers.list";

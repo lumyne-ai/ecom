@@ -200,6 +200,12 @@
 }
 
 #windows { padding: 0 16px; }
+#input-settings { padding: 8px 0; border-block: 1px solid var(--line); font-size: 13px; }
+#input-settings summary { cursor: pointer; }
+#input-form { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+#input-form label { display: grid; gap: 5px; }
+#input-form input { width: 98px; padding: 5px; }
+#input-note { margin: 4px 0; }
 .windows-header {
   position: sticky;
   top: 0;

@@ -7,7 +7,15 @@ import { spawnSync } from 'node:child_process';
 import { prepareReleaseSource } from '../build-macos.mjs';
 import { validatePublication, verifyPayload } from '../verify-release-payload.mjs';
 import { auditMacBundle, verifyMacArchitecture, packNativePayload } from '../package-macos.mjs';
-import { verifyDevValidation, releaseVersionOnly } from '../publication-evidence.mjs';
+import { verifyDevValidation, releaseVersionOnly, publicationOnly } from '../publication-evidence.mjs';
+
+test('standalone container tab smoke test is separate from native release inputs', () => {
+  for (const platform of ['darwin', 'win32']) {
+    assert.equal(publicationOnly('ecom/test-container-tabs-dev.mjs', platform), true);
+    assert.equal(publicationOnly('browser/ui/views/tabs/brave_browser_tab_strip_controller.cc', platform), false);
+    assert.equal(publicationOnly('browser/ecom/memory_snapshot.cc', platform), false);
+  }
+});
 import { registryPayloadStatus } from '../registry-payload-status.mjs';
 import crypto from 'node:crypto';
 import { artifactManifest, payloadPackage, validateRelease, sha256, signReleaseManifest, verifyReleaseSignature } from '../release-contract.mjs';

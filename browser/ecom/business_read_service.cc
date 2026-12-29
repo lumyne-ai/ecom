@@ -464,7 +464,7 @@ public:
     params_ = std::move(effective);
     task_origin_ = GURL(Field(*spec_, "origin") + "/");
     task_id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
-    if (!ManagedReadPage(profile_, task_id_, container_, task_origin_, true,
+    if (!ManagedApiRead(profile_, task_id_, container_, task_origin_, true,
                          "running|" + operation_ + " · 准备请求")) {
       task_id_.clear();
       Fail("TASK_OPEN_FAILED");
@@ -718,14 +718,11 @@ private:
     const char* state = "inspect";
     if (!task_id_.empty()) {
       const char* failure = ManagedReadFailureState(code);
-      auto* page = ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
-          std::string(failure) + "|" + operation_ + " · HTTP " +
-              std::to_string(last_status_) + " · " + code);
-      if (page)
+      if (ManagedApiRead(profile_, task_id_, container_, task_origin_, false,
+                         std::string(failure) + "|" + operation_ + " · HTTP " +
+                             std::to_string(last_status_) + " · " + code,
+                         &challenge_)) {
         state = failure;
-      if (page && challenge_.is_valid()) {
-        page->GetController().LoadURL(challenge_, content::Referrer(),
-                                      ui::PAGE_TRANSITION_FROM_API, {});
       }
     }
     auto diagnostics = base::DictValue()
@@ -802,7 +799,7 @@ private:
              : stage == Stage::kDmpUser  ? "auth-dmp-user"
              : stage == Stage::kDataFlow ? "business-data-flow"
                                          : "business-read";
-    if (!ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
+    if (!ManagedApiRead(profile_, task_id_, container_, task_origin_, false,
                          "running|" + operation_ + " · " + phase_)) {
       Fail("TASK_STATE_CHANGED");
       return;
@@ -860,7 +857,7 @@ private:
             ? loader_->ResponseInfo()->headers->response_code()
             : 0;
     last_status_ = status;
-    if (!ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
+    if (!ManagedApiRead(profile_, task_id_, container_, task_origin_, false,
                          "running|" + operation_ + " · HTTP " + std::to_string(status))) {
       Fail("TASK_STATE_CHANGED");
       return;
@@ -1053,7 +1050,7 @@ private:
                       .Set("dataFlows", std::move(data_flows_))
                       .Set("data", std::move(json));
     if (!task_id_.empty()) {
-      ManagedReadPage(profile_, task_id_, container_, task_origin_, false,
+      ManagedApiRead(profile_, task_id_, container_, task_origin_, false,
                       "completed|" + operation_ + " · HTTP 200");
       result.Set("taskId", task_id_);
       result.Set("taskState", "completed");

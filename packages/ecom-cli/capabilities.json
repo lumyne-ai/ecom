@@ -353,6 +353,10 @@
     "task open": {
       "description": "Open a task tab in the storage partition of one selected container",
       "options": {
+        "--window-id": {
+          "type": "string",
+          "description": "Add a background task tab to this visible ordinary window from memory tabs (inputYieldProtocol 1). Omit for a dedicated window."
+        },
         "--task-id": {
           "type": "string",
           "description": "Supply a stable UUID to reconcile an uncertain open without creating a duplicate task"
@@ -382,6 +386,9 @@
       },
       "output": {
         "taskId": "UUID of the browser-owned task",
+        "sharedWindow": "True for a new background tab in the requested ordinary window",
+        "yieldMs": "Remaining user activity delay on compatible browsers",
+        "inputRevision": "User interaction revision for the current tab",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
         "state": "agent, human, completed or close-requested",
@@ -418,6 +425,9 @@
         "shopTaskProtocol": 1
       },
       "output": {
+        "sharedWindow": "True for a task tab added to an ordinary window (inputYieldProtocol 1)",
+        "yieldMs": "Remaining temporary input hold in milliseconds, independent of manual takeover",
+        "inputRevision": "Page-local human interaction revision. Re-observe after change before dispatch.",
         "dialogs": "On shopTaskDialogsProtocol=1, native dialog ID, origin, bounded message, type, source tab and status",
         "frameId": "Most recent subframe operation target, or null",
         "frameStatus": "Most recent subframe operation state or blocker",
@@ -431,6 +441,7 @@
         "tabId": "Native tab handle",
         "tabTitle": "Title of the bound tab",
         "tabOpen": "Whether the bound tab remains open",
+        "retainedByUser": "Optional boolean. The user claimed this completed window. Leave all its tabs open.",
         "panelState": "running, waiting, human or completed",
         "updatedAt": "State change time in epoch milliseconds",
         "downloads": "On shopTaskDownloadsProtocol=1, native downloads with downloadId, taskId, containerId, original tabId, filename, status, receivedBytes, totalBytes (null if unknown) and interruptReason",
@@ -877,7 +888,7 @@
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Close only the tab associated with this task",
+      "authorization": "Close only an authorized task tab. A user-retained window rejects closure with TASK_HUMAN_CONTROL.",
       "requires": {
         "shopTaskProtocol": 1
       },
@@ -894,6 +905,34 @@
         "tabOpen": "Whether the bound tab remains open",
         "panelState": "running, waiting, human or completed",
         "updatedAt": "State change time in epoch milliseconds"
+      }
+    },
+    "task input-delays": {
+      "description": "Set profile-wide user activity delays in integer milliseconds, 100 <= leaveMs <= motionMs <= interactionMs <= 30000",
+      "options": {
+        "--params-json": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Only change user activity delays at the user's explicit request",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "inputYieldProtocol": 1
+      },
+      "output": {
+        "inputDelays": "Saved leaveMs, motionMs and interactionMs",
+        "instance": "Authenticated Ecom instance identity"
       }
     },
     "task list": {
@@ -916,6 +955,7 @@
         "shopTaskPanelProtocol": 1
       },
       "output": {
+        "inputDelays": "Profile timing preferences in milliseconds on compatible browsers",
         "tasks": "Task receipts with shop name, tab identity and availability, panel state, latest monitored step and downloads on compatible browsers. Archived records have archived=true, tabOpen=false and tabId=null on browsers with shopTaskHistoryProtocol=1.",
         "instance": "Authenticated Ecom instance identity"
       }
@@ -3153,7 +3193,7 @@
       "output": {
         "snapshotVersion": 1,
         "snapshotId": "UUID",
-        "tabs": "stable session tab/window IDs, containerId, pageVersion, estimatedMemoryBytes|null, state, canFreeze/canDiscard, separate native reasons; manualDiscard eligibility/reasons uses explicit MVP safeguards",
+        "tabs": "stable session tab/window IDs, containerId, index, optional tabGroupId/tabGroupTitle/tabGroupColor (native palette ID), pageVersion, estimatedMemoryBytes|null, state, canFreeze/canDiscard, separate native reasons; manualDiscard eligibility/reasons uses explicit MVP safeguards",
         "processes": "unique PID, kind, memoryBytes|null, residentBytes|null, tabIds, workerCount, hasUnmappedClients",
         "containers": "containerId, name, tabCount, measuredTabCount, estimatedMemoryBytes|null",
         "totals": "memoryBytes, residentBytes, attributedBytes, unattributedBytes, unavailableProcesses, complete",
@@ -3187,7 +3227,7 @@
       "output": {
         "snapshotVersion": 1,
         "snapshotId": "UUID",
-        "tabs": "stable session tab/window IDs, containerId, pageVersion, estimatedMemoryBytes|null, state, canFreeze/canDiscard, separate native reasons; manualDiscard eligibility/reasons uses explicit MVP safeguards",
+        "tabs": "stable session tab/window IDs, containerId, index, optional tabGroupId/tabGroupTitle/tabGroupColor (native palette ID), pageVersion, estimatedMemoryBytes|null, state, canFreeze/canDiscard, separate native reasons; manualDiscard eligibility/reasons uses explicit MVP safeguards",
         "processes": "unique PID, kind, memoryBytes|null, residentBytes|null, tabIds, workerCount, hasUnmappedClients",
         "containers": "containerId, name, tabCount, measuredTabCount, estimatedMemoryBytes|null",
         "totals": "memoryBytes, residentBytes, attributedBytes, unattributedBytes, unavailableProcesses, complete",
@@ -3221,7 +3261,7 @@
       "output": {
         "snapshotVersion": 1,
         "snapshotId": "UUID",
-        "tabs": "stable session tab/window IDs, containerId, pageVersion, estimatedMemoryBytes|null, state, canFreeze/canDiscard, separate native reasons; manualDiscard eligibility/reasons uses explicit MVP safeguards",
+        "tabs": "stable session tab/window IDs, containerId, index, optional tabGroupId/tabGroupTitle/tabGroupColor (native palette ID), pageVersion, estimatedMemoryBytes|null, state, canFreeze/canDiscard, separate native reasons; manualDiscard eligibility/reasons uses explicit MVP safeguards",
         "processes": "unique PID, kind, memoryBytes|null, residentBytes|null, tabIds, workerCount, hasUnmappedClients",
         "containers": "containerId, name, tabCount, measuredTabCount, estimatedMemoryBytes|null",
         "totals": "memoryBytes, residentBytes, attributedBytes, unattributedBytes, unavailableProcesses, complete",
@@ -3255,7 +3295,7 @@
       "output": {
         "snapshotVersion": 1,
         "snapshotId": "UUID",
-        "tabs": "stable session tab/window IDs, containerId, pageVersion, estimatedMemoryBytes|null, state, canFreeze/canDiscard, separate native reasons; manualDiscard eligibility/reasons uses explicit MVP safeguards",
+        "tabs": "stable session tab/window IDs, containerId, index, optional tabGroupId/tabGroupTitle/tabGroupColor (native palette ID), pageVersion, estimatedMemoryBytes|null, state, canFreeze/canDiscard, separate native reasons; manualDiscard eligibility/reasons uses explicit MVP safeguards",
         "processes": "unique PID, kind, memoryBytes|null, residentBytes|null, tabIds, workerCount, hasUnmappedClients",
         "containers": "containerId, name, tabCount, measuredTabCount, estimatedMemoryBytes|null",
         "totals": "memoryBytes, residentBytes, attributedBytes, unattributedBytes, unavailableProcesses, complete",
