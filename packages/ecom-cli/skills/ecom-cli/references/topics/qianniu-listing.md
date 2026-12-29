@@ -4,6 +4,20 @@
 
 覆盖新版千牛新建商品页面、单维销售规格及本地图片。终点为保存草稿。所有命令使用同一实例、店铺、任务与选中标签，保持用户前台焦点。正式发品、删除草稿、覆盖同名记录均不在该能力范围内。
 
+## 已有商品快速回填
+
+调用方负责核对用户保存的审核版本、字段清册、平台最新值及媒体依据，生成只含已授权差异的操作清单。既有商品始终使用原编辑页。CLI 复用 Ecom 正式版卖家任务，在页面控件内输入和选择，读取表单模型验证；不调用商品提交、保存草稿、上下架或删除。平台可能自动暂存。
+
+1. 使用 task status 确认原任务的店铺、编辑标签和商品。只接受带 itemId 的千牛商品编辑页。准备私有 operations.json，文件路径相对清单所在目录。示例中的版本摘要、商品、店铺、规格与选项均应来自本次审核。
+
+```json
+{"revision":1,"version":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","identity":{"shop":"示例店","item":"123","category":"213002"},"operations":[{"id":"title1","target":{"field":"shopping_title"},"action":"custom","old":"","value":"蓝橙两色月亮毛绒抱枕"},{"id":"pattern1","target":{"field":"skuParam_p-20603","sku":"456","name":"蓝色款"},"action":"accept","old":"","value":"几何"}]}
+```
+
+2. 运行 `ecom-cli listing edit --instance I --container C --task-id T --shop-name SHOP --item-id ID --plan /absolute/operations.json --json`。核对 digest、results、media 和页面错误。ready 为待执行，matched 已一致。经授权后同一命令追加 `--yes --digest 摘要`。商品、店铺、类目、规格名称或原值不符即复核，禁止改 ID 绕过。命令只接受 accept、custom，保留项不传。主表 shopping_title、purchaseTips 必须传准确 old。当前支持单维规格空位 skuTitle、skuParam_p-20603 图案、skuParam_p-554361099 厘米长度、sellPointCollection 店长主推。SKU 目标都带字符串 sku、name。导购标题当前校验 20–30 单位，汉字计 2，最终以页面提示为准。
+3. 素材另需上传授权。value 为审核文件相对路径，hash 为文件 SHA-256 小写十六进制。skuPicture 绑定指定 SKU 搜索主图。auctionVideos 仅追加，target 包含 append=true、videoType=宝贝展示。uspImageV3 仅空槽材质 Live，target 包含 mode=material、previewRequired=true，操作的 fields 包含 tab=材质卖点图、template、headline、description。调用方先检查格式、尺寸、时长、版权和素材内容。收到 preview_required 停在制作器，必须查看实际画面、模板和文案，核对后仅确认组件渲染，回读卖点位。保留原页给商家。
+4. 复核原值保护摘要、价格库存、优惠、物流、售后以及所有结果。错误数为零不代表媒体审核通过。保留私有 .ecom-edit 记录。occupied、blocked 或 inspect 时先核对现场，尤其是已上传素材，禁止盲目重传。已有独立核实的素材回执可给对应操作传字符串 mediaId（SKU 图片 URL 末段、视频编号或材质成品编号），只用于比对。确认所有目标后用 task handoff --defer 交还编辑页。记录回填和待审状态，不代商家提交。
+
 ## 批量新建草稿
 
 适用于可直接打开空白表单、以颜色分类为唯一销售规格的类目。应用负责选品、审核事实与图包、指定类目和授权店铺。CLI 从选定的正式版 Ecom 卖家会话读类目，上传图片并串行新建草稿。运行时无需外部发品助手。单款编辑页按下方 1–3 节操作。

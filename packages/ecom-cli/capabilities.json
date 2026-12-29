@@ -5042,6 +5042,58 @@
         "result": "See qianniu-listing reference for command fields"
       }
     },
+    "listing edit": {
+      "description": "Preview or fill reviewed fields on an existing item. Never save or submit.",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--digest": {
+          "type": "string"
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write",
+      "authorization": "Authorized existing item, selected seller task, reviewed operations and media only. No publication or save. Website may auto-save.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "digest": "Reviewed task fingerprint",
+        "results": "Field readback",
+        "media": "Media status; inspect preview_required before rendering",
+        "errors": "Page error count"
+      }
+    },
     "listing batch": {
       "description": "Preview new product drafts or save and verify the reviewed batch",
       "options": {

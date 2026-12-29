@@ -1,3 +1,4 @@
+import { edit } from './edit.mjs'
 import { batch } from './batch.mjs'
 import { scan, describe } from './workbook.mjs'
 import { connect, pause } from './page.mjs'
@@ -8,6 +9,7 @@ import { taskCommand } from '../../browser/task.mjs'
 export const commands = [
   'columns',
   'batch',
+  'edit',
   'inspect',
   'drafts',
   'category',
@@ -27,7 +29,8 @@ export function validateOptions(action, o) {
     'Pin --instance --container ID --task-id and --shop-name (visible store name)',
   )
   if (!['inspect', 'drafts', 'materials', 'category'].includes(action)) check(o.plan, 'Supply --plan')
-  if (action === 'batch') return check(o.yes ? /^[a-f0-9]{64}$/.test(o.digest) : !o.digest, 'Use --yes and the preview --digest together')
+  if (action === 'edit') check(/^[1-9]\d{0,19}$/.test(o['item-id']), 'Specify --item-id')
+  if (action === 'batch' || action === 'edit') return check(o.yes ? /^[a-f0-9]{64}$/.test(o.digest) : !o.digest, 'Use --yes and the preview --digest together')
   if (!['inspect', 'drafts', 'materials', 'verify'].includes(action))
     check(o.yes, 'Authorized write requires --yes')
   if (action === 'media')
@@ -211,6 +214,7 @@ export async function execute(page, action, o, p) {
 }
 export async function listing(action, o) {
   validateOptions(action, o)
+  if (action === 'edit') return edit(o)
   if (action === 'batch') return batch(o)
   if (action === 'columns') return describe(await scan(o.workbook))
   const p = o.plan ? await readPlan(o.plan) : null

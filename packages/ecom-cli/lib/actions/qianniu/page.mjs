@@ -9,18 +9,18 @@ export const pause = (code, message) => {
 }
 export function owned(d, o) {
   if (
-    !d.tabOpen
-    || d.containerId !== o.container
-    || d.instance?.id !== o.instance
-    || d.taskId !== o['task-id']
-    || !d.tabs?.some((t) => t.selected && t.tabId === d.tabId && t.targetId === d.targetId)
-    || !/^([a-f0-9]{32})$/i.test(d.targetId)
+    !d.tabOpen ||
+    d.containerId !== o.container ||
+    d.instance?.id !== o.instance ||
+    d.taskId !== o['task-id'] ||
+    !d.tabs?.some((t) => t.selected && t.tabId === d.tabId && t.targetId === d.targetId) ||
+    !/^([a-f0-9]{32})$/i.test(d.targetId)
   )
     pause('CDP_TASK_MISMATCH', 'Check the selected instance, task and shop container')
   if (d.state !== 'agent' || d.panelState !== 'running' || d.busy)
     pause('CDP_TASK_PAUSED', 'Return control in Ecom first')
 }
-export async function connect(o) {
+export async function connect(o, editItem = null) {
   const task = { 'task-id': o['task-id'], instance: o.instance }
   const status = () => taskCommand('task status', task)
   const bound = await status()
@@ -85,33 +85,65 @@ export async function connect(o) {
         await taskCommand('task heartbeat', task)
         heartbeat = Date.now()
       }
-      const ok = await run((shop) => {
-        if (
-          location.origin !== 'https://item.upload.taobao.com'
-          || !['/sell/v2/publish.htm', '/sell/ai/category.htm'].includes(location.pathname)
-          || new URLSearchParams(location.search).has('itemId')
-        )
-          return false
-        if (
-          !document.body.innerText
-            .split('\n')
-            .slice(0, 16)
-            .map((x) => x.trim())
-            .includes(shop)
-        )
-          return false
-        return (
-          !/滑块|请登录|安全验证|访问受限|请求过于频繁|操作过于频繁/.test(document.body.innerText)
-          && ![...document.querySelectorAll('iframe')].some(
-            (x) => x.getClientRects().length && /captcha|punish|login\.taobao/.test(x.src),
+      const ok = await run(
+        ({ shop, editItem }) => {
+          const q = new URLSearchParams(location.search)
+          if (
+            location.origin !== 'https://item.upload.taobao.com' ||
+            !['/sell/v2/publish.htm', '/sell/ai/category.htm'].includes(location.pathname) ||
+            (editItem === null
+              ? q.has('itemId')
+              : location.pathname !== '/sell/v2/publish.htm' ||
+                q.getAll('itemId').join() !== editItem ||
+                q.has('dbDraftId') ||
+                q.has('draftId'))
           )
-        )
-      }, o['shop-name'])
-      if (!ok) pause('LISTING_CONTEXT', 'Check new item page, store, login and verification')
+            return false
+          if (
+            !document.body.innerText
+              .split('\n')
+              .slice(0, 16)
+              .map((x) => x.trim())
+              .includes(shop)
+          )
+            return false
+          return (
+            !/滑块|请登录|安全验证|访问受限|请求过于频繁|操作过于频繁/.test(document.body.innerText) &&
+            ![...document.querySelectorAll('iframe')].some(
+              (x) => x.getClientRects().length && /captcha|punish|login\.taobao/.test(x.src),
+            )
+          )
+        },
+        { shop: o['shop-name'], editItem },
+      )
+      if (!ok) pause('LISTING_CONTEXT', 'Check item page, store, login and verification')
     }
-    async function frame() {
+    const pickers = {
+      skuPicture: ['https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index', 'input[type=file]'],
+      auctionVideos: ['https://sucai.wangpu.taobao.com/videoSelector.htm', 'input[type=file]'],
+      uspImageV3: [
+        'https://agi.taobao.com/starworks/sellingPointImage',
+        'input[type=file][accept="video/*"]',
+      ],
+    }
+    async function attachFile(field, file) {
+      if (!editItem || !Object.hasOwn(pickers, field)) pause('LISTING_UPLOAD', 'Invalid picker')
+      await guard()
+      const contextId = await frame(field)
+      const expression =
+        '(()=>{const a=document.querySelectorAll(' +
+        JSON.stringify(pickers[field][1]) +
+        ');return a.length===1&&!a[0].files.length?a[0]:null})()'
+      const { result } = await call('Runtime.evaluate', { contextId, expression })
+      if (!result.objectId) pause('LISTING_UPLOAD', 'Expected empty upload input')
+      await guard()
+      await call('DOM.setFileInputFiles', { objectId: result.objectId, files: [file] })
+    }
+    async function frame(field = true) {
+      const url = pickers[field === true ? 'skuPicture' : field]?.[0]
+      if (!url) pause('LISTING_SELECTOR', 'Unknown media frame')
       const frames = (await call('Page.getFrameTree')).frameTree.childFrames?.filter(
-        (x) => x.frame.url.split('?')[0] === 'https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index',
+        (x) => x.frame.url.split('?')[0] === url,
       )
       if (frames?.length !== 1) pause('LISTING_SELECTOR', 'Expected one media picker')
       return (
@@ -120,7 +152,7 @@ export async function connect(o) {
     }
     async function evaluate(fn, arg, media = false) {
       await guard()
-      return run(fn, arg, media ? await frame() : undefined)
+      return run(fn, arg, media ? await frame(media) : undefined)
     }
     async function upload(files, excel = false) {
       await guard()
@@ -144,13 +176,12 @@ export async function connect(o) {
         )
         for (let n = 0; n < 20 && !chooser; n++) await new Promise((r) => setTimeout(r, 100))
         if (
-          !chooser?.backendNodeId
-          || chooser.mode !== 'selectMultiple'
-          || !(await call('Page.getFrameTree')).frameTree.childFrames?.some(
+          !chooser?.backendNodeId ||
+          chooser.mode !== 'selectMultiple' ||
+          !(await call('Page.getFrameTree')).frameTree.childFrames?.some(
             (x) =>
-              x.frame.id === chooser.frameId
-              && x.frame.url.split('?')[0]
-                === 'https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index',
+              x.frame.id === chooser.frameId &&
+              x.frame.url.split('?')[0] === 'https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index',
           )
         )
           pause('LISTING_UPLOAD', 'Check file chooser origin and capacity')
@@ -162,6 +193,7 @@ export async function connect(o) {
     }
     return {
       evaluate,
+      attachFile,
       upload,
       close,
       taskId: bound.taskId,

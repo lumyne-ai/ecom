@@ -13,48 +13,48 @@
     "reason": "网页探索复用 Ecom 的任务状态，Skill 不保存会话和调试地址。"
   },
   "language": "zh-CN",
-  "revision": 43,
-  "title": "ecom-cli · 千牛商品草稿",
-  "summary": "用千牛商品草稿把这批商品保存到指定店铺草稿箱。",
+  "revision": 44,
+  "title": "ecom-cli · 已有商品快速回填",
+  "summary": "把已审核的修改回填到已有商品编辑页，交由商家检查。",
   "status": "DELIVERED",
-  "input": "已有商品计划、图片、SKU 表、指定店铺",
-  "output": "逐款草稿 ID、验证状态及可恢复进度",
-  "scope": "在 packages/ecom-cli 扩展 listing 命令、契约、测试及配套 SKILL.md、索引、qianniu-listing.md 和流程记录。保持网页单款流程。",
-  "verification": "离线双商品、断点及异常测试，正式版 Ecom 验证店铺、读取类目和草稿。实际新增草稿按授权范围。",
+  "input": "指定店铺、商品和已审核操作清单",
+  "output": "逐项回读结果和原编辑页",
+  "scope": "扩展 listing edit、命令契约、测试和千牛商品草稿主题及索引，保持新建草稿独立。",
+  "verification": "实店指定商品回填并回读，离线验证错误店铺、错误 SKU、原值冲突及禁止提交。",
   "openDecisions": [],
   "steps": [
     {
-      "name": "检查整批资料",
-      "input": "商品计划和图包",
-      "work": "生成逐款预览",
-      "handoff": "核对后执行",
-      "method": "按千牛商品草稿主题校验类目、SKU、价格库存和图片",
-      "evidence": "现有 listing 计划和官方双表",
-      "decision": "只接受明确映射",
-      "exception": "缺项返回具体商品",
-      "acceptance": "无写入且能定位问题"
+      "name": "识别商品",
+      "input": "已审核操作",
+      "work": "核对店铺、类目、商品、SKU 和原值",
+      "handoff": "确认差异",
+      "method": "按稳定 ID 逐项核对",
+      "evidence": "编辑页和审核版本",
+      "decision": "仅处理明确选择",
+      "exception": "冲突跳过",
+      "acceptance": "目标唯一"
     },
     {
-      "name": "逐款保存草稿",
-      "input": "已确认的批次和店铺",
-      "work": "复用 Ecom 会话，上传图片并新建草稿",
-      "handoff": "返回草稿编号",
-      "method": "绑定实例、容器、任务和页面店名，按款串行",
-      "evidence": "已验证的单款发品请求",
-      "decision": "仅允许新增草稿",
-      "exception": "验证或写入不明即暂停",
-      "acceptance": "收到有效草稿编号"
+      "name": "快速回填",
+      "input": "已核对差异",
+      "work": "批量输入文字、选择规格并处理审核素材",
+      "handoff": "回读",
+      "method": "使用编辑页控件和素材选择器",
+      "evidence": "控件值和平台提示",
+      "decision": "仅执行验证过的操作",
+      "exception": "未知结果暂停",
+      "acceptance": "无提交、保存或发布"
     },
     {
-      "name": "核对与恢复",
-      "input": "编号和批次记录",
-      "work": "回读结果，续跑未完成项",
-      "handoff": "逐款回执",
-      "method": "核对标题、规格及图片，按输入指纹隔离进度",
-      "evidence": "千牛草稿页与本地回执",
-      "decision": "跳过完成项",
-      "exception": "不重放未知写入",
-      "acceptance": "区分已验证、待核实和未执行"
+      "name": "交给商家",
+      "input": "回读结果",
+      "work": "复查范围外价格和库存",
+      "handoff": "保留页面",
+      "method": "按字段汇总",
+      "evidence": "实际表单",
+      "decision": "区分完成与待核实",
+      "exception": "不重放上传",
+      "acceptance": "商家可以复核"
     }
   ],
   "template": {
@@ -445,6 +445,15 @@
       "change": "新增千牛批量草稿预检、分款保存与回读恢复。",
       "reason": "将单款计划和千牛双表接入同一条草稿流程。",
       "validation": "双款真实草稿验证，重复执行均跳过。离线覆盖表格、授权、回读及未知结果。",
+      "skillVersion": "0.14.0"
+    },
+    {
+      "revision": 44,
+      "kind": "updated",
+      "date": "2026-12-29",
+      "change": "增加已有商品编辑页的预检、受限回填、媒体回读与交接。",
+      "reason": "复用商家已保存的审核选择，减少重复网页操作。",
+      "validation": "已有商品编辑控件实测，12 项复查匹配，未提交。媒体从空位完整自动执行仍待独立验证。",
       "skillVersion": "0.14.0"
     }
   ]

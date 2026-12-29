@@ -1,11 +1,13 @@
 ---
 name: ecom-cli
-description: Ecom 浏览器操作、千牛商品草稿填写与授权网页探索。Install the Ecom browser from npm. Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through an isolated Ecom task, shop web tasks with page snapshots, clicking, filling, waiting for query results and human handoff, 抖音电商罗盘经营概况 (Douyin Compass), registered Shengyicanmou reads and item performance or ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
+description: Ecom 浏览器操作、千牛已有商品快速回填、商品草稿填写与授权网页探索。Install the Ecom browser from npm. Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through an isolated Ecom task, shop web tasks with page snapshots, clicking, filling, waiting for query results and human handoff, 抖音电商罗盘经营概况 (Douyin Compass), registered Shengyicanmou reads and item performance or ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
 ---
 
 # Ecom CLI
 
-## 千牛商品草稿
+## 千牛已有商品与草稿
+
+已有商品按已审核操作回填时，先读[已有商品快速回填](references/topics/qianniu-listing.md)，使用 listing edit 比对原值、核实 SKU 并回读，保留编辑页面给商家提交。
 
 按单款计划或千牛双表批量保存商品草稿时读取 [千牛商品草稿](references/topics/qianniu-listing.md)。批量使用 listing batch 预检、按摘要执行并逐款回读。单款通过 listing 命令核对账号与表单、上传图文和 SKU、读取草稿容量并核实保存结果。草稿满额时保留任务并告知用户。
 
