@@ -84,6 +84,11 @@ export const homePresets = [
     url: 'https://fxg.jinritemai.com/login/common?channel=zhaoshang',
   },
   {
+    id: 'douyin-creator',
+    names: ['抖音达人（巨量百应）', 'Douyin Creator (Baiying)'],
+    url: 'https://buyin.jinritemai.com/mpa/account/login?type=24',
+  },
+  {
     id: 'pinduoduo',
     names: ['拼多多', 'Pinduoduo'],
     url: 'https://mms.pinduoduo.com/login/?tab=1',

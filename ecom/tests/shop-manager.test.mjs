@@ -71,6 +71,13 @@ test('account names and legacy purpose metadata keep equal platform service acce
     assert.deepEqual(shopRequest('open',account,service),{method:'shops.open',containerId:'account-a',service});
   assert.deepEqual(shopRequest('verify',account),{method:'shops.verify',containerId:'account-a'});
 });
+test('Douyin creator homepage opens Baiying without signing out or changing the merchant preset',()=>{
+  const creator=homePresets.find(item=>item.id==='douyin-creator');
+  assert.equal(creator.url,'https://buyin.jinritemai.com/mpa/account/login?type=24');
+  assert.equal(homeLabel(creator.url),'抖音达人（巨量百应）');
+  assert.equal(homeLabel(creator.url,false),'Douyin Creator (Baiying)');
+  assert.equal(new URL(homePresets.find(item=>item.id==='douyin').url).host,'fxg.jinritemai.com');
+});
 test('saved homepage permits custom HTTPS paths and rejects credentials and privileged schemes',()=>{
   assert.equal(normalizeHomeUrl('https://example.com/account/home?tab=orders'),'https://example.com/account/home?tab=orders');
   for(const url of ['http://example.com/','javascript:alert(1)','chrome://settings/','https://user:pass@example.com/']) assert.throws(()=>normalizeHomeUrl(url),/INVALID_HOME_URL/);

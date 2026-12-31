@@ -646,6 +646,7 @@ async function loadPlatforms() {
       ['pinduoduo', 'pinduoduo', '拼多多商家后台', 'Pinduoduo Merchant'],
       ['jd', 'jd', '京东商家后台', 'JD Merchant'],
       ['douyin', 'douyin', '抖店后台', 'Douyin Merchant'],
+      ['douyin-creator', 'douyin', ...homePresets.find(item => item.id === 'douyin-creator').names],
       ['xiaohongshu', 'xiaohongshu', '小红书千帆后台', 'Xiaohongshu Merchant'],
       ['1688-seller', 'custom', '1688卖家后台', '1688 Seller', 'https://work.1688.com/home/seller.htm'],
       ['jd-insight', 'jd', '京东商智后台', 'JD Business Intelligence', 'https://sz.jd.com/'],
