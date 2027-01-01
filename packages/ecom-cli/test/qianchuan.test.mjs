@@ -60,3 +60,11 @@ test('mismatch, user takeover, failure and ambiguous submission halt without rep
   await assert.rejects(fixture(true,{submit:()=>++submit,readback:()=>null}),{code:'QC_TIMEOUT'});
   assert.equal(submit,1);
 });
+test('single attachment confirmation is clicked once and must be verified',async()=>{
+  const {steps,receipt}=await fixture(true,{result:'confirmOne'});
+  assert.deepEqual(steps.slice(-3),['result','confirmOne','readback']);
+  assert.equal(receipt.status,'added');
+  let attempts=0;
+  await assert.rejects(fixture(true,{result:'confirmOne',confirmOne:()=>{attempts++;return {error:'SELECTION_CHANGED'}}}),{code:'SELECTION_CHANGED'});
+  assert.equal(attempts,1);
+});

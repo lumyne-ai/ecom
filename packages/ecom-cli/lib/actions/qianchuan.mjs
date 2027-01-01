@@ -80,7 +80,15 @@ export function page(action,{account,plan,product,name,title}){
     return action==='choose'?click(leaf('点击上传')):true;
   }
   if(/上传失败|上传出错|文件已存在|重复上传|格式不支持/.test(picker))return stop('UPLOAD_REJECTED');
-  if(action==='result'){
+  if(action==='result'||action==='confirmOne'){
+    const modal=all('.main-vmok-plugin-modal').find(e=>e.innerText.trim()==='确认添加并开始投放 1 个素材吗？\n取消\n确定');
+    if(modal){
+      const buttons=all('button',modal).filter(e=>e.innerText==='确定');
+      if(buttons.length!==1||!picker.includes('已选择 1/200')||!picker.split('\n').some(l=>l.trim().normalize()===name.normalize())||!text.includes('投放中'))return stop('SELECTION_CHANGED');
+      return action==='confirmOne'?click(buttons[0]):'confirmOne';
+    }
+    if(action==='confirmOne')return stop('CONFIRMATION_CHANGED');
+
     if(text.includes('请添加标题'))return 'title';
     return !text.includes('已选择 1/200')&&(found.length||text.includes('添加成功'))?'check':null;
   }
@@ -136,7 +144,9 @@ export async function workflow(run,assign,write,wait=sleep){
   if(!write)return {status:'not-found-in-visible-videos',total,uploadReady:true};
   await assign(()=>once('choose'));
   await until('uploaded',Boolean,300);await once('associate');
-  const titleAdded=await until('result')==='title';
+  const response=await until('result');
+  if(response==='confirmOne')await once('confirmOne');
+  const titleAdded=response==='title';
   if(titleAdded){
     await once('edit');await until('fill');await until('saveTitle');await until('submit');
   }
