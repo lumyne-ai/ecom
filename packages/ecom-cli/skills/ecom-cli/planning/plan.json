@@ -1,62 +1,62 @@
 {
+  "language": "zh-CN",
+  "title": "ecom-cli · Ecom 浏览器操作与授权网页探索 · 乘方视频",
+  "summary": "用 Ecom 浏览器操作与授权网页探索，把这条视频加入指定乘方计划。",
+  "revision": 45,
+  "status": "DELIVERED",
+  "input": "指定实例、容器、广告账户、计划、商品、视频与标题",
+  "output": "计划和素材的核验回执",
+  "steps": [
+    {
+      "name": "核对计划",
+      "input": "账号、商品、计划及文件",
+      "work": "只读确认目标与已在投素材",
+      "handoff": "匹配结果",
+      "method": "按账号及计划 ID 定位，验证商品与现有文件",
+      "evidence": "已实测乘方计划详情",
+      "decision": "发现重复则直接返回",
+      "exception": "目标不符或无法核实即停止",
+      "acceptance": "返回计划与当前状态"
+    },
+    {
+      "name": "上传一条",
+      "input": "明确授权的文件和标题",
+      "work": "上传并关联已有计划",
+      "handoff": "提交状态",
+      "method": "调用 Ecom CDP 选择单个文件，按需填写给定标题",
+      "evidence": "已实测文件选择与标题确认",
+      "decision": "仅显式提交时执行",
+      "exception": "需验证或结果不明时保留任务",
+      "acceptance": "不修改预算及出价"
+    },
+    {
+      "name": "核验结果",
+      "input": "预期素材和原任务",
+      "work": "回读素材编号与审核状态",
+      "handoff": "结构化回执",
+      "method": "按文件名、商品及计划核对记录",
+      "evidence": "已实测列表回读",
+      "decision": "成功才收尾",
+      "exception": "结果不明时只读复核",
+      "acceptance": "记录素材 ID 和审核状态"
+    }
+  ],
+  "scope": "沿用 @lumyne/ecom-cli，在 packages/ecom-cli 增加 CLI 命令、测试、能力清单和配套说明。不发布 npm。",
+  "verification": "模拟上传异常和重复，本机 Ecom Dev 只读查验已上传视频。真实新写入需指定素材授权。",
   "knowledgeDesign": {
     "mode": "hybrid",
     "profile": "shareable",
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/qianniu-listing.md"
+      "references/topics/qianchuan.md"
     ]
   },
   "userData": {
     "mode": "stateless",
-    "reason": "网页探索复用 Ecom 的任务状态，Skill 不保存会话和调试地址。"
+    "reason": "任务及账户会话由 Ecom 管理，调用方保存回执。"
   },
-  "language": "zh-CN",
-  "revision": 44,
-  "title": "ecom-cli · 已有商品快速回填",
-  "summary": "把已审核的修改回填到已有商品编辑页，交由商家检查。",
-  "status": "DELIVERED",
-  "input": "指定店铺、商品和已审核操作清单",
-  "output": "逐项回读结果和原编辑页",
-  "scope": "扩展 listing edit、命令契约、测试和千牛商品草稿主题及索引，保持新建草稿独立。",
-  "verification": "实店指定商品回填并回读，离线验证错误店铺、错误 SKU、原值冲突及禁止提交。",
   "openDecisions": [],
-  "steps": [
-    {
-      "name": "识别商品",
-      "input": "已审核操作",
-      "work": "核对店铺、类目、商品、SKU 和原值",
-      "handoff": "确认差异",
-      "method": "按稳定 ID 逐项核对",
-      "evidence": "编辑页和审核版本",
-      "decision": "仅处理明确选择",
-      "exception": "冲突跳过",
-      "acceptance": "目标唯一"
-    },
-    {
-      "name": "快速回填",
-      "input": "已核对差异",
-      "work": "批量输入文字、选择规格并处理审核素材",
-      "handoff": "回读",
-      "method": "使用编辑页控件和素材选择器",
-      "evidence": "控件值和平台提示",
-      "decision": "仅执行验证过的操作",
-      "exception": "未知结果暂停",
-      "acceptance": "无提交、保存或发布"
-    },
-    {
-      "name": "交给商家",
-      "input": "回读结果",
-      "work": "复查范围外价格和库存",
-      "handoff": "保留页面",
-      "method": "按字段汇总",
-      "evidence": "实际表单",
-      "decision": "区分完成与待核实",
-      "exception": "不重放上传",
-      "acceptance": "商家可以复核"
-    }
-  ],
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -455,6 +455,14 @@
       "reason": "复用商家已保存的审核选择，减少重复网页操作。",
       "validation": "已有商品编辑控件实测，12 项复查匹配，未提交。媒体从空位完整自动执行仍待独立验证。",
       "skillVersion": "0.14.0"
+    },
+    {
+      "revision": 45,
+      "kind": "updated",
+      "date": "2027-01-01",
+      "change": "新增乘方商品计划视频检查、单条上传与素材回读。",
+      "reason": "复用固定的 Ecom 任务，避免重复添加。",
+      "validation": "macOS Dev 回读已审核素材并核对跨页查重及上传入口，模拟测试覆盖新提交和异常。未额外投放。"
     }
   ]
 }

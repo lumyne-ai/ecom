@@ -6,6 +6,108 @@
     "ecom-cli"
   ],
   "commandContracts": {
+    "qianchuan video check": {
+      "description": "Check visible plan videos for an exact file name without uploading",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--account-id": {
+          "type": "string",
+          "required": true
+        },
+        "--plan-id": {
+          "type": "string",
+          "required": true
+        },
+        "--product-id": {
+          "type": "string",
+          "required": true
+        },
+        "--video": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "browser-operation",
+      "authorization": "Read-only visible video list",
+      "output": {
+        "status": "existing, added or not-found-in-visible-videos",
+        "materialId": "Platform ID when found",
+        "review": "Review status when found",
+        "sha256": "Local file fingerprint"
+      },
+      "sessionRecovery": "Inspect the original task on interruption or unknown result. Do not automatically retry.",
+      "externalSideEffects": "navigation"
+    },
+    "qianchuan video upload": {
+      "description": "Attach one authorized MP4 to an existing Qianchuan product plan and read back review status",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--account-id": {
+          "type": "string",
+          "required": true
+        },
+        "--plan-id": {
+          "type": "string",
+          "required": true
+        },
+        "--product-id": {
+          "type": "string",
+          "required": true
+        },
+        "--video": {
+          "type": "string",
+          "required": true
+        },
+        "--title": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "sideEffects": "local-write",
+      "operationEffect": "external-write",
+      "authorization": "One explicit upload to a potentially spending plan",
+      "output": {
+        "status": "existing, added or not-found-in-visible-videos",
+        "materialId": "Platform ID when found",
+        "review": "Review status when found",
+        "sha256": "Local file fingerprint"
+      },
+      "sessionRecovery": "Inspect the original task on interruption or unknown result. Do not automatically retry.",
+      "externalSideEffects": "external-write"
+    },
     "1688 media": {
       "description": "Write one JSON report of 1688 offer media URLs, SKU prices, attributes, certificates and packaging",
       "usage": "ecom-cli 1688 media <OFFER_ID|DETAIL_URL> [--container ID] [--out NEW.json] [--json]",

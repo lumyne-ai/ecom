@@ -1,5 +1,7 @@
 # Ecom business reference index
 
+- [巨量千川乘方视频](topics/qianchuan.md) 核对、上传及回读。
+
 - [千牛商品草稿](topics/qianniu-listing.md) for existing-item reviewed edits without submission, batch draft preview, save, recovery, seller form, SKU and media verification and draft-only saving.
 
 - [抖音电商罗盘 → 经营 → 首页 → 经营概况](topics/douyin-compass.md) for one shop-wide summary covering 48 metrics.
