@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "skills": [
     "ecom-cli"
   ],
@@ -5403,6 +5403,13 @@
         "digest": "Reviewed task fingerprint",
         "results": "Field readback",
         "media": "Media status; inspect preview_required before rendering",
+        "fileChooserGuard": 1,
+        "videoTypes": [
+          "宝贝讲解",
+          "宝贝展示"
+        ],
+        "whiteImage": "800x800 empty or replaceRejected with exact old URL",
+        "uploadState": "On new uploads check media[].chooser (direct/intercepted) and surface (clear/preview). Stop on inspect or missing confirmation.",
         "errors": "Page error count"
       }
     },
@@ -5514,6 +5521,421 @@
         "candidates": "One-based sheet, row, column mapping, missing and competing fields",
         "sheets": "Bounded header labels for Agent review"
       }
+    },
+    "soutui locate": {
+      "description": "Filter the seller material center by exact item ID",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "itemId": "Exact item ID",
+        "submitted": "Always false",
+        "form": "When open, preview, cover, copy and optional AI draft"
+      },
+      "operationEffect": "navigation",
+      "externalSideEffects": "navigation"
+    },
+    "soutui open": {
+      "description": "Open the video form for an available slot",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "itemId": "Exact item ID",
+        "submitted": "Always false",
+        "form": "When open, preview, cover, copy and optional AI draft"
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
+    },
+    "soutui inspect": {
+      "description": "Read current item or video form",
+      "options": {
+        "--cover": {
+          "type": "string",
+          "description": "Optional local 3:4 target to compare with --video"
+        },
+        "--video": {
+          "type": "string",
+          "description": "Expected MP4 when inspecting --cover"
+        },
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "itemId": "Exact item ID",
+        "submitted": "Always false",
+        "coverMatch": "Optional read-only cover comparison result",
+        "form": "When open, preview, cover, copy and optional AI draft"
+      },
+      "operationEffect": "read",
+      "externalSideEffects": "read"
+    },
+    "soutui upload": {
+      "description": "Upload one MP4 to the empty form and verify preview bytes",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        },
+        "--video": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "itemId": "Exact item ID",
+        "submitted": "Always false",
+        "form": "When open, preview, cover, copy and optional AI draft"
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
+    },
+    "soutui cover": {
+      "description": "Apply one selected 3:4 image in the matching video form and compare its preview",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        },
+        "--video": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--cover": {
+          "type": "string",
+          "required": true,
+          "description": "Absolute 3:4 PNG or JPEG file; local ffmpeg and ffprobe required"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true,
+        "soutuiCoverProtocol": 1
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "itemId": "Exact item ID",
+        "submitted": "Always false",
+        "form": "When open, preview, cover, copy and optional AI draft",
+        "coverMatch": "Matched target SHA-256 and preview sample hash, dimensions, RGB difference and editor status"
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
+    },
+    "soutui ai": {
+      "description": "Generate or recover native copy for the linked product",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        },
+        "--video": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "itemId": "Exact item ID",
+        "submitted": "Always false",
+        "form": "When open, preview, cover, copy and optional AI draft"
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
+    },
+    "soutui fill": {
+      "description": "Fill supplied polished copy after native AI and stop before confirmation",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        },
+        "--video": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "itemId": "Exact item ID",
+        "submitted": "Always false",
+        "form": "When open, preview, cover, copy and optional AI draft"
+      },
+      "operationEffect": "external-write",
+      "externalSideEffects": "external-write"
+    },
+    "soutui verify": {
+      "description": "Read back the exact MP4, cover and copy without submission",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        },
+        "--video": {
+          "type": "string",
+          "required": true
+        },
+        "--plan": {
+          "type": "string",
+          "required": true
+        },
+        "--defer": {
+          "type": "boolean",
+          "description": "On exact readback, keep the task open waiting for review"
+        },
+        "--cover": {
+          "type": "string",
+          "required": true,
+          "description": "Absolute 3:4 PNG or JPEG file; local ffmpeg and ffprobe required"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Use only the selected seller task. No publication or deletion.",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "cdp": true,
+        "soutuiCoverProtocol": 1
+      },
+      "output": {
+        "taskId": "Bound task",
+        "operationId": "Native task operation",
+        "itemId": "Exact item ID",
+        "submitted": "Always false",
+        "form": "When open, preview, cover, copy and optional AI draft",
+        "coverMatch": "Matched target SHA-256 and preview sample hash, dimensions, RGB difference and editor status"
+      },
+      "operationEffect": "read",
+      "externalSideEffects": "read"
     }
   },
   "transport": {

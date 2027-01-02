@@ -33,3 +33,5 @@
 - [拼多多商品概况](queries/pinduoduo-product-overview.md) for shop product totals and trend for a date or an inclusive range.
 - [Registered business reads and shop identity](sycm.md) for other supported business operations.
 - [Native login](desktop-login.md) when the native CLI returns a login condition that the existing workflow can recover.
+
+- 千牛搜推素材按[单品视频上传与回填](topics/soutui.md)执行，提供商品定位、上传、平台 AI 初稿、回填与交接。

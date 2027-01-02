@@ -1,3 +1,4 @@
+import { chooserGuard } from './chooser.mjs'
 import { fail } from '../../common.mjs'
 import { cdpCommand } from '../../browser/cdp.mjs'
 import { taskCommand } from '../../browser/task.mjs'
@@ -9,12 +10,12 @@ export const pause = (code, message) => {
 }
 export function owned(d, o) {
   if (
-    !d.tabOpen ||
-    d.containerId !== o.container ||
-    d.instance?.id !== o.instance ||
-    d.taskId !== o['task-id'] ||
-    !d.tabs?.some((t) => t.selected && t.tabId === d.tabId && t.targetId === d.targetId) ||
-    !/^([a-f0-9]{32})$/i.test(d.targetId)
+    !d.tabOpen
+    || d.containerId !== o.container
+    || d.instance?.id !== o.instance
+    || d.taskId !== o['task-id']
+    || !d.tabs?.some((t) => t.selected && t.tabId === d.tabId && t.targetId === d.targetId)
+    || !/^([a-f0-9]{32})$/i.test(d.targetId)
   )
     pause('CDP_TASK_MISMATCH', 'Check the selected instance, task and shop container')
   if (d.state !== 'agent' || d.panelState !== 'running' || d.busy)
@@ -27,13 +28,17 @@ export async function connect(o, editItem = null) {
   owned(bound, o)
   const endpoint = await cdpCommand('endpoint', { instance: o.instance })
   const socket = new WebSocket(endpoint.httpUrl.replace('http:', 'ws:') + '/devtools/page/' + bound.targetId)
+  let editPicker
   let serial = 0,
     chooser,
     heartbeat = Date.now()
   const pending = new Map()
   socket.onmessage = ({ data }) => {
     const m = JSON.parse(data)
-    if (m.method === 'Page.fileChooserOpened') chooser = m.params
+    if (m.method === 'Page.fileChooserOpened') {
+      chooser = m.params
+      editPicker?.opened(m.params)
+    }
     pending.get(m.id)?.(m)
   }
   const close = () => socket.close()
@@ -89,14 +94,14 @@ export async function connect(o, editItem = null) {
         ({ shop, editItem }) => {
           const q = new URLSearchParams(location.search)
           if (
-            location.origin !== 'https://item.upload.taobao.com' ||
-            !['/sell/v2/publish.htm', '/sell/ai/category.htm'].includes(location.pathname) ||
-            (editItem === null
+            location.origin !== 'https://item.upload.taobao.com'
+            || !['/sell/v2/publish.htm', '/sell/ai/category.htm'].includes(location.pathname)
+            || (editItem === null
               ? q.has('itemId')
-              : location.pathname !== '/sell/v2/publish.htm' ||
-                q.getAll('itemId').join() !== editItem ||
-                q.has('dbDraftId') ||
-                q.has('draftId'))
+              : location.pathname !== '/sell/v2/publish.htm'
+                || q.getAll('itemId').join() !== editItem
+                || q.has('dbDraftId')
+                || q.has('draftId'))
           )
             return false
           if (
@@ -108,8 +113,8 @@ export async function connect(o, editItem = null) {
           )
             return false
           return (
-            !/滑块|请登录|安全验证|访问受限|请求过于频繁|操作过于频繁/.test(document.body.innerText) &&
-            ![...document.querySelectorAll('iframe')].some(
+            !/滑块|请登录|安全验证|访问受限|请求过于频繁|操作过于频繁/.test(document.body.innerText)
+            && ![...document.querySelectorAll('iframe')].some(
               (x) => x.getClientRects().length && /captcha|punish|login\.taobao/.test(x.src),
             )
           )
@@ -119,6 +124,7 @@ export async function connect(o, editItem = null) {
       if (!ok) pause('LISTING_CONTEXT', 'Check item page, store, login and verification')
     }
     const pickers = {
+      yinHeWhiteBgImage: ['https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index', 'input[type=file]'],
       skuPicture: ['https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index', 'input[type=file]'],
       auctionVideos: ['https://sucai.wangpu.taobao.com/videoSelector.htm', 'input[type=file]'],
       uspImageV3: [
@@ -126,29 +132,50 @@ export async function connect(o, editItem = null) {
         'input[type=file][accept="video/*"]',
       ],
     }
-    async function attachFile(field, file) {
+    async function checkUpload() {
+      await guard()
+      const current = await status()
+      owned(current, o)
+      if (
+        current.targetId !== bound.targetId
+        || current.tabId !== bound.tabId
+        || current.inputRevision !== bound.inputRevision
+        || current.yieldMs
+        || current.dialogs?.length
+      )
+        pause('LISTING_UPLOAD', 'Inspect task ownership and dialogs before continuing')
+    }
+    editPicker = chooserGuard(call, checkUpload)
+    async function attachFile(field, file, prepare) {
       if (!editItem || !Object.hasOwn(pickers, field)) pause('LISTING_UPLOAD', 'Invalid picker')
-      await guard()
-      const contextId = await frame(field)
-      const expression =
-        '(()=>{const a=document.querySelectorAll(' +
-        JSON.stringify(pickers[field][1]) +
-        ');return a.length===1&&!a[0].files.length?a[0]:null})()'
-      const { result } = await call('Runtime.evaluate', { contextId, expression })
-      if (!result.objectId) pause('LISTING_UPLOAD', 'Expected empty upload input')
-      await guard()
-      await call('DOM.setFileInputFiles', { objectId: result.objectId, files: [file] })
+      return editPicker.protect(async (assign) => {
+        await prepare()
+        const { contextId, frameId } = await pickerContext(field)
+        const expression =
+          '(()=>{const a=document.querySelectorAll('
+          + JSON.stringify(pickers[field][1])
+          + ');return a.length===1&&!a[0].disabled&&a[0].isConnected&&!a[0].files.length?a[0]:null})()'
+        const { result } = await call('Runtime.evaluate', { contextId, expression })
+        if (!result.objectId) pause('LISTING_UPLOAD', 'Expected empty upload input')
+        await assign(frameId, result.objectId, file)
+      })
     }
     async function frame(field = true) {
+      return (await pickerContext(field)).contextId
+    }
+    async function pickerContext(field) {
       const url = pickers[field === true ? 'skuPicture' : field]?.[0]
       if (!url) pause('LISTING_SELECTOR', 'Unknown media frame')
       const frames = (await call('Page.getFrameTree')).frameTree.childFrames?.filter(
         (x) => x.frame.url.split('?')[0] === url,
       )
       if (frames?.length !== 1) pause('LISTING_SELECTOR', 'Expected one media picker')
-      return (
-        await call('Page.createIsolatedWorld', { frameId: frames[0].frame.id, worldName: 'ecom-listing' })
-      ).executionContextId
+      const frameId = frames[0].frame.id
+      const { executionContextId: contextId } = await call('Page.createIsolatedWorld', {
+        frameId,
+        worldName: 'ecom-listing',
+      })
+      return { frameId, contextId }
     }
     async function evaluate(fn, arg, media = false) {
       await guard()
@@ -176,12 +203,13 @@ export async function connect(o, editItem = null) {
         )
         for (let n = 0; n < 20 && !chooser; n++) await new Promise((r) => setTimeout(r, 100))
         if (
-          !chooser?.backendNodeId ||
-          chooser.mode !== 'selectMultiple' ||
-          !(await call('Page.getFrameTree')).frameTree.childFrames?.some(
+          !chooser?.backendNodeId
+          || chooser.mode !== 'selectMultiple'
+          || !(await call('Page.getFrameTree')).frameTree.childFrames?.some(
             (x) =>
-              x.frame.id === chooser.frameId &&
-              x.frame.url.split('?')[0] === 'https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index',
+              x.frame.id === chooser.frameId
+              && x.frame.url.split('?')[0]
+                === 'https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index',
           )
         )
           pause('LISTING_UPLOAD', 'Check file chooser origin and capacity')
@@ -194,6 +222,7 @@ export async function connect(o, editItem = null) {
     return {
       evaluate,
       attachFile,
+      checkUpload,
       upload,
       close,
       taskId: bound.taskId,

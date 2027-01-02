@@ -1,5 +1,14 @@
 # 千牛商品草稿
 
+## 素材上传和交接检查
+
+已有商品上传 SKU 搜索图、商品视频或材质 Live 前，核对 ecom-cli capabilities 中 commandContracts 的 listing edit.output.fileChooserGuard 为 1。缺少该约定时暂停媒体写入，保留已完成项并提示更新 CLI。只由 listing edit 处理本地上传，禁止另点本地上传或单独调用文件注入接口。
+
+逐项核对媒体回执。新增素材须有 chooser 为 direct 或 intercepted，且 surface 为 clear。preview_required 仅在 surface 为 preview 时进入材质预览，核对视频、模板与文案后仅确认组件。取得成品编号后带 mediaId 只读复核。已匹配的素材直接跳过。inspect、blocked、标识不符、回执缺失或残留遮罩时保留原任务，检查素材库和目标槽，避免重复上传。
+
+交接前对同一任务执行只读比对，确认全部已授权媒体 matched、顶层 surface 为 clear、页面错误为零、任务无对话框或接管信号。核对任务窗口没有系统选文件窗口或编辑遮罩。网页回读不能证明操作系统窗口状态。只能处理明确属于本次操作且用户未介入的窗口；归属不清、用户正在操作或无法核实时，保留现场并说明情况。禁止全局发送退出键、关闭其他窗口或提交商品。
+
+
 用户请求示例：「用千牛商品草稿把指定目录的商品填到我的店铺，保存草稿。」
 
 覆盖新版千牛新建商品页面、单维销售规格及本地图片。终点为保存草稿。所有命令使用同一实例、店铺、任务与选中标签，保持用户前台焦点。正式发品、删除草稿、覆盖同名记录均不在该能力范围内。
@@ -15,7 +24,7 @@
 ```
 
 2. 运行 `ecom-cli listing edit --instance I --container C --task-id T --shop-name SHOP --item-id ID --plan /absolute/operations.json --json`。核对 digest、results、media 和页面错误。ready 为待执行，matched 已一致。经授权后同一命令追加 `--yes --digest 摘要`。商品、店铺、类目、规格名称或原值不符即复核，禁止改 ID 绕过。命令只接受 accept、custom，保留项不传。主表 shopping_title、purchaseTips 必须传准确 old。当前支持单维规格空位 skuTitle、skuParam_p-20603 图案、skuParam_p-554361099 厘米长度、sellPointCollection 店长主推。SKU 目标都带字符串 sku、name。导购标题当前校验 20–30 单位，汉字计 2，最终以页面提示为准。
-3. 素材另需上传授权。value 为审核文件相对路径，hash 为文件 SHA-256 小写十六进制。skuPicture 绑定指定 SKU 搜索主图。auctionVideos 仅追加，target 包含 append=true、videoType=宝贝展示。uspImageV3 仅空槽材质 Live，target 包含 mode=material、previewRequired=true，操作的 fields 包含 tab=材质卖点图、template、headline、description。调用方先检查格式、尺寸、时长、版权和素材内容。收到 preview_required 停在制作器，必须查看实际画面、模板和文案，核对后仅确认组件渲染，回读卖点位。保留原页给商家。
+3. 素材另需上传授权。value 为审核文件相对路径，hash 为文件 SHA-256 小写十六进制。skuPicture 绑定指定 SKU 搜索主图。auctionVideos 仅追加，target 包含 append=true、videoType=宝贝展示 或 宝贝讲解。按类型独立查重和回读，旧计划沿用展示回执。yinHeWhiteBgImage 使用 800×800、3MB 以内的纯白底 PNG 或 JPEG，空位 old 为空串。仅替换明确拒审的原图时，old 传原图完整 URL，target.replaceRejected=true。使用原生替换，旧图保留至选择新图。缺少替换控件、状态不明或原值变化时停下检查，禁止盲重传。uspImageV3 仅空槽材质 Live，target 包含 mode=material、previewRequired=true，操作的 fields 包含 tab=材质卖点图、template、headline、description。调用方先检查格式、尺寸、时长、版权和素材内容。收到 preview_required 停在制作器，必须查看实际画面、模板和文案，核对后仅确认组件渲染，回读卖点位。保留原页给商家。
 4. 复核原值保护摘要、价格库存、优惠、物流、售后以及所有结果。错误数为零不代表媒体审核通过。保留私有 .ecom-edit 记录。occupied、blocked 或 inspect 时先核对现场，尤其是已上传素材，禁止盲目重传。已有独立核实的素材回执可给对应操作传字符串 mediaId（SKU 图片 URL 末段、视频编号或材质成品编号），只用于比对。确认所有目标后用 task handoff --defer 交还编辑页。记录回填和待审状态，不代商家提交。
 
 ## 批量新建草稿

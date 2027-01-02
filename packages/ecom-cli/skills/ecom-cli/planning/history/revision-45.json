@@ -1,61 +1,50 @@
 {
   "language": "zh-CN",
-  "title": "ecom-cli · Ecom 浏览器操作与授权网页探索 · 乘方视频",
-  "summary": "用 Ecom 浏览器操作与授权网页探索，把这条视频加入指定乘方计划。",
+  "title": "ecom-cli · 千牛搜推视频表单",
   "revision": 45,
   "status": "DELIVERED",
-  "input": "指定实例、容器、广告账户、计划、商品、视频与标题",
-  "output": "计划和素材的核验回执",
+  "summary": "调用方负责成片判断与文案润色，ecom-cli 负责平台交互。",
+  "input": "已选定的成片、商品 ID、店铺及对应项目。",
+  "output": "已核对的发布视频表单、平台初稿与润色结果、操作回执和待确认状态。",
   "steps": [
     {
-      "name": "核对计划",
-      "input": "账号、商品、计划及文件",
-      "work": "只读确认目标与已在投素材",
-      "handoff": "匹配结果",
-      "method": "按账号及计划 ID 定位，验证商品与现有文件",
-      "evidence": "已实测乘方计划详情",
-      "decision": "发现重复则直接返回",
-      "exception": "目标不符或无法核实即停止",
-      "acceptance": "返回计划与当前状态"
+      "name": "制作搜推素材",
+      "input": "商品 ID 或已完成的制作项目。",
+      "work": "按原流程完成商品取图、策划、制片和验收。已有选定成片直接进入第二步。",
+      "handoff": "店铺、商品、SKU、视频路径、摘要与画面依据。",
+      "method": "调用方提供已验收成片，平台操作从第二步开始。",
+      "evidence": "调用方选定的成片和商品资料。",
+      "decision": "沿用已选定的版本，不重新付费生成。",
+      "exception": "版本与商品无法唯一匹配时暂停并核对。",
+      "acceptance": "成片可读，商品和版本一致。"
     },
     {
-      "name": "上传一条",
-      "input": "明确授权的文件和标题",
-      "work": "上传并关联已有计划",
-      "handoff": "提交状态",
-      "method": "调用 Ecom CDP 选择单个文件，按需填写给定标题",
-      "evidence": "已实测文件选择与标题确认",
-      "decision": "仅显式提交时执行",
-      "exception": "需验证或结果不明时保留任务",
-      "acceptance": "不修改预算及出价"
-    },
-    {
-      "name": "核验结果",
-      "input": "预期素材和原任务",
-      "work": "回读素材编号与审核状态",
-      "handoff": "结构化回执",
-      "method": "按文件名、商品及计划核对记录",
-      "evidence": "已实测列表回读",
-      "decision": "成功才收尾",
-      "exception": "结果不明时只读复核",
-      "acceptance": "记录素材 ID 和审核状态"
+      "name": "上传搜推素材",
+      "input": "选定视频、店铺与商品 ID。",
+      "work": "千牛 → 素材中心 → 搜推素材 → 单品素材 → 发视频。核验关联商品，上传或恢复同一视频，检查封面。点击 AI 生成文案，读取标题与内容描述，润色两项并回填。",
+      "handoff": "保留可核对的表单、两版文案、视频与封面状态，报告是否待确认。",
+      "method": "进入上传时读取搜推接口和文案策略。以正式版独立任务观察正常页面请求，明确商品查询、上传、处理状态、封面和 AI 文案的实际接口。CLI 分开提供定位、上传、取初稿、回填和回读操作。Skill 依据原片与商品事实润色，标题优先 10–12 字，字段长度以实时表单为准。",
+      "evidence": "用户截图给出发布入口、文件名和 AI 生成文案入口。已查到正式版素材中心页面。接口、当前表单和保存行为待实测。",
+      "decision": "优先核对已有记录。只有匹配商家、商品、文件且可复用时续用。自动读取平台封面，核对必填状态。仅在明确授权发布时才执行最终确认。",
+      "exception": "日常标签由用户保留。已有上传状态不明时先查重。无可用位置、登录验证、平台无初稿或封面未就绪时保留状态，修复后从当前步骤继续。",
+      "acceptance": "对照商品、视频、封面、润色后的两字段和页面校验结果。区分已上传、待确认和已提交，记录相应证据。"
     }
   ],
-  "scope": "沿用 @lumyne/ecom-cli，在 packages/ecom-cli 增加 CLI 命令、测试、能力清单和配套说明。不发布 npm。",
-  "verification": "模拟上传异常和重复，本机 Ecom Dev 只读查验已上传视频。真实新写入需指定素材授权。",
   "knowledgeDesign": {
     "mode": "hybrid",
     "profile": "shareable",
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/qianchuan.md"
+      "references/topics/soutui.md"
     ]
   },
   "userData": {
     "mode": "stateless",
-    "reason": "任务及账户会话由 Ecom 管理，调用方保存回执。"
+    "reason": "项目内按视频摘要和店铺商品记录初稿、终稿和回执，浏览器管理会话，跨项目不保存默认店铺和凭据。"
   },
+  "scope": "维护页面操作命令、能力声明、测试、接口文档与配套 Skill。",
+  "verification": "正式版 macOS 对照实际页面和候选 CLI 回执，测试错店、错商品、重入、未知结果、文案超长、初稿缺失和确认边界。检查打包与 Skill 契约。Windows 仅记录已有证据。",
   "openDecisions": [],
   "template": {
     "name": "skill-flow-explainer",
@@ -459,10 +448,11 @@
     {
       "revision": 45,
       "kind": "updated",
-      "date": "2027-01-01",
-      "change": "新增乘方商品计划视频检查、单条上传与素材回读。",
-      "reason": "复用固定的 Ecom 任务，避免重复添加。",
-      "validation": "macOS Dev 回读已审核素材并核对跨页查重及上传入口，模拟测试覆盖新提交和异常。未额外投放。"
+      "date": "2026-12-29",
+      "change": "联合方案第 22 版，按本包独立序号归档。接入搜推视频上传、平台 AI 初稿、回填与交接。",
+      "reason": "制作与上传分开执行，保留用户最终确认。",
+      "validation": "macOS 正式版完成表单回读并交接。",
+      "skillVersion": "0.14.1"
     }
   ]
 }

@@ -20,14 +20,52 @@ export function editor({ step, op, identity, expected }) {
     return true
   }
   if (String(props('category').value.categorySelect.id) !== identity.category) return false
+  if (field === 'yinHeWhiteBgImage') {
+    const panel = $('#sell-field-yinHeWhiteBgImage')
+    const images = props(field).value || []
+    if (!visible(panel) || !Array.isArray(images) || images.length > 1) return false
+    const value = images[0]?.url || ''
+    if (images.length && !value) return false
+    const rejected = !!value && images[0].status?.text === '审核不通过' && txt(panel).includes('审核不通过')
+    if (step === 'read') return { value, rejected }
+    if (step === 'dismiss') {
+      if (!value || value.split('/').pop() !== expected) return false
+      if (!visible($('iframe#yinHeWhiteBgImage'))) return true
+      const outside = $('.top-item', panel)
+      if (!visible(outside)) return false
+      for (const type of ['mousedown','mouseup','click'])
+        outside.dispatchEvent(new MouseEvent(type, { bubbles: true }))
+      return true
+    }
+    if (value !== op.old || (value && (!rejected || !op.target.replaceRejected))) return false
+    const img = $('.main-content img', panel)
+    if (step === 'open') {
+      if (!value) return click($('.empty-container', panel))
+      if (!visible(img) || !img.src.startsWith(value)) return false
+      img.scrollIntoView({ block: 'center' })
+      img.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      return true
+    }
+    if (step === 'replace' && img?.parentElement.getAttribute('aria-expanded') === 'true') {
+      const options = all('.sell-component-material-item-media-operator [title="替换"]').filter(visible)
+      return options.length === 1 && click(options[0])
+    }
+    if (step === 'picker') {
+      const frame = $('iframe#yinHeWhiteBgImage')
+      if (!visible(frame)) return false
+      const q = new URL(frame.src).searchParams
+      return q.get('fixWidth') === '800' && q.get('fixHeight') === '800' && q.get('max') === '1'
+    }
+    return false
+  }
   if (field === 'skuPicture') {
     const cell = document.getElementById(n + '-skuPicture')
     if (
-      n < 0 ||
-      !cell ||
-      rows[n].props.length !== 1 ||
-      rows[n].props[0].text !== name ||
-      txt(cell.parentElement.children[1]) !== name
+      n < 0
+      || !cell
+      || rows[n].props.length !== 1
+      || rows[n].props[0].text !== name
+      || txt(cell.parentElement.children[1]) !== name
     )
       return false
     const pics = rows[n].skuPicture
@@ -44,24 +82,24 @@ export function editor({ step, op, identity, expected }) {
     if (list.length !== rows.length || !list.every((e, i) => txt(e) === rows[i].props[0].text)) return false
     if (step === 'selected')
       return (
-        !!$('.sku-image-container.selected', list[n]) &&
-        !$('img', list[n]) &&
-        list.filter((e) => $('.sku-image-container.selected', e)).length === 1
+        !!$('.sku-image-container.selected', list[n])
+        && !$('img', list[n])
+        && list.filter((e) => $('.sku-image-container.selected', e)).length === 1
       )
     if (
-      step === 'confirm' &&
-      list.every(
+      step === 'confirm'
+      && list.every(
         (e, i) =>
-          ($('img', e)?.src?.split('/').pop() || '') ===
-          (i === n ? expected : rows[i].skuPicture?.[0]?.url?.split('/').pop() || ''),
+          ($('img', e)?.src?.split('/').pop() || '')
+          === (i === n ? expected : rows[i].skuPicture?.[0]?.url?.split('/').pop() || ''),
       )
     )
       return click(all('button', panel).find((e) => txt(e) === '确定'))
   } else if (field === 'auctionVideos') {
     const videos = props(field),
       items = videos.value || [],
-      matches = items.filter((x) => x.videoType === '宝贝展示')
-    if (matches.length > 1 || !videos.videoTypeOptions.includes('宝贝展示')) return false
+      matches = items.filter((x) => x.videoType === op.target.videoType)
+    if (matches.length > 1 || !videos.videoTypeOptions.includes(op.target.videoType)) return false
     const panel = $('#struct-auctionVideos')
     if (step === 'read') {
       if (!matches.length && items.length >= videos.maxItems) return false
@@ -77,7 +115,7 @@ export function editor({ step, op, identity, expected }) {
     if (last?.videoInfo?.mainPicUrl?.split('/').pop() !== expected || matches.length) return false
     if (step === 'type') return click(all('.next-select', panel)[items.length - 1])
     if (step === 'display') {
-      const a = all('[role=option],.next-menu-item').filter((e) => visible(e) && txt(e) === '宝贝展示')
+      const a = all('[role=option],.next-menu-item').filter((e) => visible(e) && txt(e) === op.target.videoType)
       if (a.length === 1) return click(a[0])
     }
   } else if (field === 'uspImageV3') {
@@ -105,12 +143,16 @@ export async function picker({ step, filename, fields }) {
   }
   const body = txt(document.body)
   if (/安全验证|请登录|上传失败|风险拦截/.test(body)) return false
-  if (step === 'local') return click(exact('button,span,div', '本地上传'))
+  if (step === 'local') {
+    const inputs = document.querySelectorAll('input[type=file]')
+    if (inputs.length) return inputs.length === 1 && !inputs[0].disabled && !inputs[0].files.length
+    return click(exact('button,span,div', '本地上传'))
+  }
   if (step === 'done')
     return (
-      body.includes(filename.split('-')[0]) &&
-      /1 个文件上传成功|1 个文件已上传/.test(body) &&
-      click(exact('button', '完成'))
+      body.includes(filename.split('-')[0])
+      && /1 个文件上传成功|1 个文件已上传/.test(body)
+      && click(exact('button', '完成'))
     )
   if (step === 'image') {
     const a = all('[class*=PicList_pic_background]').filter((e) => txt(e)?.split('\n')[0] === filename)
@@ -124,21 +166,26 @@ export async function picker({ step, filename, fields }) {
   if (step === 'choose') {
     const a = all('input:checked')
     return (
-      a.length === 1 &&
-      txt(a[0].closest('[class*=videoItem]'))?.includes(filename.split('-')[0]) &&
-      click(all('button').find((e) => txt(e)?.startsWith('确认上传')))
+      a.length === 1
+      && txt(a[0].closest('[class*=videoItem]'))?.includes(filename.split('-')[0])
+      && click(all('button').find((e) => txt(e)?.startsWith('确认上传')))
     )
   }
   if (step === 'template' && txt(document.querySelector('[class*=tabs-tab-active]')) === fields.tab)
     return click(exact('div,span', fields.template))
   if (step === 'labels') {
     if (
-      !all('[class*=selected]').some((e) => txt(e) === fields.template) ||
-      !body.includes('/8') ||
-      !body.includes('/10')
+      !all('[class*=selected]').some((e) => txt(e) === fields.template)
+      || !body.includes('/8')
+      || !body.includes('/10')
     )
       return false
-    const inputs = all('input[type=text]').filter(visible)
+    const named = ['generalTitleInput', 'content'].map((name) =>
+      all('input').filter((e) => visible(e) && e.name === name),
+    )
+    const inputs = named.some((x) => x.length)
+      ? named.map((x) => x.length === 1 && x[0]).filter(Boolean)
+      : all('input[type=text]').filter(visible)
     if (inputs.length !== 2) return false
     for (const [i, value] of [fields.headline, fields.description].entries()) {
       const e = inputs[i]
@@ -149,7 +196,10 @@ export async function picker({ step, filename, fields }) {
       await new Promise((r) => setTimeout(r, 150))
       if (e.value !== value) return false
     }
-    const e = exact('[class*=addResources]', '视频')
+    const videoOptions = all('[class*=uploadResourceCard-] [class*=addResources]').filter(
+      (node) => node.textContent.trim() === '视频' && visible(node.closest('[class*=uploadResourceCard-]')),
+    )
+    const e = exact('[class*=addResources]', '视频') || (videoOptions.length === 1 && videoOptions[0])
     if (e) {
       e.click()
       return true
@@ -165,10 +215,10 @@ export async function picker({ step, filename, fields }) {
   }
   if (step === 'material')
     return (
-      body.includes(filename.split('-')[0]) &&
-      body.includes('上传成功') &&
-      body.includes('已选 1 / 1') &&
-      click(exact('button', '确定'))
+      body.includes(filename.split('-')[0])
+      && body.includes('上传成功')
+      && body.includes('已选 1 / 1')
+      && click(exact('button', '确定'))
     )
   return false
 }
@@ -180,33 +230,53 @@ async function until(fn) {
   }
   throw Error('Inspect media panel')
 }
-async function attach(page, op, identity, file, before) {
+async function attach(page, op, identity, file, before, row) {
   const field = op.target.field,
     filename = path.basename(file)
   const main = (step, expected) => page.evaluate(editor, { step, op, identity, expected })
   const select = (step) => page.evaluate(picker, { step, filename, fields: op.fields }, field)
   const requireResult = async (promise) =>
     check(await promise, 'Inspect media control. Do not repeat upload.')
-  await requireResult(main('open'))
-  await wait(1500)
-  if (field === 'skuPicture') {
-    await requireResult(main('selected'))
-    await requireResult(select('local'))
-  } else if (field === 'uspImageV3') {
-    await requireResult(select('template'))
-    await wait(600)
-    await requireResult(select('labels'))
-    await wait(650)
-    await requireResult(select('tab'))
-  }
-  await wait(700)
-  await page.attachFile(field, file)
+  row.chooser = 'inspect'
+  row.chooser = await page.attachFile(field, file, async () => {
+    await requireResult(main('open'))
+    if (field === 'yinHeWhiteBgImage' && before.value) await until(() => main('replace'))
+    await wait(1500)
+    if (field === 'yinHeWhiteBgImage') {
+      await requireResult(main('picker'))
+      await requireResult(select('local'))
+    }
+    if (field === 'skuPicture') {
+      await requireResult(main('selected'))
+      await requireResult(select('local'))
+    } else if (field === 'uspImageV3') {
+      await requireResult(select('template'))
+      await wait(600)
+      await requireResult(select('labels'))
+      await wait(650)
+      await requireResult(select('tab'))
+    }
+    await wait(700)
+  })
   if (field === 'uspImageV3') {
     await until(() => select('material'))
     return null // A reviewer must evaluate the rendered canvas before confirming.
   }
   await until(() => select('done'))
   await wait(900)
+  if (field === 'yinHeWhiteBgImage') {
+    await requireResult(main('picker'))
+    const selected = await until(() => select('image'))
+    const current = await until(async () => {
+      const state = await main('read')
+      return state && state.value && state.value !== before.value && state
+    })
+    check(current.value.split('/').pop() === selected, 'Verify selected white image')
+    await requireResult(main('dismiss', selected))
+    await until(() => page.evaluate(mediaSurface, {}).then(x => x === 'clear'))
+    check((await main('read')).value === current.value, 'White image changed after picker dismissal')
+    return current.value
+  }
   if (field === 'skuPicture') {
     await requireResult(main('selected'))
     const url = await until(() => select('image'))
@@ -228,13 +298,34 @@ async function attach(page, op, identity, file, before) {
   }
   const now = await main('read')
   check(
-    now.value &&
-      now.cover === cover &&
-      now.prior.length === before.prior.length + 1 &&
-      JSON.stringify(now.prior.slice(0, -1)) === JSON.stringify(before.prior),
+    now.value
+      && now.cover === cover
+      && now.prior.length === before.prior.length + 1
+      && JSON.stringify(now.prior.slice(0, -1)) === JSON.stringify(before.prior),
     'Video readback mismatch',
   )
   return now.value
+}
+export function mediaSurface({ preview }) {
+  const visible = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'
+  const frames = [...document.querySelectorAll('iframe')].filter(visible).map((e) => e.src.split('?')[0])
+  if (
+    frames.some((s) =>
+      [
+        'https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index',
+        'https://sucai.wangpu.taobao.com/videoSelector.htm',
+      ].includes(s),
+    )
+  )
+    return 'inspect'
+  const maker = frames.includes('https://agi.taobao.com/starworks/sellingPointImage')
+  if (preview) return maker ? 'preview' : 'inspect'
+  return maker
+    || [...document.querySelectorAll('[role=dialog],.next-dialog,.next-overlay-backdrop,.next-drawer')].some(
+      visible,
+    )
+    ? 'inspect'
+    : 'clear'
 }
 export async function editMedia(page, plan, files, paths, o, apply) {
   const rows = [],
@@ -248,7 +339,9 @@ export async function editMedia(page, plan, files, paths, o, apply) {
     rows.push(row)
     try {
       const key = hash(
-        JSON.stringify([o.container, identity.shop, identity.item, op.target.field, op.target.sku]),
+        JSON.stringify([o.container, identity.shop, identity.item, op.target.field,
+          op.target.field === 'auctionVideos' && op.target.videoType === '宝贝讲解' ? 'explain'
+            : op.target.field === 'yinHeWhiteBgImage' ? op.old : op.target.sku]),
       )
       const base = path.join(dir, key)
       if (fs.existsSync(dir)) check(fs.lstatSync(dir).isDirectory(), 'Review journal directory')
@@ -258,7 +351,10 @@ export async function editMedia(page, plan, files, paths, o, apply) {
         continue
       }
       const receipt = base + '.verified'
-      if (before.value) {
+      const replace = op.target.field === 'yinHeWhiteBgImage' && op.target.replaceRejected === true
+        && before.rejected && !!op.old && before.value === op.old
+      if (op.target.field === 'yinHeWhiteBgImage' && op.old && !before.value) break
+      if (before.value && !replace) {
         let expected = op.mediaId
         if (fs.existsSync(receipt) && fs.lstatSync(receipt).isFile()) {
           const previous = JSON.parse(fs.readFileSync(receipt, 'utf8'))
@@ -289,7 +385,10 @@ export async function editMedia(page, plan, files, paths, o, apply) {
       const staging = path.join(dir, op.hash.slice(0, 12) + '-' + key.slice(0, 6) + path.extname(file))
       put(base + '.start', JSON.stringify({ hash: op.hash, id: op.id, time: new Date() }))
       put(staging, bytes)
-      const value = await attach(page, op, identity, staging, before)
+      const value = await attach(page, op, identity, staging, before, row)
+      await page.checkUpload()
+      row.surface = await page.evaluate(mediaSurface, { preview: !value && op.target.field === 'uspImageV3' })
+      check(row.surface === 'clear' || row.surface === 'preview', 'Inspect remaining upload layers')
       if (!value) {
         row.status = 'preview_required'
         break
@@ -305,7 +404,7 @@ export async function editMedia(page, plan, files, paths, o, apply) {
   return {
     rows,
     ok:
-      rows.length === files.length &&
-      rows.every((r) => ['matched', apply ? 'filled' : 'ready'].includes(r.status)),
+      rows.length === files.length
+      && rows.every((r) => ['matched', apply ? 'filled' : 'ready'].includes(r.status)),
   }
 }

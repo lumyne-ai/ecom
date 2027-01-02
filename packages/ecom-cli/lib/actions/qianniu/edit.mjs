@@ -4,9 +4,9 @@ import { check, asset } from './plan.mjs'
 import { connect } from './page.mjs'
 import { hash } from './batch-input.mjs'
 import { editForm } from './edit-form.mjs'
-import { editMedia } from './edit-media.mjs'
+import { editMedia, mediaSurface } from './edit-media.mjs'
 
-const media = ['skuPicture', 'uspImageV3', 'auctionVideos']
+const media = ['yinHeWhiteBgImage', 'skuPicture', 'uspImageV3', 'auctionVideos']
 const allowed = new Set([
   'shopping_title',
   'purchaseTips',
@@ -62,11 +62,14 @@ export function parseEdit(plan, o) {
       sku ? id(t.sku) && typeof t.name === 'string' && t.name.trim() : t.sku === undefined,
       'Verify SKU ID and name',
     )
-    const key = k === 'sellPointCollection' ? k : k + ':' + (t.sku || '')
+    const key = k === 'sellPointCollection' ? k : k + ':' + (k === 'auctionVideos' ? t.videoType : t.sku || '')
     check(!targets.has(key) && typeof op.id === 'string' && op.id && !ids.has(op.id), 'Duplicate edit')
     targets.add(key)
     ids.add(op.id)
-    check(!old || ['shopping_title', 'purchaseTips'].includes(k), 'Only fill empty SKU and media slots')
+    if (k === 'yinHeWhiteBgImage') {
+      check(old ? t.replaceRejected === true && /^https?:\/\/[^\s]+$/.test(old) : !t.replaceRejected,
+        'Bind replacement to the rejected original URL')
+    } else check(!old || ['shopping_title', 'purchaseTips'].includes(k), 'Only fill empty SKU and media slots')
     const units = v.replace(/[^\x00-\x7f]/g, 'xx').length
     if (k === 'shopping_title') check(units >= 20 && units <= 30, 'Guide title must use 20–30 units')
     if (k === 'purchaseTips') check(units <= 60, 'Purchase tips exceed 60 units')
@@ -82,7 +85,7 @@ export function parseEdit(plan, o) {
       'Invalid media reference',
     )
     if (k === 'auctionVideos')
-      check(t.append === true && t.videoType === '宝贝展示', 'Only append a display video')
+      check(t.append === true && ['宝贝展示', '宝贝讲解'].includes(t.videoType), 'Check append video type')
     if (k === 'uspImageV3') {
       const f = op.fields
       check(
@@ -109,12 +112,18 @@ export async function edit(o) {
   )
   const plan = JSON.parse(fs.readFileSync(file, 'utf8'))
   const { plain, files } = parseEdit(plan, o)
+  const { imageSize } = files.some(op => op.target.field === 'yinHeWhiteBgImage') ? await import('image-size') : {}
   const paths = files.map((op) => {
-    const f = asset(file, op.value, op.target.field === 'skuPicture' ? /\.(png|jpe?g|webp)$/i : /\.mp4$/i)
+    const f = asset(file, op.value, op.target.field === 'yinHeWhiteBgImage' ? /\.(png|jpe?g)$/i : op.target.field === 'skuPicture' ? /\.(png|jpe?g|webp)$/i : /\.mp4$/i)
     check(
       fs.statSync(f).size <= 150 * 1024 * 1024 && hash(fs.readFileSync(f)) === op.hash,
       'Changed media ' + op.id,
     )
+    if (op.target.field === 'yinHeWhiteBgImage') {
+      check(fs.statSync(f).size <= 3145728, 'White image exceeds 3 MB')
+      const { width, height, type } = imageSize(fs.readFileSync(f))
+      check(width === 800 && height === 800 && ['png','jpg'].includes(type), 'Use an 800x800 PNG or JPEG')
+    }
     return f
   })
   const digest = hash(JSON.stringify([o.instance, o.container, o['task-id'], plan]))
@@ -134,6 +143,9 @@ export async function edit(o) {
       if (r.protected) r.protected = hash(r.protected)
       return r
     }
+    const surface = await page.evaluate(mediaSurface, {})
+    result.surface = surface
+    if (surface !== 'clear') return { ...result, ok: false, reason: 'Inspect open media panels' }
     const before = await inspect(plain)
     if (!before.ok) return { ...result, ...before }
     const preview = await editMedia(page, plan, files, paths, o, false)
@@ -152,6 +164,8 @@ export async function edit(o) {
         return { ...result, ok: false, reason: 'Protected values changed' }
     }
     const media = await editMedia(page, plan, files, paths, o, true)
+    const previewOpen = media.rows.some((r) => r.status === 'preview_required')
+    result.surface = await page.evaluate(mediaSurface, { preview: previewOpen })
     const after = await inspect(plain)
     return {
       ...result,
@@ -163,7 +177,8 @@ export async function edit(o) {
         after.errors === '0' &&
         after.protected === before.protected &&
         after.results.every((x) => x.status === 'matched') &&
-        media.ok,
+        media.ok &&
+        result.surface === 'clear',
     }
   } finally {
     page.close()

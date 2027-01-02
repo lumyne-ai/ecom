@@ -137,6 +137,7 @@ test('occupied media is never replaced, uncertain upload cannot replay', async (
   const run = () =>
     editMedia(
       {
+        attachFile: async (_field, _file, prepare) => prepare(),
         evaluate: async (_, arg) => {
           if (arg.step === 'read') return { value }
           attempts++
