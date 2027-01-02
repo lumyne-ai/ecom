@@ -6,6 +6,216 @@
     "ecom-cli"
   ],
   "commandContracts": {
+    "douyin video preflight": {
+      "description": "Check MP4 and one 3:4 cover, render a local 4:3 preview",
+      "options": {
+        "--video": {
+          "type": "string",
+          "required": true
+        },
+        "--cover": {
+          "type": "string",
+          "required": true
+        },
+        "--title": {
+          "type": "string",
+          "required": true
+        },
+        "--description-file": {
+          "type": "string",
+          "required": true
+        },
+        "--declaration": {
+          "type": "string",
+          "required": true
+        },
+        "--visibility": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Read only, no submission",
+      "operationEffect": "local-write",
+      "output": "digest, previews, fields",
+      "externalSideEffects": "none"
+    },
+    "douyin video prepare": {
+      "description": "Upload and stage public immediate video. Does not submit.",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--account-id": {
+          "type": "string",
+          "required": true
+        },
+        "--video": {
+          "type": "string",
+          "required": true
+        },
+        "--cover": {
+          "type": "string",
+          "required": true
+        },
+        "--title": {
+          "type": "string",
+          "required": true
+        },
+        "--description-file": {
+          "type": "string",
+          "required": true
+        },
+        "--declaration": {
+          "type": "string",
+          "required": true
+        },
+        "--visibility": {
+          "type": "string",
+          "required": true
+        },
+        "--digest": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Authorized upload to creator editor only",
+      "operationEffect": "external-write",
+      "output": "preparation, checks, ready, confirm",
+      "externalSideEffects": "external-write"
+    },
+    "douyin video verify": {
+      "description": "Check staged Douyin form",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--account-id": {
+          "type": "string",
+          "required": true
+        },
+        "--preparation": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Read only, no submission",
+      "operationEffect": "read",
+      "output": "checks, ready, confirm",
+      "externalSideEffects": "none"
+    },
+    "douyin video submit": {
+      "description": "Attempt exactly one reviewed submission",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--account-id": {
+          "type": "string",
+          "required": true
+        },
+        "--preparation": {
+          "type": "string",
+          "required": true
+        },
+        "--confirm": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Explicit publication approval for reviewed form",
+      "operationEffect": "external-write",
+      "output": "submission, review, next",
+      "externalSideEffects": "external-write"
+    },
+    "douyin video status": {
+      "description": "Reconcile a work by item-id or preparation",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--account-id": {
+          "type": "string",
+          "required": true
+        },
+        "--preparation": {
+          "type": "string",
+          "required": false
+        },
+        "--item-id": {
+          "type": "string",
+          "required": false
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Read only, no submission",
+      "operationEffect": "navigation",
+      "output": "lookup, items, coverage",
+      "externalSideEffects": "navigation"
+    },
+    "douyin video list": {
+      "description": "Read creator work metrics and coverage",
+      "options": {
+        "--instance": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--account-id": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Read only, no submission",
+      "operationEffect": "navigation",
+      "output": "items, coverage",
+      "externalSideEffects": "navigation"
+    },
     "qianchuan video check": {
       "description": "Check visible plan videos for an exact file name without uploading",
       "options": {

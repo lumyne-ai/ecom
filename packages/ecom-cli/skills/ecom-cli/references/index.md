@@ -1,5 +1,7 @@
 # Ecom business reference index
 
+- [抖音视频发布与作品数据](topics/douyin-video.md) 单封面、发布前复核、提交保护和作品指标。
+
 - [巨量千川乘方视频](topics/qianchuan.md) 核对、上传及回读。
 
 - [千牛商品草稿](topics/qianniu-listing.md) for existing-item reviewed edits without submission, batch draft preview, save, recovery, seller form, SKU and media verification and draft-only saving.

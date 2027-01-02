@@ -1,9 +1,13 @@
 ---
 name: ecom-cli
-description: Ecom 浏览器操作与授权网页探索。巨量千川乘方商品计划短视频查重与上传。Ecom 浏览器操作、千牛已有商品快速回填、商品草稿填写与授权网页探索。Install the Ecom browser from npm. Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through an isolated Ecom task, shop web tasks with page snapshots, clicking, filling, waiting for query results and human handoff, 抖音电商罗盘经营概况 (Douyin Compass), registered Shengyicanmou reads and item performance or ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
+description: 抖音视频发布与作品数据。Ecom 浏览器操作与授权网页探索。巨量千川乘方商品计划短视频查重与上传。Ecom 浏览器操作、千牛已有商品快速回填、商品草稿填写与授权网页探索。Install the Ecom browser from npm. Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through an isolated Ecom task, shop web tasks with page snapshots, clicking, filling, waiting for query results and human handoff, 抖音电商罗盘经营概况 (Douyin Compass), registered Shengyicanmou reads and item performance or ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
 ---
 
 # Ecom CLI
+
+## 抖音视频发布与作品数据
+
+例如「用 Ecom CLI 查这个账号近期作品的播放量和完播率」。准备抖音视频、上传、提交或查询作品时先读[抖音视频发布与作品数据](references/topics/douyin-video.md)。Agent 先准备一张 3:4 封面，检查中央 4:3 安全区和两个预览。用 douyin video 的预检、准备、核对、提交与回查命令。仅查数据直接使用 list 或 status。
 
 乘方商品计划视频按[千川视频关联](references/topics/qianchuan.md)执行。使用 qianchuan video check 或 upload，出现未知结果时先核对原任务。
 

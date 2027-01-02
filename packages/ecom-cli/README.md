@@ -1,5 +1,13 @@
 # Ecom CLI
 
+## 抖音视频发布与作品数据
+
+- “用 Ecom CLI 统计指定抖音账号最近的公开视频播放量、完播率和两秒跳出率，缺失值单列。”
+- “请为这条抖音视频制作一张竖封面，把标题和主体放在中央，检查横竖版预览，填好发布页后停下来给我看。”
+- “请按已经确认的内容发布这条作品，回查审核状态并给我作品链接。”
+
+需要已登录的 Ecom 创作者会话和可用的 CDP。视频预检和上传还需要 ffmpeg 与 ffprobe。当前发布范围是公开、允许下载、立即发布。上传素材会送至抖音，提交独立执行。见 [操作说明](skills/ecom-cli/references/topics/douyin-video.md)。
+
 Agent CLI and portable Skill for the Ecom desktop browser. List existing containers, inspect a selected account’s platform/homepage/login status, and perform explicitly authorized HTTPS JSON GET operations through that container’s native session, preserving the active tab. Run a compatible macOS or Windows x64 Ecom build in normal desktop mode. Select a Windows Dev build with `--profile` or `--instance`.
 
 ## Install
